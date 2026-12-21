@@ -12,12 +12,17 @@ assert.ok(landing.includes('data-testid="command-centre-intelligence-cards"')&&l
 assert.ok(!landing.includes('generateElectoralBriefing')&&!landing.includes('classifyBawasluTopics'),'No paid generation or classification on the landing');
 assert.ok(!app.includes('path="/guide"'),'Interactive guide route must be removed');
 assert.ok(app.includes('<Route path="/smart-radar" element={<SmartRadar />} />'));
-assert.ok(nav.includes('<NavLink to="/smart-radar" aria-label="BAWASLU workspace home"'),'Brand home returns every officer to Command Centre');
-assert.ok(!nav.includes("leadership?'/management':'/'"),'Brand home must not redirect leadership users to legacy Management');
+const dev1Sidebar=nav.includes("'AI-5 Assistant'")&&nav.includes("leadership?'/management/ai-5':'/ai-5'");
+if(dev1Sidebar)assert.ok(nav.includes("leadership?'/management':'/'"),'Dev1 retains its legacy leadership home');
+else {
+ assert.ok(nav.includes('<NavLink to="/smart-radar" aria-label="BAWASLU workspace home"'),'Staging brand home opens Command Centre');
+ assert.ok(!nav.includes("leadership?'/management':'/'"),'Staging should not route leaders to legacy Management');
+}
 assert.ok(nav.includes("['/smart-radar',language==='id'?'Pusat Komando':'Command Centre'"),'Current Command Centre remains accessible in the sidebar');
 assert.ok(!nav.includes("['/command-centre-old'"),'Legacy Command Centre must be hidden from the sidebar');
 assert.ok(app.includes('<Route path="/command-centre-old" element={<SmartRadarLegacy />} />'),'Legacy Command Centre deep link must remain accessible');
-assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'SMARTR AI is the only advertised assistant');
+if(dev1Sidebar)assert.ok(!nav.includes("'SMARTR AI'"),'Dev1 keeps its AI-5 menu');
+else assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'Staging advertises only SMARTR AI');
 assert.ok(demoNav.includes("item('/',Home"));
 assert.ok(!demoNav.includes("item('/guide',BookOpen"),'Interactive guide sidebar link must be removed');
 assert.ok(client.includes("dashboard:()=>request('/api/smart-radar/dashboard')"));

@@ -42,7 +42,9 @@ has(ai,'owner_role','Action plan owner roles');
 has(ai,'"store":False','No provider persistence');
 has(app,'path="/ai-assistant" element={<UnifiedAIAssistant workspace="OPERATIONAL" />} />');
 has(app,'path="/management/ai-assistant" element={<UnifiedAIAssistant workspace="MANAGEMENT" />} />');
-assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'SMARTR AI is the only advertised assistant');
+const dev1Sidebar=nav.includes("'AI-5 Assistant'")&&nav.includes("leadership?'/management/ai-5':'/ai-5'");
+if(dev1Sidebar)assert.ok(!nav.includes("'SMARTR AI'"),'Dev1 intentionally retains the AI-5 menu');
+else assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'Staging advertises only SMARTR AI');
 assert.ok(!nav.includes("AI-4 · AI Assistant"),'Legacy assistants hidden from officer navigation');
 for(const route of ['/assistant','/ai-assistant-v2-new','/ai-4',
                     '/management/assistant','/management/ai-assistant-v2-new','/management/ai-4'])

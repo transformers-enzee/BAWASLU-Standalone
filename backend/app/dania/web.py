@@ -180,10 +180,10 @@ _WORLDWIDE_PUBLICATIONS=(
          "https://www.ipcc.ch/synthesis-report/"))),
     (_GLOBAL_HEALTH,(
         ("WHO: World Health Statistics 2025",
-         "https://www.who.int/publications/i/item/9789240110496"))),
+         "https://www.who.int/publications/i/item/9789240110496"),)),
     (_GLOBAL_ECONOMY,(
         ("World Bank: Global Economic Prospects 2026",
-         "https://www.worldbank.org/en/news/press-release/2026/01/13/global-economic-prospects-january-2026"))),
+         "https://www.worldbank.org/en/news/press-release/2026/01/13/global-economic-prospects-january-2026"),)),
 )
 
 

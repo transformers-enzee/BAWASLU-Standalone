@@ -522,8 +522,10 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         # still needs BAWASLU primary evidence and citation verification.
         # Other modes retain the legacy shared-source policy.
         with adaptive_www.context():
-            cfg["_dania_bawaslu_web_required"]=web.bawaslu_official_question(
-                cfg["question"])
+            route=web.web_only_source_policy(cfg["question"])
+            cfg["_dania_bawaslu_web_required"]=(
+                route["kind"]!="DEFAULT_BAWASLU" and
+                web.bawaslu_official_question(cfg["question"]))
         # Former answer-style requirements are no longer injected.
     mixed_mode=cfg["source_mode"]=="WEB_SMARTRADAR"
     sentiment_turn=(cfg["mode"]=="GENERAL_RESEARCH" and not attached and use_tools

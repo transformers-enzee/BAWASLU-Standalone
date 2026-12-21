@@ -39,19 +39,23 @@ CFG={"question":OVERSEAS,"mode":"GENERAL_RESEARCH",
 
 
 def test_worldwide_topics_are_not_automatically_restricted_to_indonesia():
-    assert web.international_sources_requested(
+    assert web.general_www_sources_allowed(
         "What is the latest science on climate change?")
-    assert web.international_sources_requested(
+    assert web.general_www_sources_allowed(
         "Compare election management in Ghana and Kenya")
-    assert web.international_sources_requested(
+    assert web.general_www_sources_allowed(
         "What are Malaysia's election laws?")
-    assert web.international_sources_requested("Apa tugas Bawaslu?")
-    assert web.international_sources_requested(
+    assert web.general_www_sources_allowed("Apa tugas Bawaslu?")
+    assert web.general_www_sources_allowed(
         "What are election violations in Indonesia?")
     assert web.indonesia_primary_topic("What are election violations in Indonesia?")
     assert not web.indonesia_primary_topic("What are Malaysia's election laws?")
-    assert not web.international_sources_requested(
+    assert not web.general_www_sources_allowed(
         "What are Bawaslu duties? Use Indonesian sources only.")
+    # The preexisting helper must retain its KD/public-document contract.
+    assert not web.international_sources_requested("Apa tugas Bawaslu?")
+    assert not web.international_sources_requested(
+        "Public guidance on quality assurance and SOP evidence tracking")
     assert not web.bawaslu_official_question(
         "How does climate change affect African agriculture?")
 
@@ -59,7 +63,7 @@ def test_worldwide_topics_are_not_automatically_restricted_to_indonesia():
 def test_overseas_bawaslu_is_official_first_but_worldwide_in_scope():
     assert rq.decision_question(OVERSEAS)
     assert rq.overseas_priority_question(OVERSEAS)
-    assert web.international_sources_requested(OVERSEAS)
+    assert web.general_www_sources_allowed(OVERSEAS)
     assert web.bawaslu_official_question(OVERSEAS)
     assert web.bawaslu_official_entry_points(OVERSEAS)==[]
     assert rq.decision_queries(OVERSEAS)[0][0].startswith("BAWASLU")
@@ -109,8 +113,9 @@ def test_overseas_research_plans_targeted_official_evidence(monkeypatch):
         {"status":"NO_ATTRIBUTABLE_URLS","rows":[]})
     monkeypatch.setattr(web,"_read_batch",lambda *a,**k:[])
     monkeypatch.setattr(web,"evaluate_coverage",lambda *a,**k:[])
-    result=web._research(OVERSEAS,"synthetic-key","model",
-                          "https://invalid.example","2026-12-21")
+    with adaptive.context():
+        result=web._research(OVERSEAS,"synthetic-key","model",
+                             "https://invalid.example","2026-12-21")
     assert not result["sources"]
     assert captured
     assert all(v for _,v in captured)
@@ -231,8 +236,9 @@ def test_named_country_bawaslu_operations_still_use_official_primary_sources():
        "in Malaysia and what role does Panwaslu LN play?")
     assert rq.overseas_bawaslu_question(q)
     assert not rq.overseas_priority_question(q)
-    assert web.bawaslu_official_question(q)
-    assert web.international_sources_requested(q)
-    # The general responsibilities page should not occupy a source slot.
-    assert web.bawaslu_official_entry_points(q)==[]
+    assert web.general_www_sources_allowed(q)
+    with adaptive.context():
+        assert web.bawaslu_official_question(q)
+        # The general responsibilities page should not occupy a source slot.
+        assert web.bawaslu_official_entry_points(q)==[]
     assert not web.bawaslu_official_question("What are Malaysia election laws?")

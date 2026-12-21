@@ -92,7 +92,8 @@ def test_foreign_legal_question_routes_authoritative_country_sources(question,co
 
 def test_bawaslu_question_stays_official_first_but_allows_worldwide_support():
     q="Jelaskan peraturan Bawaslu dan tugas pengawasan Pemilihan."
-    assert web.international_sources_requested(q)
+    assert not web.international_sources_requested(q)
+    assert web.general_www_sources_allowed(q)
     assert web.indonesia_primary_topic(q)
     assert web.bawaslu_official_question(q)
     assert not web.foreign_jurisdiction("Explain tourism in Malaysia.")

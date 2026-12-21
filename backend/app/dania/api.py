@@ -853,8 +853,11 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             # figures to caveats, rewrite first: no redundant paid search.
             if cfg["source_mode"]=="WEB_ONLY" and missing_evidence and not statistical_turn:
                 known={str(s.get("url") or "").split("#")[0] for s in combined}
-                rescue=web.fill_answer_gaps(cfg["question"],missing_evidence,key,model,base,
-                                            cfg["today"],known)
+                # Worldwide scope is authorized for this Web Only turn.
+                # Do not change the shared KD/other-mode scope contract.
+                with adaptive_www.context():
+                    rescue=web.fill_answer_gaps(cfg["question"],missing_evidence,key,model,base,
+                                                cfg["today"],known)
                 public["attempts"].extend(rescue.get("attempts",[]))
                 fresh=rescue.get("sources") or []
                 public["sources"].extend(fresh)

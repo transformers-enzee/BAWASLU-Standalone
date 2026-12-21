@@ -100,7 +100,7 @@ def recover(public,question,key,model,base,as_of):
             return public
     planned=queries(question,public)
     if not planned:return public
-    international=web.international_sources_requested(question)
+    international=web.general_www_sources_allowed(question)
     attempts=list(public.get("attempts") or []);rows=list(public.get("sources") or [])
     model=os.getenv("OPENAI_WEB_SEARCH_MODEL") or model
     with budget.limit(15):

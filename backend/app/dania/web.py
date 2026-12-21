@@ -101,7 +101,9 @@ def bawaslu_official_question(question):
     # when the user asks about foreign countries.
     if _CROSS_JURISDICTION_RESEARCH.search(q):
         return False
-    if foreign_jurisdiction(q) and not research_quality.overseas_bawaslu_question(q):
+    if foreign_jurisdiction(q) and not (
+            general_www_active() and
+            research_quality.overseas_bawaslu_question(q)):
         return False
     if re.search(r"\bbawaslu\b",q,re.I):
         return True
@@ -117,7 +119,7 @@ def bawaslu_official_entry_points(question):
     # not an unrelated duties overview in its first limited source slots.
     # Do not inject the generic mandate page when the officer needs
     # country-specific overseas evidence; targeted discovery below handles it.
-    if research_quality.overseas_bawaslu_question(question):
+    if general_www_active() and research_quality.overseas_bawaslu_question(question):
         return []
     if _BAWASLU_CYBER_TOPIC.search(question or ""):
         return [{"title":title,"url":url,"snippet":"",
@@ -269,28 +271,26 @@ def foreign_jurisdiction(question):
     return match.group(0).lower() if match else ""
 
 def international_sources_requested(question):
-    """Question-led WWW publisher scope; no default Indonesia-only blacklist.
+    """Legacy scoped publisher request used by KD and existing integrations.
 
-    Indonesian institutional questions remain BAWASLU/Indonesia-first, while
-    worldwide, cross-border and unrelated subjects can use primary sources
-    from anywhere. Explicit user publisher limitations take precedence.
+    Keep this existing contract; changing it silently changes document-only
+    supplementary retrieval. It is NOT the general Web Only policy.
     """
     q=str(question or "")
     if _DENY_OTHER_SOURCES.search(q):
         return False
-    if international_source_request(q) or foreign_jurisdiction(q):
-        return True
-    if research_quality.overseas_bawaslu_question(q):
-        return True
-    if re.search(r"\b(?:worldwide|global(?:ly)?|across countries|"
-                 r"cross.country|international|overseas|abroad|"
-                 r"luar negeri|negara lain|lintas negara|"
-                 r"seluruh dunia|antarnegara)\b",q,re.I):
-        return True
-    # BAWASLU/Indonesia-first is a RANKING rule, not a geographic ban.
-    # Even locally focused research may need independent international
-    # corroboration. Only an explicit publisher restriction filters URLs.
-    return True
+    return bool(international_source_request(q) or foreign_jurisdiction(q))
+
+
+def general_www_active():
+    """Fresh General Research Web Only context, never KD or SmartRadar."""
+    from . import adaptive_www
+    return adaptive_www.active()
+
+
+def general_www_sources_allowed(question):
+    """Worldwide Web Only publisher access unless user explicitly narrows it."""
+    return not bool(_DENY_OTHER_SOURCES.search(str(question or "")))
 
 
 def indonesia_primary_topic(question):
@@ -350,9 +350,9 @@ def discover(question,key,model,base,as_of,newest=False):
     international=_SOURCE_SCOPE.get()
     if international is None:international=international_sources_requested(question)
     if not international:
-        country_rule=("The user expressly restricts foreign publishers. "
-            "Use relevant Indonesian primary and official publications, "
-            "respecting the user's source preference. ")
+        country_rule=("Start from relevant Indonesian primary and official "
+            "publications within this source scope, respecting explicit "
+            "publisher limits and established integration constraints. ")
     elif foreign_jurisdiction(question) and not bawaslu_official_question(question):
         country_rule=("Prioritize authoritative primary sources and credible "
             "independent reporting for the specifically requested country; "
@@ -485,7 +485,7 @@ def _provider_json(key,model,base,system,payload,schema_name,schema,limit=1100):
 
 def _fallback_dimensions(question):
     """Do not silently collapse a compound request when the planner is unavailable."""
-    if research_quality.decision_question(question):
+    if general_www_active() and research_quality.decision_question(question):
         targeted=research_quality.decision_queries(question)
         if targeted:
             return [{"name":name,"query":query} for name,query in targeted[:3]]
@@ -507,7 +507,8 @@ def _fallback_dimensions(question):
 
 def plan_dimensions(question,key,model,base):
     """Plan independent, faithful search dimensions without restricting research topic."""
-    if not BROAD.search(question) and not research_quality.decision_question(question):
+    if not BROAD.search(question) and not (
+            general_www_active() and research_quality.decision_question(question)):
         return [{"name":"Full question","query":question[:500]}]
     element={"type":"object","properties":{
         "name":{"type":"string"},"query":{"type":"string"}},
@@ -700,7 +701,9 @@ def fill_answer_gaps(question,missing,key,model,base,as_of,known_urls):
         if safe_for_public(q) and q not in queries:queries.append(q)
     if not queries:return {"sources":[],"attempts":[]}
     def discover_one(query):
-        return query,scoped_discover(query,key,model,base,as_of,False,international_sources_requested(question))
+        allowed=(general_www_sources_allowed(question) if general_www_active()
+                 else international_sources_requested(question))
+        return query,scoped_discover(query,key,model,base,as_of,False,allowed)
     with ThreadPoolExecutor(max_workers=4) as pool:
         results=list(pool.map(discover_one,queries))
     attempts=[];buckets=[]
@@ -829,10 +832,10 @@ def _research(question,key,model,base,as_of,recent=None):
         planned.append(("official BAWASLU research",
             (question[:330]+" site:bawaslu.go.id "
              "publikasi resmi Bawaslu pengawasan pemilu")[:500],False))
-    if research_quality.decision_question(question):
+    if general_www_active() and research_quality.decision_question(question):
         planned.extend((label,query,False) for label,query in
                        research_quality.decision_queries(question))
-    elif research_quality.overseas_bawaslu_question(question):
+    elif general_www_active() and research_quality.overseas_bawaslu_question(question):
         planned.append(("BAWASLU overseas operations",
             (question[:280]+" site:bawaslu.go.id pengawasan "
              "pemilu luar negeri PPLN Panwaslu LN laporan temuan")[:500],
@@ -858,7 +861,9 @@ def _research(question,key,model,base,as_of,recent=None):
         label,query,newest=item
         if jurisdiction and jurisdiction not in query.casefold():
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
-        return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
+        allowed=(general_www_sources_allowed(question) if general_www_active()
+                 else international_sources_requested(question))
+        return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,allowed))
     entry_points=statistical_leads.leads(question) if not jurisdiction and (simple_series or known_category or monthly_dimensions or provincial_dimensions or statistical_leads.bawaslu_prevention_request(question)) else []
     # Preserve the original statistical entry-point reader exactly. A normal
     # BAWASLU mandate page is a separate HTML read, not a statistical dataset.

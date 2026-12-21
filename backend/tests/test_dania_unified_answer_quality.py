@@ -32,13 +32,13 @@ def test_discovery_filters_publisher_and_resolved_destination(monkeypatch):
         def post(self,*args,**kwargs):return Response()
     monkeypatch.setattr(web.httpx,"Client",Client)
     # Worldwide questions now retain eligible international primary sources.
-    out=web.discover("Public election procedure","k","m","https://example.com","2026-12-09")
+    out=web.scoped_discover("Public election procedure","k","m","https://example.com","2026-12-09",False,web.general_www_sources_allowed("Public election procedure"))
     assert [x["url"] for x in out["rows"]]==[row["url"] for row in rows]
     assert all(not x["indonesia_only"] for x in out["rows"])
     foreign=web.discover("Use foreign sources","k","m","https://example.com","2026-12-09")
     assert len(foreign["rows"])==3
     # A specifically Indonesian election question remains Indonesia-first.
-    local=web.discover("What are election violations in Indonesia?","k","m","https://example.com","2026-12-09")
+    local=web.scoped_discover("What are election violations in Indonesia?","k","m","https://example.com","2026-12-09",False,web.general_www_sources_allowed("What are election violations in Indonesia?"))
     assert [x["url"] for x in local["rows"]]==[
         rows[2]["url"],rows[1]["url"],rows[0]["url"]]
     assert all(not x["indonesia_only"] for x in local["rows"])

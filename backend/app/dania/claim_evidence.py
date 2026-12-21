@@ -48,6 +48,7 @@ def _eligible(s):
     return (isinstance(s,dict) and s.get("type") in
             ("PUBLIC_OFFICIAL","PUBLIC_REPORT")
             and s.get("read_status")=="READ"
+            and s.get("reason")=="Source content retrieved and parsed"
             and not s.get("duplicate_of")
             and bool(str(s.get("excerpt") or "").strip())
             and safe_url(url))

@@ -172,6 +172,16 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  const popup=wrapper.getByTestId('candidate-sentiment-evidence');
  await expect(popup).toBeVisible();
  await expect(popup).toHaveAttribute('role','dialog');
+ // The evidence surface opens next to the selected bar, not far away.
+ const popupRect=await popup.boundingBox();
+ const barRect=await chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').last().boundingBox();
+ const gap=barRect.x+barRect.width<=popupRect.x
+  ?popupRect.x-(barRect.x+barRect.width)
+  :popupRect.x+popupRect.width<=barRect.x?barRect.x-(popupRect.x+popupRect.width):0;
+ expect(gap).toBeLessThan(80);
+ expect(popupRect.y).toBeGreaterThanOrEqual(0);
+ expect(popupRect.x).toBeGreaterThanOrEqual(0);
+ expect(popupRect.x+popupRect.width).toBeLessThanOrEqual(page.viewportSize().width+1);
  await expect(popup.getByTestId('candidate-sentiment-source')).toHaveCount(3);
  for(const title of ['Negative public concern one','Negative public concern two','Negative public concern three'])
   await expect(popup).toContainText(title);

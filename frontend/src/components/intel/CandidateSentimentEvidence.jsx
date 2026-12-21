@@ -26,6 +26,18 @@ const labels={
 };
 export default function CandidateSentimentEvidence({selection,candidates,language,formatDate,formatNumber,onClose}){
  const copy=labels[language==='id'?'id':'en'];
+ // Anchor close to the selected SVG point or bar, and flip inward at screen
+ // edges rather than pinning the evidence panel to the right of the chart.
+ const viewportWidth=typeof window==='undefined'?1200:window.innerWidth;
+ const viewportHeight=typeof window==='undefined'?800:window.innerHeight;
+ const popupWidth=Math.min(490,Math.max(0,viewportWidth-24));
+ const popupHeight=Math.min(460,Math.max(0,viewportHeight-24));
+ const anchor=selection.anchor||{x:viewportWidth/2,y:viewportHeight/2};
+ const nearRight=anchor.x+popupWidth+14<=viewportWidth-12;
+ const left=Math.max(12,Math.min(viewportWidth-popupWidth-12,
+  nearRight?anchor.x+14:anchor.x-popupWidth-14));
+ const top=Math.max(12,Math.min(viewportHeight-popupHeight-12,anchor.y-55));
+ const placement={position:'fixed',left,top,width:popupWidth,maxHeight:popupHeight};
  const [filter,setFilter]=useState(selection.sentiment||'all');
  const [rows,setRows]=useState([]),[more,setMore]=useState([]),[busy,setBusy]=useState(true),[failure,setFailure]=useState(false);
  const [all,setAll]=useState(false),[limit,setLimit]=useState(20);
@@ -88,7 +100,7 @@ export default function CandidateSentimentEvidence({selection,candidates,languag
  };
  const displayed=all?rows.slice(0,limit):rows.slice(0,3);
  return <section role="dialog" aria-modal="false" aria-label={copy.title} data-testid="candidate-sentiment-evidence"
-  className="absolute right-0 top-10 z-30 flex max-h-[460px] w-[min(490px,calc(100%-8px))] flex-col overflow-hidden rounded-xl border border-[#e4e0e2] bg-white text-left shadow-[0_18px_48px_rgba(30,40,55,.24)]">
+  style={placement} className="z-[100] flex flex-col overflow-hidden rounded-xl border border-[#e4e0e2] bg-white text-left shadow-[0_18px_48px_rgba(30,40,55,.24)]">
   <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
    <div className="min-w-0"><h3 className="text-sm font-bold text-[#26313e]">{copy.title}</h3>
     <p className="mt-0.5 text-[11px] text-slate-500">{formatDate(selection.date)} · {copy.subtitle}</p></div>

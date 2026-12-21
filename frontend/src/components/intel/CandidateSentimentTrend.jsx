@@ -1,5 +1,5 @@
 // Daily stacked sentiment volumes and a separate signed net-sentiment percentage.
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {Bar,CartesianGrid,ComposedChart,Line,ReferenceLine,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {SENTIMENT_KEYS,SENTIMENT_COLORS} from './candidateIntelligenceTimeline.mjs';
 export function SentimentDayDetails({day,t,formatNumber,formatPercent}){
@@ -18,6 +18,24 @@ export function SentimentDayDetails({day,t,formatNumber,formatPercent}){
 }
 export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber,formatPercent,onPick,onPickNet,selection=null}){
  const [showNet,setShowNet]=useState(true);
+ const chartRef=useRef(null);
+ const clickAnchor=(date,event)=>{
+  // Recharts delegates bar and line events with different argument signatures.
+  // Prefer pointer coordinates, then the clicked SVG shape for keyboard access.
+  const e=event?.nativeEvent||event;
+  if(Number.isFinite(e?.clientX)&&Number.isFinite(e?.clientY)&&(e.clientX||e.clientY))
+   return {x:e.clientX,y:e.clientY};
+  const target=event?.currentTarget||event?.target;
+  if(typeof target?.getBoundingClientRect==='function'){
+   const rect=target.getBoundingClientRect();
+   return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+  }
+  const rect=chartRef.current?.getBoundingClientRect();
+  if(!rect)return null;
+  const index=Math.max(0,chart.findIndex(day=>day.date===date));
+  return {x:rect.left+43+(index+.5)*(rect.width-108)/Math.max(chart.length,1),
+   y:rect.top+Math.min(120,rect.height/2)};
+ };
  const hasData=chart.some(day=>day.classified>0);
  const volume=chart.map(day=>({...day,positiveCount:day.classified?day.sentimentCounts.positive:null,neutralCount:day.classified?day.sentimentCounts.neutral:null,negativeCount:day.classified?day.sentimentCounts.negative:null}));
  const openNet=(item,event)=>{
@@ -25,7 +43,7 @@ export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber
   const date=item?.payload?.date||item?.date;
   const score=Number(item?.payload?.netSentiment??item?.value);
   if(!date||!Number.isFinite(score)||!chart.find(d=>d.date===date)?.classified)return;
-  onPickNet?.({date,score,sentiment:score<0?'negative':score>0?'positive':'all'});
+  onPickNet?.({date,score,sentiment:score<0?'negative':score>0?'positive':'all',anchor:clickAnchor(date,event)});
  };
  const point=(props,active=false)=>{
   const {cx,cy,payload}=props||{};
@@ -46,7 +64,7 @@ export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber
    </button>
   </div>
   {!hasData&&<p className="text-xs text-slate-500">{t.shareNotAvailable}</p>}
-  <div className="h-[270px] w-full min-w-0" aria-label={t.dailySentiment} data-testid="candidate-trend-chart">
+  <div ref={chartRef} className="h-[270px] w-full min-w-0" aria-label={t.dailySentiment} data-testid="candidate-trend-chart">
    <ResponsiveContainer width="100%" height="100%">
     <ComposedChart data={volume} margin={{top:12,right:8,left:1,bottom:8}} barCategoryGap={chart.length>30?'12%':'28%'}>
      <CartesianGrid stroke="#dce1e6" strokeDasharray="3 4" vertical={false}/>
@@ -59,7 +77,7 @@ export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber
       <p className="mb-2 font-bold text-slate-800">{formatDate(label)}</p>
       <SentimentDayDetails day={chart.find(row=>row.date===label)} t={t} formatNumber={formatNumber} formatPercent={formatPercent}/>
      </div>:null}/>
-     {SENTIMENT_KEYS.map(key=><Bar key={key} yAxisId="posts" name={t[key]} dataKey={key+'Count'} stackId="sentiment" fill={SENTIMENT_COLORS[key]} isAnimationActive={false} maxBarSize={72} cursor="pointer" onClick={item=>{const date=item?.payload?.date||item?.date;const count=Number(item?.payload?.[key+'Count']??item?.value);if(date&&count>0)onPick({date,sentiment:key})}}/>)}
+     {SENTIMENT_KEYS.map(key=><Bar key={key} yAxisId="posts" name={t[key]} dataKey={key+'Count'} stackId="sentiment" fill={SENTIMENT_COLORS[key]} isAnimationActive={false} maxBarSize={72} cursor="pointer" onClick={(item,index,event)=>{const date=item?.payload?.date||item?.date;const count=Number(item?.payload?.[key+'Count']??item?.value);if(date&&count>0)onPick({date,sentiment:key,anchor:clickAnchor(date,event?.nativeEvent?event:(index?.nativeEvent?index:event))})}}/>)}
      {showNet&&<Line yAxisId="net" type="linear" dataKey="netSentiment" name={t.netSentiment}
       stroke="#365c9d" strokeWidth={2.8} connectNulls={false} isAnimationActive={false}
       dot={chart.length<=30?props=>point(props):false} activeDot={props=>point(props,true)}

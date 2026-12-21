@@ -1,5 +1,5 @@
 
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {RotateCcw,ArrowRight,ImageOff,Download} from 'lucide-react';
 import {LineChart,Line,ResponsiveContainer,CartesianGrid,Tooltip,XAxis,YAxis,AreaChart,Area} from 'recharts';
@@ -93,11 +93,25 @@ export default function CandidateIntelligence(){
  const {assets,loading:artworkLoading}=useBannerAssets();
  const [snapshots,setSnapshots]=useState({}),[pending,setPending]=useState(false),[refreshKey,setRefreshKey]=useState(0),[region,setRegion]=useState('all'),[tier,setTier]=useState('all'),[period,setPeriod]=useState(30),[metric,setMetric]=useState('mentions'),[volumeMetric,setVolumeMetric]=useState('mentions'),[overviewSort,setOverviewSort]=useState('mentions'),[hiddenSeries,setHiddenSeries]=useState([]),[selected,setSelected]=useState('all'),[pickedDate,setPickedDate]=useState(null);
  const [sentimentSelection,setSentimentSelection]=useState(null);
+ const chartContainerRef=useRef(null);
  useEffect(()=>{
   if(!sentimentSelection)return undefined;
-  const dismiss=event=>{if(event.key==='Escape')setSentimentSelection(null)};
-  window.addEventListener('keydown',dismiss);
-  return()=>window.removeEventListener('keydown',dismiss);
+  const close=()=>setSentimentSelection(null);
+  const key=event=>{if(event.key==='Escape')close()};
+  const outside=event=>{
+   if(!event.target?.closest?.('[data-testid="candidate-sentiment-evidence"]')&&
+      !event.target?.closest?.('[data-testid="candidate-trend-chart"]'))close();
+  };
+  const scroll=event=>{
+   // Scrolling the source list is fine; scrolling the page dismisses the overlay.
+   if(!event.target?.closest?.('[data-testid="candidate-sentiment-evidence"]'))close();
+  };
+  window.addEventListener('keydown',key);
+  document.addEventListener('pointerdown',outside);
+  window.addEventListener('scroll',scroll,true);
+  window.addEventListener('resize',close);
+  return()=>{window.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);
+   window.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',close)};
  },[sentimentSelection]);
  const [landscapePdfSnapshot,setLandscapePdfSnapshot]=useState({key:'',result:null});
  const [pdfBusy,setPdfBusy]=useState(false),[pdfError,setPdfError]=useState('');
@@ -144,11 +158,20 @@ export default function CandidateIntelligence(){
  const focus=byCandidate.filter(x=>available==='all'||String(x.id)===available);
  const overviewRows=[...byCandidate].sort((a,b)=>a.missing!==b.missing?(a.missing?1:-1):(b[overviewSort]-a[overviewSort])||a.name.localeCompare(b.name));
  const chartCandidates=focus.filter(c=>!hiddenSeries.includes(String(c.id)));
- const selectCandidate=id=>{setSelected(id);setHiddenSeries(old=>old.filter(v=>v!==id));setPickedDate(null)};
- const toggleLine=id=>{setHiddenSeries(old=>old.includes(id)?old.filter(v=>v!==id):[...old,id]);setPickedDate(null)};
+ const selectCandidate=id=>{setSelected(id);setHiddenSeries(old=>old.filter(v=>v!==id));setPickedDate(null);setSentimentSelection(null)};
+ const toggleLine=id=>{setHiddenSeries(old=>old.includes(id)?old.filter(v=>v!==id):[...old,id]);setPickedDate(null);setSentimentSelection(null)};
  const sentimentSourceScope=focus.filter(x=>!x.missing).map(x=>({id:x.id,name:x.name,sources:snapshots[String(x.id)]?.data?.sentiment_sources||[]}));
  const allCandidateSentiment=aggregateCandidateSentiment(sentimentSourceScope,days);
- const activeSentimentSelection=metric==='sentiment'&&sentimentSelection&&days.includes(sentimentSelection.date)?sentimentSelection:null;
+ const activeSentimentSelection=sentimentSelection?.metric===metric&&days.includes(sentimentSelection.date)?sentimentSelection:null;
+ const anchorForClick=(date,event)=>{
+  const evt=event?.nativeEvent||event;
+  if(Number.isFinite(evt?.clientX)&&Number.isFinite(evt?.clientY)&&(evt.clientX||evt.clientY))
+   return {x:evt.clientX,y:evt.clientY};
+  const rect=chartContainerRef.current?.getBoundingClientRect();
+  if(!rect)return null;
+  const i=days.indexOf(date);
+  return {x:rect.left+50+Math.max(i,0)*(rect.width-105)/Math.max(days.length-1,1),y:rect.top+125};
+ };
  const chart=days.map(date=>{
   const obj={date};
   for(const p of focus){
@@ -211,23 +234,29 @@ export default function CandidateIntelligence(){
      </select></label>
 
     </div>
-    {metric==='sentiment'?<div className="relative isolate" data-testid="candidate-sentiment-chart-with-popover">
+    {metric==='sentiment'?<div ref={chartContainerRef} className="relative isolate" data-testid="candidate-sentiment-chart-with-popover">
      <CandidateSentimentTrend chart={chart} t={t} formatDate={date=>formatDate(date,locale)} formatNumber={fmt} formatPercent={fmtPercent}
       selection={activeSentimentSelection}
-      onPick={item=>setSentimentSelection(current=>current?.kind==='bar'&&current?.date===item.date&&current?.sentiment===item.sentiment?null:{...item,kind:'bar'})}
-      onPickNet={item=>setSentimentSelection(current=>current?.kind==='net'&&current?.date===item.date?null:{...item,kind:'net'})}/>
+      onPick={item=>setSentimentSelection(current=>current?.kind==='bar'&&current?.date===item.date&&current?.sentiment===item.sentiment?null:{...item,kind:'bar',metric:'sentiment'})}
+      onPickNet={item=>setSentimentSelection(current=>current?.kind==='net'&&current?.date===item.date?null:{...item,kind:'net',metric:'sentiment'})}/>
      {activeSentimentSelection&&<CandidateSentimentEvidence
       key={activeSentimentSelection.date+'|'+activeSentimentSelection.kind+'|'+activeSentimentSelection.sentiment}
-      selection={activeSentimentSelection} candidates={sentimentSourceScope}
+      selection={activeSentimentSelection} candidates={sentimentSourceScope} metricCandidates={focus}
       language={language} formatDate={date=>formatDate(date,locale)} formatNumber={fmt}
-      onClose={()=>setSentimentSelection(null)}/>}
+      containerRef={chartContainerRef} onClose={()=>setSentimentSelection(null)}/>}
 
     </div>:<>
     <div className="flex flex-wrap items-center gap-1.5 py-1" aria-label={t.candidateNames}>{focus.map(c=>{const hidden=hiddenSeries.includes(String(c.id));return <button key={c.id} type="button" aria-pressed={!hidden} aria-label={(hidden?t.showLine:t.hideLine)+': '+c.name} title={(hidden?t.showLine:t.hideLine)+': '+c.name} onClick={()=>toggleLine(String(c.id))} className={'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-opacity '+(hidden?'border-slate-200 bg-slate-50 opacity-40 line-through':'border-slate-200 bg-white opacity-100 hover:bg-slate-50')}><i style={{backgroundColor:colors[c.index%colors.length]}} className="h-2 w-2 rounded-full"/>{c.name}</button>})}</div>
     <p className="text-[11px] text-slate-500">{t.chartHint}</p>
-    <div className="h-[270px] w-full min-w-0" aria-label={t.trend} data-testid="candidate-trend-chart">
+    <div ref={chartContainerRef} className="relative h-[270px] w-full min-w-0" aria-label={t.trend} data-testid="candidate-trend-chart">
      <ResponsiveContainer width="100%" height="100%">
-      <LineChart data={chart} margin={{top:12,right:14,left:1,bottom:8}} onClick={e=>{if(e?.activeLabel)setPickedDate(e.activeLabel)}}>
+      <LineChart data={chart} margin={{top:12,right:14,left:1,bottom:8}} onClick={(e,event)=>{
+       const date=e?.activeLabel;
+       if(!date||!chartCandidates.some(c=>Number(c.daily.find(d=>d.date===date)?.mentions)>0))return;
+       setPickedDate(date);
+       setSentimentSelection(current=>current?.date===date&&current?.metric===metric?null:
+        {date,kind:'volume',metric,anchor:anchorForClick(date,event)});
+      }}>
        <CartesianGrid stroke="#dce1e6" strokeDasharray="3 4" vertical={false}/>
        <XAxis dataKey="date" tickFormatter={d=>formatDate(d,locale)} tick={{fontSize:10,fill:'#6b7682'}} minTickGap={24}/>
        <YAxis domain={[0,'auto']} width={49} tickFormatter={n=>new Intl.NumberFormat(locale,{notation:'compact',maximumFractionDigits:1}).format(n)} tick={{fontSize:10,fill:'#6b7682'}}/>
@@ -237,10 +266,15 @@ export default function CandidateIntelligence(){
        {chartCandidates.filter(c=>!c.missing).map(c=><Line key={c.id} type="monotone" dataKey={String(c.id)} stroke={colors[c.index%colors.length]} strokeWidth={2.5} dot={false} activeDot={{r:5}} isAnimationActive={false}/>)}
       </LineChart>
      </ResponsiveContainer>
+     {activeSentimentSelection&&<CandidateSentimentEvidence
+      key={activeSentimentSelection.date+'|'+metric}
+      selection={activeSentimentSelection} candidates={sentimentSourceScope} metricCandidates={chartCandidates}
+      language={language} formatDate={date=>formatDate(date,locale)} formatNumber={fmt}
+      containerRef={chartContainerRef} onClose={()=>setSentimentSelection(null)}/>}
     </div>
     </>}
     {metric!=='sentiment'&&pickedDate&&<div className="flex flex-wrap items-center gap-3 rounded-md border border-[#eee6e5] bg-[#f8f6f5] px-3 py-2 text-xs"><strong>{t.selected}: {formatDate(pickedDate,locale)}</strong><span>{selectedDatePosts==null?t.notAvailable:fmt(selectedDatePosts)} {t[volumeMetric]}</span><button type="button" className="font-semibold text-[#a52a2f] underline" onClick={()=>setPickedDate(null)}>{t.cleared}</button></div>}
-    <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500"><span>{days.length>0?formatDate(days[0],locale)+' – '+formatDate(days[days.length-1],locale):''}</span><span>{metric==='sentiment'?t.clickSentiment:t.chartHover}</span></div>
+    <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500"><span>{days.length>0?formatDate(days[0],locale)+' – '+formatDate(days[days.length-1],locale):''}</span><span>{metric==='sentiment'?t.clickSentiment:language==='id'?'Arahkan kursor untuk angka · Klik titik untuk melihat kandidat dan unggahan':'Hover for numbers · Click a point to see candidates and posts'}</span></div>
     <details className="text-[11px] text-slate-500"><summary className="w-fit cursor-pointer underline underline-offset-2">{t.chartMethod}</summary><p className="mt-2">{t.sample}. {metric==='sentiment'?t.coverage:t.trendDescription}</p></details>
    </div>
   </Section>

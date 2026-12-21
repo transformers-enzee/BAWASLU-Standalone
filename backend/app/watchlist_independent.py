@@ -312,6 +312,16 @@ def profile_feed(db,p,id,data):
             elif linked and not group['linked']:
                 group['representative']=row.id;group['linked']=True
     filtered=[g for g in groups.values() if g['representative'] is not None and (mode=='ALL' or mode==g['role'])]
+    # Date-specific, already authorized saved posts for chart evidence inspection.
+    # Apply before pagination so chart clicks never enumerate other dates.
+    evidence_day=data.get('evidence_published_on')
+    if evidence_day is not None:
+        if not isinstance(evidence_day,str) or len(evidence_day)!=10:
+            raise ValueError('Invalid daily evidence date')
+        try:parsed_day=date.fromisoformat(evidence_day)
+        except ValueError as exc:raise ValueError('Invalid daily evidence date') from exc
+        if parsed_day>today:raise ValueError('Daily evidence date is in the future')
+        filtered=[g for g in filtered if str(g['filtered_order'][0] or '')[:10]==evidence_day]
     if source_keys is not None:
         filtered=[g for g in filtered if hashlib.sha256(repr(g['key']).encode('utf-8')).hexdigest() in source_keys]
     central_view=None

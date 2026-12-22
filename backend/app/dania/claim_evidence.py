@@ -204,33 +204,44 @@ def audit(answer,cfg,sources,status,credentials,reviewer=None):
     checks={}
     required=[r for r in records if r["index"] in permitted]
     model_available=bool(credentials and credentials[0])
+    review_requested=0
+    review_completed=0
     if required and model_available:
-        packet={"question":cfg.get("question",""),
-                "language":cfg.get("response_language","English"),
-                "claims":[{"index":r["index"],"text":r["claim"],
-                   "cited_sources":[{
-                       "id":sid,
-                       "title":str(eligible[sid].get("title") or "")[:180],
-                       "url":str(eligible[sid].get("resolved_url")
-                                 or eligible[sid].get("url") or ""),
-                       "passage":str(eligible[sid].get("excerpt") or "")[:6000]}
-                       for sid in r["ids"]]} for r in required[:16]]}
         if reviewer is None:
             from .knowledge import orchestrator
             reviewer=orchestrator._call
-        # Timebound the reviewer rather than delaying officer responses
-        # indefinitely. On failure no unverifiable factual prose is released.
-        duration=max(0,min(10,budget.request_remaining(cfg,14)-3))
+        # Keep the existing strict independent verifier, but do not send
+        # sixteen large passages in a single request. Oversized packets
+        # regularly time out, incorrectly discarding otherwise useful claims.
+        # Smaller parallel packets only change verification throughput:
+        # missing, late, or malformed checks still fail closed.
+        from .citation_semantics import _relevant_read_window
+        requests=[]
+        for offset in range(0,min(len(required),16),8):
+            packet={"question":cfg.get("question",""),
+                    "language":cfg.get("response_language","English"),
+                    "claims":[{"index":r["index"],"text":r["claim"],
+                       "cited_sources":[{
+                           "id":sid,
+                           "title":str(eligible[sid].get("title") or "")[:180],
+                           "url":str(eligible[sid].get("resolved_url")
+                                     or eligible[sid].get("url") or ""),
+                           "passage":_relevant_read_window(
+                               eligible[sid].get("excerpt"),r["claim"],2200)}
+                           for sid in r["ids"]]} for r in required[offset:offset+8]]}
+            requests.append((_SYSTEM,packet,_SCHEMA,
+                "dania_www_claim_source_review",credentials))
+        review_requested=len(requests)
+        duration=max(0,min(12,budget.request_remaining(cfg,16)-3))
         if duration>=1:
             with budget.limit(duration):
-                result=budget.ordered(
-                    [( _SYSTEM,packet,_SCHEMA,
-                       "dania_www_claim_source_review",credentials)],
-                    lambda args:reviewer(*args),lambda _:None,duration,
-                    "WWW claim-to-source validation")[0]
-        else:result=None
-        raw=(result or {}).get("checks") if isinstance(result,dict) else None
-        if isinstance(raw,list):
+                replies=budget.ordered(requests,lambda args:reviewer(*args),
+                    lambda _:None,duration,"WWW claim-to-source validation")
+        else:replies=[]
+        for result in replies:
+            raw=(result or {}).get("checks") if isinstance(result,dict) else None
+            if not isinstance(raw,list):continue
+            review_completed+=1
             for check in raw:
                 if not isinstance(check,dict):continue
                 idx=check.get("index")
@@ -248,9 +259,7 @@ def audit(answer,cfg,sources,status,credentials,reviewer=None):
                             obj.get("quote"),eligible[sid]):
                         support=False;continue
                     valid_owners.add(sid)
-                # Multiple cited sources are not interchangeable: the
-                # semantic reviewer must identify passage support from
-                # every citation used to justify this paragraph.
+                # Every cited source must substantiate the whole paragraph.
                 if not valid_owners.issuperset(cite):support=False
                 checks[idx]=support
     accepted={i for i in permitted if checks.get(i) is True}

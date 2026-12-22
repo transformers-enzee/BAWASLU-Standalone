@@ -14,10 +14,16 @@ assert.ok(watch.includes('No new posts found; saved posts retained.'));
 assert.ok(campaign.includes('timer=setTimeout(poll,quietPolls>=3?4000:1800)'));
 console.log('PASS manual development assessment visibility and bounded existing dispatch contract');
 
-const normalSummary=campaign.indexOf('<ProjectMonitoringSummary key={selected.id}');
-const central=campaign.indexOf('<ProjectAssessmentReadiness key={\'central-\'+selected.id}');
-const developerBlock=campaign.indexOf('{developerTools&&<>',normalSummary);
-assert.ok(normalSummary>=0&&central>normalSummary&&developerBlock>central,'manual Project control must be outside developer-only diagnostics');
+// Social Listening now exposes assessment from Collected Posts; the earlier
+// ProjectMonitoringSummary / ProjectAssessmentReadiness section was removed.
+assert.ok(campaign.includes('onAssessSelected={readOnlyDemo?undefined:previewSelectedPosts}'),
+  'Manual project assessment remains accessible from the saved posts feed');
+assert.ok(campaign.includes('<ManualBatchAssessment')&&campaign.includes('async function startSelectedPosts()'),
+  'Manual batch assessment still requires explicit selection and confirmation');
+assert.ok(campaign.includes('developerTools&&<AssessmentOperationsPanel'),
+  'Developer diagnostics remain gated separately from officer assessment');
+assert.ok(!campaign.includes('<ProjectMonitoringSummary key='),
+  'Removed redundant project monitoring status must not return');
 assert.ok(project.includes('if(!developerTools&&data?.manual_assessment_mode!==true)'),'normal production mode remains compact');
 
 assert.ok(work.includes('manual_batch:true')&&work.includes('Confirm & Run Assessment')&&work.includes('String(x.result_id)'));

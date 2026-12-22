@@ -16,7 +16,7 @@ from .models import (
 from .officer_sentiment import OfficerSentimentCorrection
 from .governance_persistence import _grant, _campaign, _source
 from .governance_information_qa import information_qa_sample, classify_information
-from .inbox_human_queue import paginated_review_queue, campaign_decision_status_counts
+from .inbox_human_queue import paginated_review_queue, campaign_decision_status_counts, paginated_all_project_review_queue, all_project_decision_status_counts
 from .intelligence_assessment_v11 import project_assessment
 from .inbox_gate_real_qa_v1867 import (is_qa_campaign,isolated_source,projection,qa_audit_correction_allowed)
 
@@ -254,5 +254,28 @@ def review_queue(campaign_id:int, page_size:int=40, cursor:int|None=None,
     if include_counts:
         result["decision_status_counts"] = campaign_decision_status_counts(
             db, officer, campaign_id, category=category, review_status=review_status, focus=focus
+        )
+    return result
+
+
+@router.get("/projects/queue")
+def review_all_projects_queue(page_size:int=40, cursor:int|None=None,
+                              category:str="all", review_status:str="all",
+                              user:User=Depends(current_user), db:Session=Depends(get_db),
+                              focus:str="all", decision_status:str="all", include_counts:bool=True):
+    """Read-only aggregate of authorized project cases, with project identity retained."""
+    _read_enabled()
+    officer=_grant(db,user,"view_intelligence")
+    candidates=db.query(MonitoringCampaign).order_by(MonitoringCampaign.id.desc()).limit(1000).all()
+    scoped=[row.id for row in candidates if allowed(officer,row)]
+    # Match the authorized project directory's existing 100-project cap.
+    campaign_ids=scoped[:100]
+    result=paginated_all_project_review_queue(
+        db,officer,campaign_ids,page_size,cursor,category,review_status,focus,decision_status
+    )
+    result["projects_truncated"]=len(scoped)>100 or len(candidates)>=1000
+    if include_counts:
+        result["decision_status_counts"]=all_project_decision_status_counts(
+            db,officer,campaign_ids,category=category,review_status=review_status,focus=focus
         )
     return result

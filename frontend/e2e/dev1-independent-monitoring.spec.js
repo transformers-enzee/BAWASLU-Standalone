@@ -143,7 +143,7 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  await expect(page.getByRole('heading',{name:'Fixture Candidate'})).toBeVisible();
  await expect(page.getByTestId('candidate-listening-page-heading').getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
  await openCandidateListening(page);
- await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
+ await expect(page.getByTestId('watchlist-post-feed').getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Set up Candidate Listening',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Monitoring Settings',exact:true}).click();
  await page.getByLabel('Other names or nicknames').fill('New nickname');

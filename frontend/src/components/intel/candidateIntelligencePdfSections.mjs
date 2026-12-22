@@ -1,5 +1,5 @@
 // Report-level content sections. No API/AI calls or dashboard state.
-import {SENTIMENT_KEYS} from './candidateIntelligenceTimeline.mjs';
+import {SENTIMENT_KEYS,candidateSentimentDay} from './candidateIntelligenceTimeline.mjs';
 import {PDF_COLORS as C,cleanPdfText as clean} from './candidateIntelligencePdfLayout.mjs';
 const number=(value,locale)=>new Intl.NumberFormat(locale).format(Number(value)||0);
 export const REPORT_TEXT={
@@ -15,7 +15,7 @@ export const REPORT_TEXT={
   coverage:'Engagement excludes unavailable values. Sentiment shares use classified posts only. Violation status requires officer review.',
   disclaimer:'AI observations are not legal findings. Any potential issue or suggested action requires authorized officer review.',
   noPriorities:'No source-supported priority items are available for this scope.',
-  noTrend:'No eligible saved time-series data for this trend.',chartNote:'The chart reflects the selected series; the briefing and overview cover the reporting scope.',sentimentNote:'Daily number of classified saved posts; bar height shows volume and colors show sentiment counts.'},
+  noTrend:'No eligible saved time-series data for this trend.',chartNote:'The chart reflects the selected series; the briefing and overview cover the reporting scope.',sentimentNote:'Daily number of classified saved posts; bars show sentiment counts. The net sentiment line is positive% minus negative% (-100% to +100%), with gaps for dates without classified posts.',netSentiment:'Net sentiment'},
  id:{title:'Laporan Intelijen Kandidat',period:'Periode laporan',days:'hari',generated:'Diekspor:',overview:'03  Ringkasan Intelijen Kandidat',
   trend:'02  Tren Intelijen Kandidat',summary:'01  Ringkasan Situasi',priorities:'04  Prioritas Intelijen & Tindakan',
   focus:'Fokus Pengawasan',needs:'Hal yang Perlu Diketahui BAWASLU',finding:'Temuan',action:'Tindakan yang direkomendasikan',outcome:'Hasil yang diharapkan',
@@ -28,7 +28,7 @@ export const REPORT_TEXT={
   coverage:'Interaksi tidak mencakup nilai yang tidak tersedia. Proporsi sentimen menggunakan unggahan terklasifikasi. Status pelanggaran memerlukan peninjauan petugas.',
   disclaimer:'Pengamatan AI bukan temuan hukum. Setiap isu potensial atau tindakan yang disarankan memerlukan peninjauan petugas berwenang.',
   noPriorities:'Belum ada prioritas yang didukung sumber untuk cakupan ini.',
-  noTrend:'Tidak ada data deret waktu untuk tren ini.',chartNote:'Grafik mencerminkan seri yang dipilih; ringkasan dan tinjauan mencakup cakupan laporan.',sentimentNote:'Jumlah unggahan tersimpan terklasifikasi per tanggal; tinggi batang menunjukkan volume dan warna menunjukkan hitungan sentimen.'}
+  noTrend:'Tidak ada data deret waktu untuk tren ini.',chartNote:'Grafik mencerminkan seri yang dipilih; ringkasan dan tinjauan mencakup cakupan laporan.',sentimentNote:'Jumlah unggahan terklasifikasi harian; batang menunjukkan hitungan sentimen. Garis sentimen bersih adalah persentase positif dikurangi negatif (-100% hingga +100%), dengan jeda pada tanggal tanpa klasifikasi.',netSentiment:'Sentimen bersih'}
 };
 const field=(item,name,lang)=>clean(item?.[name+'_'+lang]);
 const rgb=hex=>/^#?[0-9a-f]{6}$/i.test(hex||'')?[0,2,4].map(i=>parseInt(hex.replace('#','').slice(i,i+2),16)):C.red;
@@ -50,7 +50,7 @@ export function drawTrend(l,s,t,lang,locale){
  if(!chart.length||!series.length){l.write(t.noTrend,{color:C.muted});return}
  const metric=s.filters.metric;
  l.write(t.daily+' '+(metric==='sentiment'?t.sentiment+(s.sentimentCandidate?' — '+s.sentimentCandidate:''):metric==='engagement'?t.engagement:t.mentions),{size:10,bold:true,after:2});
- const plot={x:l.margin+16,y:l.y+2,w:l.width-22,h:47};
+ const plot={x:l.margin+16,y:l.y+2,w:l.width-(metric==='sentiment'?36:22),h:47};
  const values=chart.flatMap(d=>metric==='sentiment'
   ?SENTIMENT_KEYS.map(key=>Number(d.sentimentCounts?.[key])||0)
   :series.map(ser=>d[ser.id])).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);
@@ -75,6 +75,22 @@ export function drawTrend(l,s,t,lang,locale){
     offset+=volume;
    }
   });
+  // Independent +/-100% right axis; post volumes stay on the left axis.
+  for(const [value,label] of [[100,'+100%'],[50,'+50%'],[0,'0%'],[-50,'-50%'],[-100,'-100%']]){
+   l.line(label,plot.x+plot.w+2,plot.y+(100-value)*plot.h/200-1.4,{size:7,align:'left',color:C.muted});
+  }
+  p.setDrawColor(143,158,181);p.setLineWidth(.2);
+  p.line(plot.x,plot.y+plot.h/2,plot.x+plot.w,plot.y+plot.h/2);
+  p.setDrawColor(54,92,157);p.setLineWidth(.7);
+  let previous=null;
+  chart.forEach((day,i)=>{
+   const score=day.classified?(day.netSentiment??candidateSentimentDay({sentiment_counts:day.sentimentCounts}).netSentiment):null;
+   if(score===null||!Number.isFinite(Number(score))){previous=null;return}
+   const point=[chartX(i),plot.y+(100-Math.max(-100,Math.min(100,Number(score))))*plot.h/200];
+   if(previous)p.line(...previous,...point);
+   if(chart.length<=30){p.setFillColor(54,92,157);p.circle(...point,.6,'F')}
+   previous=point;
+  });
  }else for(const ser of series){
   p.setDrawColor(...rgb(ser.color));p.setLineWidth(.65);
   let previous=null;
@@ -97,6 +113,11 @@ export function drawTrend(l,s,t,lang,locale){
    const x=l.margin+j*l.width/2;p.setFillColor(...rgb(ser.color));p.circle(x+1.5,l.y+1.6,1.2,'F');
    l.lines(ser.name,l.width/2-9,{size:9}).forEach((line,k)=>l.line(line,x+5,l.y+k*4.54,{size:9}));
   });l.y+=height;
+ }
+ if(metric==='sentiment'){
+  l.reserve(6);p.setDrawColor(54,92,157);p.setLineWidth(.8);
+  p.line(l.margin+1,l.y+2,l.margin+6,l.y+2);
+  l.line(t.netSentiment,l.margin+9,l.y,{size:9,color:C.muted});l.y+=5;
  }
  l.gap(3);if(metric==='sentiment')l.write(t.sentimentNote,{size:9,color:C.muted,after:2});l.write(t.chartNote,{size:9,color:C.muted,after:4});
 }

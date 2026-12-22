@@ -64,8 +64,13 @@ def test_sentiment_first_can_start_relevance_without_unapproved_write(monkeypatc
             sentiment_model='earlier-sentiment'))
         db.commit()
         monkeypatch.setattr(openai_triage,'openai_triage_configured',lambda:True)
-        assert campaign_action(db,officer(),'campaignSingleAssessmentPreview',
-            {'result_id':'1'},'91')['estimated_ai_requests']==1
+        preview=campaign_action(db,officer(),'campaignSingleAssessmentPreview',
+            {'result_id':'1'},'91')
+        # Framework screening adds a separately budgeted request when enabled;
+        # the preview must disclose both the regular and upper-bound cost.
+        assert preview['estimated_ai_requests']==(2 if preview['framework_screening'] else 1)
+        assert preview['estimated_ai_requests_max']==(3 if preview['framework_screening'] else 1)
+        assert preview['paid_ai_executed'] is False
         assert db.query(AIAssessmentJob).count()==0
         with pytest.raises(ValueError,match='Explicit AI cost'):
             campaign_action(db,officer(),'campaignSingleAssessmentStart',

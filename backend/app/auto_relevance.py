@@ -13,6 +13,11 @@ from .issue_signals import active_issue_taxonomy, validated_issue_signals, valid
 from .models import MonitoringCampaign, CampaignEvidence, SocialListeningResult, EvidenceAssessment, IssueCategory, IssueCategoryPhrase, AIAssessmentJob, AIBudgetReservation, RelevanceGateQuestion, RelevanceGateAnswer
 
 log=logging.getLogger(__name__)
+# Requests the additive framework screening stage may use on a first analysis
+# (the contract answer may be re-asked once). The per-run loop limit counts the
+# main assessment, so the stage needs its own allowance; the daily/lifetime
+# reservation still bounds every request it sends.
+FRAMEWORK_REQUEST_ALLOWANCE=2
 _campaign_locks_guard=threading.Lock()
 _campaign_locks={}
 def _campaign_lock(campaign_id):
@@ -387,6 +392,23 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
                     # Even a malformed/uncertain provider label used a paid call.
                     # Record the attempt so UNCLASSIFIED will not be re-billed.
                     sentiment_data['sentiment_model']=model
+                # Framework Phase 1 relevance and potential-violation screening for an
+                # explicitly requested single-post analysis. Separately reserved and
+                # additive: a failure here never changes the assessment just paid for.
+                from .assessment_scope_20261209 import framework_screening
+                from .assessment_v13_pilot import combined_usage
+                framework_applicable=(target_result_id is not None and not reanalysis
+                    and target_result_ids is None)
+                framework=framework_screening(item.text_content or '',
+                    applicable=framework_applicable,
+                    reserve=lambda: reserve_automatic_ai_request(db,campaign.id),
+                    capacity=(max(0,limit-used)+FRAMEWORK_REQUEST_ALLOWANCE
+                              if framework_applicable else 0))
+                used+=framework['attempted_requests']
+                if framework['record']:
+                    attention={**attention,'framework_phase1':framework['record']}
+                if framework['requests']:
+                    usage=combined_usage(usage,framework['requests'])
                 record=EvidenceAssessment(
                     campaign_id=campaign.id,result_id=item.id,
                     assessment_version=previous.assessment_version+1 if previous else 1,

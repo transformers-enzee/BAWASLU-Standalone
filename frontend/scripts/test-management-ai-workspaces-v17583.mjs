@@ -16,12 +16,16 @@ for(const path of [
  'path="/management/assistant" element={<IntelligenceAssistant workspace="MANAGEMENT" />}',
  'path="/assistant" element={<IntelligenceAssistant workspace="OPERATIONS" />}',
 ])assert.ok(app.includes(path),'Management and operations route missing: '+path);
-for(const field of [
- 'data-testid="unified-workspace-navigation"',
+assert.ok(nav.includes('data-testid="unified-workspace-navigation"'),'Unified navigation remains present');
+const dev1Sidebar=nav.includes("'AI-5 Assistant'")&&nav.includes("leadership?'/management/ai-5':'/ai-5'");
+if(dev1Sidebar){
+ assert.ok(nav.includes("leadership?'/management':'/'"),'Dev1 retains its previous leadership home');
+ assert.ok(nav.includes("['/smart-radar'"),'Command Centre remains reachable');
+}else for(const field of [
  '<NavLink to="/smart-radar" aria-label="BAWASLU workspace home"',
  "leadership?'/management/smartr-ai':'/smartr-ai'",
  "'SMARTR AI'",
-])assert.ok(nav.includes(field),'Role-aware unified navigation missing: '+field);
+])assert.ok(nav.includes(field),'Staging unified navigation missing: '+field);
 assert.ok(!nav.includes('data-testid="management-workspace-navigation"'));
 assert.ok(!nav.includes('data-testid="operations-workspace-navigation"'));
 for(const field of [

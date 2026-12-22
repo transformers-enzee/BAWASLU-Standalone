@@ -78,11 +78,14 @@ def validate_phase1(raw, source):
     _keys(raw["relevance"],ER+BR)
     relevance=classify_relevance({k:_answer(v,source) for k,v in raw["relevance"].items()})
     _keys(raw["named_screening"],NAMED)
-    statuses={}
+    statuses={};evidence={}
     for code in NAMED:
         answers=raw["named_screening"][code]
         _keys(answers,SCREEN_QUESTIONS)
         statuses[code]=screen_status({k:_answer(v,source) for k,v in answers.items()})
+        # Validated above, so each quote is already an exact source excerpt.
+        evidence[code]=next((answers[q]["quote"] for q in ("VS01","VS03")
+                             if isinstance(answers[q].get("quote"),str)),None)
     other=raw["others"]
     _keys(other,("specific_conduct","in_scope","not_covered"))
     o={k:_answer(v,source) for k,v in other.items()}
@@ -101,4 +104,5 @@ def validate_phase1(raw, source):
     return {"contract":CONTRACT,"status":"DRAFT_OFFLINE_ONLY","active":False,
             "relevance":relevance,"screening":statuses,"possible_types":shortlist,
             "context_review_types":context,"scope_consistency_required":contradiction,
+            "screening_evidence":evidence,
             "legal_status":"NOT_ASSESSED","publication_allowed":False}

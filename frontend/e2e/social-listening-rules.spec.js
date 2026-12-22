@@ -95,7 +95,10 @@ test('campaign editor keeps fixed default sources and reviews cost without start
   return route.continue();
  });
  await page.goto('/social-listening');
- await page.getByRole('button',{name:/create project/i}).click();
+ // Project creation is in the global Add Monitoring menu, not a page-local button.
+ const addMenu=page.getByTestId('add-monitoring-menu');
+ await addMenu.locator('summary').click();
+ await addMenu.getByRole('link',{name:'Social Listening Project'}).click();
  const editor=page.getByRole('form',{name:'Project editor'});
  await expect(editor.getByLabel('Description')).toBeVisible();
  for(const label of ['Language','End date','Province (optional)','Regency / City'])await expect(editor.getByText(label,{exact:true})).toHaveCount(0);

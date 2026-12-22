@@ -263,37 +263,22 @@ test('Monitoring displays quantities for empty and populated dates',async({page}
  await expect(page.getByTestId('monitoring-activity-delta')).toHaveCount(0);
 });
 
-test('Regional clocks show live WIB WITA WIT without status or redirect links',async({page})=>{
+test('Monitoring briefing spans the full red hero without clocks',async({page})=>{
  await mockOverview(page);await page.goto('/monitoring');
- const section=page.getByTestId('monitoring-v240');const zone=section.getByTestId('monitoring-regional-clocks');
- for(const label of ['wib','wita','wit'])await expect(zone.getByTestId('monitoring-clock-'+label)).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
- await expect(zone.locator('svg.mo-clock-face[role="img"]')).toHaveCount(3);
- const geometry=await zone.evaluate(el=>{
-  const outer=el.getBoundingClientRect();
-  const clocks=['wib','wita','wit'].map(label=>{
-   const block=el.querySelector('[data-testid="monitoring-zone-'+label+'"]');
-   const face=block.querySelector('svg.mo-clock-face');
-   const digital=block.querySelector('time');
-   return {label,face:face.getBoundingClientRect().toJSON(),digital:digital.getBoundingClientRect().toJSON(),hourAngle:Number(face.dataset.hourAngle)};
-  });
-  return {outer:outer.toJSON(),clocks};
+ const section=page.getByTestId('monitoring-v240');
+ const hero=section.locator('.mo-hero');
+ await expect(hero).toHaveCSS('background-color','rgb(128, 27, 36)');
+ await expect(hero.locator('.mo-brief')).toBeVisible();
+ const geometry=await hero.evaluate(el=>{
+  const outer=el.getBoundingClientRect(),inner=el.querySelector('.mo-brief').getBoundingClientRect();
+  return {left:Math.abs(outer.left-inner.left),right:Math.abs(outer.right-inner.right)};
  });
- for(const clock of geometry.clocks){
-  for(const rect of [clock.face,clock.digital]){
-   expect(rect.left).toBeGreaterThanOrEqual(geometry.outer.left-1);
-   expect(rect.right).toBeLessThanOrEqual(geometry.outer.right+1);
-   expect(rect.top).toBeGreaterThanOrEqual(geometry.outer.top-1);
-   expect(rect.bottom).toBeLessThanOrEqual(geometry.outer.bottom+1);
-  }
- }
- // The independent faces must be one hour apart, not three copies of WIB.
- expect((geometry.clocks[1].hourAngle-geometry.clocks[0].hourAngle+360)%360).toBeCloseTo(30,0);
- expect((geometry.clocks[2].hourAngle-geometry.clocks[1].hourAngle+360)%360).toBeCloseTo(30,0);
- const before=await zone.getByTestId('monitoring-clock-wib').textContent();
- await expect.poll(async()=>zone.getByTestId('monitoring-clock-wib').textContent(),{timeout:5000}).not.toBe(before);
+ expect(geometry.left).toBeLessThanOrEqual(2);
+ expect(geometry.right).toBeLessThanOrEqual(2);
+ await expect(section.getByTestId('monitoring-regional-clocks')).toHaveCount(0);
+ await expect(section.locator('.mo-clock,.mo-clock-face,time')).toHaveCount(0);
  await expect(section.getByText('Snapshot checked')).toHaveCount(0);
  await expect(section.getByText('No new collection started by this page')).toHaveCount(0);
- await expect(section.getByText('NEXT CYCLE IN')).toHaveCount(0);
  await expect(section.locator('.mo-panel-foot a')).toHaveCount(0);
 });
 

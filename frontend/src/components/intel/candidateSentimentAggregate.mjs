@@ -45,3 +45,26 @@ export function candidateSentimentLeaders(candidates,day,tone,limit=3){
   .filter(c=>c.count>0).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name)||a.id.localeCompare(b.id))
   .slice(0,limit);
 }
+
+// Evidence drilldown uses exactly the same conflict exclusions and deduplicated
+// source identities as the sentiment chart. A shared source counts once.
+export function candidateSentimentEvidenceScope(candidates,day,tone='all'){
+ const known=new Map();
+ for(const candidate of candidates||[])for(const source of candidate.sources||[]){
+  if(!source?.source_key)continue;
+  const key=String(source.source_key);
+  const label=['positive','neutral','negative'].includes(source.tone)?source.tone:null;
+  if(!known.has(key))known.set(key,{date:source.date,tone:label,conflict:false,candidates:new Set()});
+  const item=known.get(key);
+  if(item.date!==source.date||item.tone!==label)item.conflict=true;
+  item.candidates.add(String(candidate.id));
+ }
+ const byCandidate=new Map((candidates||[]).map(c=>[String(c.id),{id:String(c.id),name:c.name,keys:[]}]));
+ let count=0;
+ for(const [key,item] of known){
+  if(item.conflict||item.date!==day||!item.tone||(tone!=='all'&&tone!==item.tone))continue;
+  count++;
+  for(const id of item.candidates)byCandidate.get(id)?.keys.push(key);
+ }
+ return {total:count,candidates:[...byCandidate.values()].filter(c=>c.keys.length)};
+}

@@ -12,8 +12,17 @@ const exportFile=read('../../backend/app/ai5/export.py');
 const main=read('../../backend/app/main.py');
 const docker=read('../../Dockerfile');
 const have=(s,token)=>assert.ok(s.includes(token),'Missing contract: '+token);
-for(const p of ['/ai-5','/management/ai-5'])assert.ok(!nav.includes("'"+p+"'"),'AI-5 stays off the sidebar');
-assert.equal(nav.split("'SMARTR AI'").length-1,1,'Only SMARTR AI is advertised in navigation');
+// Staging uses SMARTR AI navigation, while Dev1 intentionally retains the
+// older AI-5 sidebar. Both must lead to explicitly registered app routes.
+const dev1Sidebar=nav.includes("'AI-5 Assistant'")&&nav.includes("leadership?'/management/ai-5':'/ai-5'");
+if(dev1Sidebar){
+ assert.ok(!nav.includes("'SMARTR AI'"),'Dev1 intentionally retains its original AI-5 navigation');
+ assert.ok(nav.includes("['/social-listening'")&&nav.includes("['/watchlist'"),
+  'Dev1 monitoring navigation must remain present');
+}else{
+ for(const p of ['/ai-5','/management/ai-5'])assert.ok(!nav.includes("'"+p+"'"),'AI-5 stays off the staging sidebar');
+ assert.equal(nav.split("'SMARTR AI'").length-1,1,'Only SMARTR AI is advertised in staging navigation');
+}
 for(const old of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4'])
  assert.ok(!nav.includes("['"+old+"'"),'Legacy assistant cannot clutter sidebar: '+old);
 for(const old of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4'])

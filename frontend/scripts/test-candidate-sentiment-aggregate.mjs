@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {candidateVolumeTrend} from '../src/components/intel/candidateIntelligenceTimeline.mjs';
 import {electoralCoverageStats} from '../src/lib/commandCentreRegional.mjs';
-import {aggregateCandidateSentiment,candidateSentimentLeaders} from '../src/components/intel/candidateSentimentAggregate.mjs';
+import {aggregateCandidateSentiment,candidateSentimentLeaders,candidateSentimentEvidenceScope} from '../src/components/intel/candidateSentimentAggregate.mjs';
 
 const days=['2026-12-16','2026-12-17'];
 const candidates=[
@@ -21,6 +21,17 @@ assert.deepEqual(result.get(days[0]),{positive:1,neutral:1,negative:0});
 assert.deepEqual(result.get(days[1]),{positive:0,neutral:0,negative:1});
 assert.deepEqual([...aggregateCandidateSentiment(candidates.slice(0,1),days)].map(x=>x[1]),
  [{positive:1,neutral:1,negative:0},{positive:0,neutral:0,negative:1}]);
+
+// Supporting evidence must mirror the chart's deduplication and exclusion of
+// contradictory classifications; no fabricated or unclassified post may appear.
+const evidence=candidateSentimentEvidenceScope(candidates,days[0],'all');
+assert.equal(evidence.total,2);
+assert.deepEqual(evidence.candidates.find(c=>c.id==='1').keys,['shared','neutral']);
+assert.deepEqual(evidence.candidates.find(c=>c.id==='2').keys,['shared']);
+assert.equal(candidateSentimentEvidenceScope(candidates,days[0],'positive').total,1);
+assert.equal(candidateSentimentEvidenceScope(candidates,days[1],'negative').total,1);
+assert.deepEqual(candidateSentimentEvidenceScope(candidates,days[1],'positive').candidates,[]);
+
 const ranked=candidateSentimentLeaders([
  {id:1,name:'Alpha',sources:[
   {date:days[1],source_key:'same',tone:'negative'},

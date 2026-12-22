@@ -29,7 +29,7 @@ const MONITORING_COPY={
   leadingBrief:name=>' · '+name+' contributed the largest recorded volume.',
   evidenceNote:'Counts reflect when unique posts entered saved monitoring data, not when the posts were published.',
   emptyNote:'Open a monitoring module to inspect saved posts and source activity.',
-  clockTitle:'LIVE TIME · INDONESIA',clockAria:'Current Indonesian regional time for WIB, WITA and WIT',clockFace:'Live analogue clock',
+  
   activity:'MONITORING ACTIVITY',fetched:'Posts fetched',source:'SOURCE COMPOSITION',
   platforms:'Platform distribution',platform:'Platforms',uniquePosts:'unique posts fetched',
   selectedPeriod:'Current selected period',totalShare:'of total',priorPeriod:'vs prior period',
@@ -67,7 +67,7 @@ const MONITORING_COPY={
   leadingBrief:name=>' · '+name+' mencatat volume terbanyak.',
   evidenceNote:'Jumlah dihitung berdasarkan waktu unggahan tersimpan, bukan waktu unggahan dipublikasikan.',
   emptyNote:'Buka modul pemantauan untuk melihat unggahan tersimpan dan aktivitas sumber.',
-  clockTitle:'WAKTU LANGSUNG · INDONESIA',clockAria:'Waktu aktual zona WIB, WITA, dan WIT di Indonesia',clockFace:'Jam analog waktu langsung',
+  
   activity:'AKTIVITAS PEMANTAUAN',fetched:'Unggahan dikumpulkan',source:'KOMPOSISI SUMBER',
   platforms:'Distribusi platform',platform:'Platform',uniquePosts:'unggahan unik dikumpulkan',
   selectedPeriod:'Periode terpilih',totalShare:'dari total',priorPeriod:'vs periode sebelumnya',
@@ -350,36 +350,6 @@ function ActivityRibbon({points,period,onIndexChange,copy}){
  </div>;
 }
 
-function MonitoringClock({copy}){
- const [now,setNow]=useState(()=>Date.now());
- useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[]);
- // Each analogue face uses its own real Indonesian timezone; never a crawl countdown.
- const zones=[['WIB','Asia/Jakarta',7],['WITA','Asia/Makassar',8],['WIT','Asia/Jayapura',9]];
- return <div className="mo-clock mo-live-times" data-testid="monitoring-regional-clocks" aria-label={copy.clockAria}>
-  <span className="mo-kicker">{copy.clockTitle}</span>
-  <div className="mo-time-zones">{zones.map(([label,timeZone,offset])=>{
-   const regional=new Date(now+offset*3600000);
-   const hour=regional.getUTCHours(),minute=regional.getUTCMinutes(),second=regional.getUTCSeconds();
-   const hourAngle=((hour%12)+minute/60+second/3600)*30;
-   const minuteAngle=(minute+second/60)*6,secondAngle=second*6;
-   return <div key={label} className="mo-time-zone" data-testid={'monitoring-zone-'+label.toLowerCase()}>
-    <span className="mo-zone-label">{label}</span>
-    <svg className="mo-clock-face" viewBox="0 0 88 88" role="img" data-hour-angle={hourAngle.toFixed(2)} aria-label={label+' · '+copy.clockFace}>
-     <circle cx="44" cy="44" r="40" fill="#fff" stroke="#e8dcdd" strokeWidth="2"/>
-     {Array.from({length:12},(_,i)=><line key={i} x1="44" y1="10" x2="44" y2={i%3===0?18:15}
-       transform={'rotate('+(i*30)+' 44 44)'} stroke="#8b7679" strokeWidth={i%3===0?2:1}/>)}
-     <line x1="44" y1="44" x2="44" y2="27" stroke="#333c45" strokeWidth="3.5" strokeLinecap="round" transform={'rotate('+hourAngle+' 44 44)'}/>
-     <line x1="44" y1="44" x2="44" y2="17" stroke="#801b24" strokeWidth="2.5" strokeLinecap="round" transform={'rotate('+minuteAngle+' 44 44)'}/>
-     <line x1="44" y1="47" x2="44" y2="14" stroke="#ba6470" strokeWidth="1" strokeLinecap="round" transform={'rotate('+secondAngle+' 44 44)'}/>
-     <circle cx="44" cy="44" r="3" fill="#801b24"/>
-    </svg>
-    <time data-testid={'monitoring-clock-'+label.toLowerCase()} dateTime={new Date(now).toISOString()} className="mo-zone-time">
-     {new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(now)}
-    </time>
-   </div>;
-  })}</div>
- </div>;
-}
 function PlatformMeter({rows,copy}){
  const [hovered,setHovered]=useState(null);
  const max=Math.max(1,...rows.map(r=>r.posts||0));
@@ -518,7 +488,7 @@ export default function MonitoringOverview(){
      <p>{data?.total_posts?copy.evidenceNote:copy.emptyNote}</p>
     </div></div>
    </div>
-   <MonitoringClock copy={copy}/>
+   
   </section>
   <div className="mo-panels">
    <section className="mo-panel mo-chart-panel" aria-label={copy.activity}>

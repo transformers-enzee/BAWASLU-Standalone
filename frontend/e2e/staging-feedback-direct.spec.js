@@ -5,6 +5,8 @@ test('direct demo feedback URL requires demo sign-in and opens the form; sidebar
  let submitted=false;
  await page.route('**/api/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname,auth=request.headers().authorization;
+  // Prevent the backend mock from capturing Vite's /src/api/*.js modules.
+  if(!path.startsWith('/api/'))return route.continue();
   if(path==='/api/demo/login')return route.fulfill({json:{access_token:token}});
   if(path==='/api/health')return route.fulfill({json:{build_version:'190.1'}});
   if(path==='/api/public-settings')return route.fulfill({json:{public_settings:{dania_enabled:true}}});

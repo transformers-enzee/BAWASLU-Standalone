@@ -52,7 +52,10 @@ export function candidateSentimentDay(row){
  const counts=Object.fromEntries(SENTIMENT_KEYS.map(key=>[key,count(row?.sentiment_counts?.[key])]));
  const classified=SENTIMENT_KEYS.reduce((sum,key)=>sum+counts[key],0);
  const shares=Object.fromEntries(SENTIMENT_KEYS.map(key=>[key,classified?100*counts[key]/classified:null]));
- return {sentimentCounts:counts,classified,...shares};
+ // Share difference using all classified posts (neutral included).
+ // Null means no classified evidence, not a 0% score.
+ const netSentiment=classified?100*(counts.positive-counts.negative)/classified:null;
+ return {sentimentCounts:counts,classified,...shares,netSentiment};
 }
 export function candidateDateRange(days){
  if(!days?.length)throw Error('No reporting days');

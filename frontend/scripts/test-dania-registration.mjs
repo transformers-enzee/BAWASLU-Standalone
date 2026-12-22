@@ -12,9 +12,13 @@ const backend=read('../../backend/app/main.py');
 // backend. The UI may expose a presentation-only status page, but must not
 // mount the assistant, knowledge repository, or reviewer when flags are off.
 assert.ok(app.includes('appPublicSettings?.public_settings?.dania_enabled === true'));
-assert.ok(nav.includes('appPublicSettings?.public_settings?.dania_enabled===true'));
+// Both layouts are supported: staging's feature-gated SMARTR AI navigation
+// and Dev1's deliberately retained pre-synchronization AI-5 sidebar.
+const stagingSidebar=nav.includes('const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;');
+const dev1Sidebar=nav.includes("'AI-5 Assistant'") && nav.includes("['/social-listening'") && nav.includes("['/watchlist'");
+assert.ok(stagingSidebar||dev1Sidebar,'Known BAWASLU sidebar contract required');
 assert.ok(app.includes('appPublicSettings?.public_settings?.dania_knowledge_enabled === true') || app.includes('daniaEnabled && appPublicSettings?.public_settings?.dania_knowledge_enabled === true'));
-assert.ok(nav.includes('const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;'));
+if(stagingSidebar) assert.ok(nav.includes('appPublicSettings?.public_settings?.dania_enabled===true'));
 
 const operationalRoute='!demoLocation && <Route path="/smartr-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />:<WorkspaceSectionStatus section="dania"/>} />';
 const knowledgeRoute='!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/smartr-ai" replace />:<WorkspaceSectionStatus section="knowledge"/>} />';
@@ -29,12 +33,15 @@ assert.ok(app.includes('{daniaEnabled && <Route path="/management/smartr-ai" ele
 for(const [prefix,mode] of [['','OPERATIONAL'],['/management','MANAGEMENT']]){
  assert.ok(app.includes('path="'+prefix+'/ai-5" element={<AI5Assistant workspace="'+mode+'"'));
 }
-assert.ok(nav.includes("daniaEnabled?[[leadership?'/management/smartr-ai':'/smartr-ai'"));
+if(stagingSidebar) assert.ok(nav.includes("daniaEnabled?[[leadership?'/management/smartr-ai':'/smartr-ai'"));
+else assert.ok(!nav.includes("'/smartr-ai'"),'Dev1 legacy sidebar must not expose ungated SMARTR AI');
 assert.ok(app.includes('knowledgeEnabled?<Navigate to="/smartr-ai" replace />'));
 assert.ok(app.includes('daniaEnabled?<DANIAWorkspace'));
 assert.ok(app.includes('knowledgeEnabled?<Navigate'));
-assert.ok(!nav.includes("'AI-5 Assistant'"));
-assert.ok(nav.includes("'SMARTR AI'"));
+if(stagingSidebar) assert.ok(!nav.includes("'AI-5 Assistant'"));
+else assert.ok(nav.includes("'AI-5 Assistant'"),'Dev1 legacy AI-5 access is intentionally retained');
+if(stagingSidebar) assert.ok(nav.includes("'SMARTR AI'"));
+else assert.ok(!nav.includes("'SMARTR AI'"),'SMARTR AI remains available by gated application route');
 assert.ok(integrated.includes('const integrated=allowed&&showKnowledgeTab;'));
 assert.ok(integrated.includes("const active=integrated?selected:'chat';"));
 assert.ok(integrated.includes('knowledgePanel={integrated&&'));

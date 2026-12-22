@@ -7,6 +7,8 @@ test('staging demo requires separate sign-in and reuses live project directory w
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','ordinary-session-must-not-be-used'));
  await page.route('**/api/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;
+  // Only stub backend endpoints; /src/api/base44Client.js must load normally.
+  if(!path.startsWith('/api/'))return route.continue();
   if(path==='/api/demo/login'){
    expect(request.postDataJSON()).toEqual({email:'demo@bawaslu.id',password:'synthetic-fixture-password'});
    return route.fulfill({json:{access_token:token}});
@@ -18,7 +20,7 @@ test('staging demo requires separate sign-in and reuses live project directory w
   if(path==='/api/health')return route.fulfill({json:{build_version:'190.0'}});
   if(path==='/api/functions/getMyEffectiveAccess')return route.fulfill({json:{access:{id:'-2026',status:'Active',role:'Viewer',geographic_scope:'Nationwide',permissions:{view_intelligence:true},read_only_demo:true}}});
   if(path==='/api/demo/feedback'){
-   expect(request.postDataJSON()).toEqual({message:'Please add a filter.',page_path:'/demo/social-listening'});
+   expect(request.postDataJSON()).toEqual({message:'Please add a filter.',page_path:'/demo/feedback'});
    submitted=true;
    return route.fulfill({status:201,json:{ok:true}});
   }
@@ -35,7 +37,7 @@ test('staging demo requires separate sign-in and reuses live project directory w
  expect(calls).toEqual([]);
  await page.getByLabel('Password').fill('synthetic-fixture-password');
  await page.getByRole('button',{name:'Sign in'}).click();
- await expect(page.getByText('Actual QA project',{exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Actual QA project',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Open dashboard'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Start Monitoring'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Edit',exact:true})).toHaveCount(0);
@@ -43,12 +45,13 @@ test('staging demo requires separate sign-in and reuses live project directory w
  await expect(page.getByRole('link',{name:'SMARTR AI',exact:true})).toBeVisible();
  await expect(page.getByText('Read-only demo',{exact:true})).toBeVisible();
  await expect(page.getByRole('link',{name:'Demo Feedback'})).toHaveCount(0);
- await page.getByRole('button',{name:'Share feedback'}).click();
+ await page.getByRole('link',{name:'Share feedback'}).click();
+ await expect(page).toHaveURL(/\/demo\/feedback$/);
  await page.getByLabel('Your feedback').fill('Please add a filter.');
  await page.getByRole('button',{name:'Submit feedback'}).click();
  await expect(page.getByText('Thank you for your feedback!')).toBeVisible();
  expect(submitted).toBe(true);
- await page.getByRole('button',{name:'Done',exact:true}).click();
+ await page.getByRole('link',{name:'Return to Command Centre'}).click();
  await page.getByRole('button',{name:/log out|keluar/i}).click();
  await expect(page.getByRole('heading',{name:'SmartRadar Demo'})).toBeVisible();
  expect(await page.evaluate(()=>sessionStorage.getItem('bawaslu_live_demo_token'))).toBeNull();

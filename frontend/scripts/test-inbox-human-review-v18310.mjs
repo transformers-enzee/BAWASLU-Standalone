@@ -83,4 +83,12 @@ const backendVersion=main.match(/'build_version':os[.]getenv[(]'BAWASLU_BUILD_VE
 assert.ok(dockerVersion,'Docker build version is required');
 assert.ok(backendVersion,'Backend fallback build version is required');
 assert.equal(backendVersion,dockerVersion,'Docker and backend versions must match');
+const apiClient=read('../src/api/base44Client.js');
+assert.ok(!gate1.includes('Back to standard Inbox'),'Human Review must not link to the hidden legacy Inbox');
+assert.ok(gate1.includes("T('Project','Proyek')"),'Human Review selector label must say Project');
+assert.ok(gate1.includes('<option value="all">'),'All Projects must be the default selector option');
+assert.ok(gate1.includes("params.get('campaign_id')||'all'"),'Ordinary Gate 1 navigation must default to all projects');
+assert.ok(gate1.includes('base44.inboxHumanReview.queueAll('),'All Projects must request a real combined review queue');
+assert.ok(gate1.includes('sourceCampaignId'),'Each selected case must retain its own project scope');
+assert.ok(apiClient.includes('/api/inbox/human-review/projects/queue?'),'Combined queue must use the authorized API');
 console.log('PASS v183.10: visible Human Review Centre, saved review guards, navigation and release identity');

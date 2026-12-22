@@ -14,7 +14,10 @@ const decide=read('../../backend/app/officer_action_v3/decisions.py');
 const docker=read('../../Dockerfile');
 for(const x of ['OfficerDecisionAssistant','/ai-assistant-v2-new','/management/ai-assistant-v2-new'])
  assert.ok(app.includes(x),'App route missing '+x);
-assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'SMARTR AI is the only advertised assistant');
+// Dev1 preserves its original AI-5 sidebar; staging uses SMARTR AI.
+const dev1Sidebar=nav.includes("'AI-5 Assistant'")&&nav.includes("leadership?'/management/ai-5':'/ai-5'");
+if(dev1Sidebar)assert.ok(!nav.includes("'SMARTR AI'"),'Dev1 sidebar remains unchanged');
+else assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'Staging advertises SMARTR AI only');
 assert.ok(!nav.includes('AI Assistant V2 · New'),'Legacy AI V2 is hidden from navigation');
 for(const x of ['officer-v3-page','officer-v3-source-modes','officer-v3-result',
                 'officer-v3-research-trail','officer-v3-claims',

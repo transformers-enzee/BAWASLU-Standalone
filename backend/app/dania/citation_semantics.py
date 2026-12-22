@@ -188,14 +188,23 @@ def refine(answer,sources,cfg,credentials,*,reviewer=None,permitted_ids=None):
         info["claims_considered"]+=1
         ranked_claims.append((index,claim,_rank(
             claim,context,eligible,original_selected)))
+    # A live request often has budget for one completed semantic-review
+    # packet, not two. Prioritize a representative span from beginning to
+    # end instead of sending 16 candidates and losing a late batch.
+    # This only changes which READ candidates reach the strict verifier.
+    selected_claims=ranked_claims
+    if len(ranked_claims)>8:
+        indexes=list(dict.fromkeys(round(i*(len(ranked_claims)-1)/7)
+                                   for i in range(8)))
+        selected_claims=[ranked_claims[i] for i in indexes]
     candidates=[]
     for depth in range(3):
-        for index,claim,ranked in ranked_claims:
-            if len(candidates)>=16:break
+        for index,claim,ranked in selected_claims:
+            if len(candidates)>=8:break
             if depth>=len(ranked):continue
             sid,source=ranked[depth]
             candidates.append((index,claim,sid,source))
-        if len(candidates)>=16:break
+        if len(candidates)>=8:break
     if not candidates:
         info["claims_unattributed"]=info["claims_considered"]
         return output,info

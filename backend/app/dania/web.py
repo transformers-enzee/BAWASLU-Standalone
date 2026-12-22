@@ -186,10 +186,10 @@ _OBSERVATION_TOPIC=re.compile(
 _ODIHR_OBSERVATION_PAGES=(
     ("OSCE ODIHR: Election observation methodology",
      "https://odihr.osce.org/odihr/elections/methodology"),
-    ("OSCE ODIHR: About election observation",
-     "https://odihr.osce.org/odihr/elections/44207"),
-    ("OSCE ODIHR: Election Observation Handbook",
-     "https://odihr.osce.org/odihr/elections/68439"),
+    ("OSCE: Elections and observation mandate",
+     "https://www.osce.org/field-of-work/elections"),
+    ("OSCE ODIHR: Handbook for the Observation of Election Administration",
+     "https://resources.osce.org/odihr/elections/544240"),
 )
 
 # Confirmed public publication URLs. Titles are retrieval hints, NOT facts.
@@ -1078,6 +1078,12 @@ def _research(question,key,model,base,as_of,recent=None):
     if worldwide_research_question(question):
         planned.extend((label,query,False) for label,query in
                        worldwide_research_queries(question))
+        if (_INTERNATIONAL_OBSERVATION.search(question)
+                and _OBSERVATION_TOPIC.search(question)):
+            planned.insert(0,("OSCE ODIHR primary observation methods",
+                (question[:260]+" site:osce.org OR site:odihr.osce.org "
+                 "election observer impartiality verifiable evidence "
+                 "methodology code of conduct")[:490],False))
     elif general_www_active() and research_quality.overseas_bawaslu_question(question):
         planned.append(("BAWASLU overseas operations",
             (question[:280]+" site:bawaslu.go.id pengawasan "

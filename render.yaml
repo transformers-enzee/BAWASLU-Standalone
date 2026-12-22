@@ -36,6 +36,12 @@ services:
         value: "false"
       - key: BAWASLU_DEV1_SL_RESEARCH_RELEVANCE_ENABLED
         value: "false"
+      # Per-campaign AI assessment ceilings. Both must be > 0, otherwise every
+      # assessment is refused with LIMIT_NOT_CONFIGURED.
+      - key: BAWASLU_AI_DAILY_REQUEST_LIMIT_PER_CAMPAIGN
+        value: "20"
+      - key: BAWASLU_AI_LIFETIME_REQUEST_LIMIT_PER_CAMPAIGN
+        value: "1000"
       - key: CORS_ORIGINS
         sync: false
       - key: UPLOAD_DIR

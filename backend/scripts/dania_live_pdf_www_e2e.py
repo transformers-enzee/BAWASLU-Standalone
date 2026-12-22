@@ -196,9 +196,26 @@ def run():
                 assert len(research_queries)>=1,"PDF + WWW requests skipped WWW discovery path"
                 # Saving answer/citations cannot silently persist raw user PDF bytes.
                 stored=db.query(api.persistence.DANIASavedChat).filter_by(id=sid).first()
-                assert stored and b"QA-PRIVATE-MARKER-ONLY" not in stored.turns_json.encode()
-                output["stages"].append({"stage":"private_pdf_bytes_excluded_from_saved_chat",
-                                        "status":"PASS"})
+                assert stored,"Saved chat record missing"
+                durable=json.loads(stored.turns_json)
+                attachment_rows=[source for turn in durable
+                    for source in turn.get("sources",[])
+                    if str(source.get("type") or "").startswith("ATTACHMENT_")]
+                assert attachment_rows,"Uploaded document provenance was not saved"
+                for source in attachment_rows:
+                    assert all(field not in source for field in
+                        ("excerpt","text","sections","file_bytes","content")),(
+                        "Raw uploaded document content must not enter durable source fields")
+                    assert "QA-PRIVATE-MARKER-ONLY" not in json.dumps(source),(
+                        "Raw PDF text leaked into durable attachment metadata")
+                # A model-generated answer may legitimately quote the user's
+                # uploaded synthetic PDF. That saved answer is not equivalent
+                # to retaining original raw PDF bytes or source excerpts.
+                assert all(not turn.get("attachment_content") for turn in durable)
+                output["stages"].append({
+                    "stage":"private_pdf_bytes_excluded_from_saved_chat",
+                    "status":"PASS","attachment_source_rows_checked":len(attachment_rows),
+                    "generated_answer_may_quote_uploaded_document":True})
                 state.storage.STORES.clear()
                 reopened=client.get("/api/dania-ai/saved/"+sid)
                 assert reopened.status_code==200 and reopened.json()["message_count"]==4

@@ -38,6 +38,8 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install application QA dependencies
         run: python -m pip install -r backend/requirements.txt
+      - name: Validate citation-only alignment against adversarial fixtures
+        run: python -m pytest -q backend/tests/test_dania_citation_consistency.py
       - name: Check and prepare live comparison fixtures and WWW sources
         run: python backend/scripts/dania_live_behavior_qa.py --prepare
       - name: Check out exact original Build 199.9 without changing branch
@@ -48,6 +50,8 @@ jobs:
         run: python backend/scripts/dania_live_behavior_qa.py --variant restored --backend-root "$GITHUB_WORKSPACE/backend"
       - name: Compare responses and validate live source coverage
         run: python backend/scripts/dania_live_behavior_qa.py --summary
+      - name: Real authenticated HTTP multipart PDF, WWW and persisted follow-up
+        run: python backend/scripts/dania_live_pdf_www_e2e.py
       - name: Upload actual responses and provenance for human review
         if: always()
         uses: actions/upload-artifact@v4

@@ -97,24 +97,64 @@ def _numbers_supported(paragraph,rows):
                for hit in _NUMBER.finditer(_CITE.sub("",paragraph)))
 
 
-def _items(answer,eligible):
-    """Return source-bound paragraphs and any uncited material requiring gate."""
-    blocks=re.split(r"\n\s*\n",str(answer.get("body") or ""))
-    records=[]
-    for i,block in enumerate(blocks):
-        text=block.strip()
-        if not text:continue
-        cited=list(dict.fromkeys(_CITE.findall(text)))
-        if not cited and _HEADER.fullmatch(text):
+_CLAIM_BOUNDARY=re.compile(r"(?<=[.!?])\s+(?=(?:[\\\"“']|\\*\\*)?[A-ZÀ-Ý])")
+_CLAIM_WORDS=re.compile(r"[^\\W_]{4,}",re.UNICODE)
+
+
+def _paragraph_claims(block,eligible):
+    """Split only compound sourced prose, without changing answer generation.
+
+    A citation following a paragraph is only a candidate for each individual
+    sentence. The independent evidence reviewer must still verify each
+    candidate before an uncited sentence can receive that attribution.
+    """
+    text=str(block or "").strip()
+    if len(text)<180 or not _CITE.search(text):
+        return [(block,[],False)]
+    fragments=[part.strip() for part in _CLAIM_BOUNDARY.split(text) if part.strip()]
+    if len(fragments)<2 or len(fragments)>12:
+        return [(block,[],False)]
+    parent_ids=list(dict.fromkeys(_CITE.findall(text)))
+    rows=[(sid,eligible[sid]) for sid in parent_ids if sid in eligible]
+    output=[]
+    for fragment in fragments:
+        explicit=list(dict.fromkeys(_CITE.findall(fragment)))
+        if explicit:
+            output.append((fragment,explicit,False))
             continue
-        # Every substantive public claim requires an independently READ,
-        # page-specific citation, not a model-generated title/URL/ID.
-        valid=bool(cited) and all(sid in eligible for sid in cited)
-        rows=[eligible[sid] for sid in cited if sid in eligible]
-        numbers=valid and _numbers_supported(text,rows)
-        records.append({"index":i,"claim":text[:2400],
-                        "ids":cited,"numeric_supported":numbers,
-                        "citations_valid":valid})
+        terms=set(w.casefold() for w in _CLAIM_WORDS.findall(fragment))
+        # Lexical overlap selects a candidate, never proves its meaning.
+        # A rejected quote cannot create a new citation.
+        scored=sorted(rows,key=lambda p:len(terms & {
+            w.casefold() for w in _CLAIM_WORDS.findall(
+                str(p[1].get("excerpt") or "")[:7000])}),reverse=True)
+        candidate=[scored[0][0]] if scored else parent_ids[:1]
+        output.append((fragment,candidate,True))
+    return output
+
+
+def _items(answer,eligible):
+    """Return sentence-level claim records when one long paragraph mixes facts.
+
+    Unsourced prose remains subject to the normal fail-closed claim gate.
+    """
+    original=re.split(r"\n\s*\n",str(answer.get("body") or ""))
+    blocks=[];records=[]
+    for block in original:
+        for fragment,inherited,needs_cite in _paragraph_claims(block,eligible):
+            index=len(blocks);blocks.append(fragment)
+            text=fragment.strip()
+            if not text:continue
+            cited=list(dict.fromkeys(_CITE.findall(text))) or inherited
+            if not cited and _HEADER.fullmatch(text):
+                continue
+            valid=bool(cited) and all(sid in eligible for sid in cited)
+            rows=[eligible[sid] for sid in cited if sid in eligible]
+            numbers=valid and _numbers_supported(text,rows)
+            records.append({"index":index,"claim":text[:2400],
+                            "ids":cited,"numeric_supported":numbers,
+                            "citations_valid":valid,
+                            "needs_cite":needs_cite})
     return blocks,records
 
 
@@ -310,8 +350,17 @@ def audit(answer,cfg,sources,status,credentials,reviewer=None):
         return answer,status,{"result":"PASSED",
             "readable_sources":len(eligible),"checked":len(records),
             "accepted":len(accepted)}
-    kept=[text for i,text in enumerate(blocks)
-          if i not in rejected and text.strip()]
+    # Only a sentence independently approved against readable passages may
+    # inherit its parent paragraph's source label in partial answers.
+    record_by_index={r["index"]:r for r in records}
+    kept=[]
+    for i,text in enumerate(blocks):
+        if i in rejected or not text.strip():continue
+        row=record_by_index.get(i)
+        if row and i in accepted and row.get("needs_cite"):
+            approved=" ".join(f"[[{sid}]]" for sid in row["ids"])
+            text=text.rstrip()+" "+approved
+        kept.append(text)
     cited=set(_CITE.findall("\n\n".join(kept)))
     # If all substantive findings fail, remove isolated headings as well.
     if not accepted:

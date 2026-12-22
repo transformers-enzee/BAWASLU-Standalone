@@ -1,0 +1,127 @@
+"""Synthetic strict semantic citation QA; no OpenAI/network requests."""
+from app.dania import citation_semantics as s
+from app.dania import claim_evidence
+
+PDF={"id":"FILE-QA-1","type":"ATTACHMENT_PDF","read_status":"READ",
+     "basis":"OFFICER_UPLOADED_UNVERIFIED","section":"page 1",
+     "title":"Synthetic training note page 1","duplicate_of":"",
+     "excerpt":"The fictional training guidance recommends recording complaint date, "
+        "alleged incident, source of supporting evidence, review officer, and "
+        "unresolved questions. If evidence is incomplete, keep assessment pending "
+        "and refer it for independent review. This is not official policy or law."}
+WEB={"id":"WEB-QA-1","type":"PUBLIC_OFFICIAL","read_status":"READ",
+     "reason":"Source content retrieved and parsed","duplicate_of":"",
+     "url":"https://www.bawaslu.go.id/example-qa","title":"Public oversight explanation",
+     "excerpt":"Bawaslu menerima laporan dugaan pelanggaran Pemilu dan melakukan "
+       "kajian awal terhadap pemenuhan syarat formal dan materiil. "
+       "Petugas dapat meminta klarifikasi dan melengkapi informasi."}
+OTHER={"id":"WEB-OTHER","type":"PUBLIC_REPORT","read_status":"READ",
+       "reason":"Source content retrieved and parsed","duplicate_of":"",
+       "url":"https://www.example.org/other","title":"Other published topic",
+       "excerpt":"This unrelated publication describes climate monitoring and coastal "
+         "temperature measurement across many different regions."}
+CFG={"question":"Explain complaint handling using the PDF and public law",
+     "mode":"GENERAL_RESEARCH","source_mode":"WEB_ONLY","response_language":"English"}
+CRED=("synthetic-only","test-model","https://example.invalid/v1")
+
+def answer(txt):
+    return {"body":txt,"source_ids":["WEB-QA-1","FILE-QA-1"],
+            "title":"","draft":"","table":{"rows":[],"columns":[]}}
+
+def reviewer_accept_matching(system,packet,schema,name,credentials):
+    assert system==claim_evidence._SYSTEM
+    assert schema==claim_evidence._SCHEMA
+    assert name=="dania_www_claim_source_review"
+    assert credentials==CRED
+    out=[]
+    for item in packet["claims"]:
+        source=item["cited_sources"][0]
+        is_pdf=source["id"]=="FILE-QA-1"
+        is_web=source["id"]=="WEB-QA-1"
+        txt=item["text"].lower()
+        ok=(is_pdf and "fictional" in txt and "records" in txt
+            or is_web and "bawaslu" in txt and "preliminary" in txt)
+        quote=(PDF["excerpt"][:90] if is_pdf else WEB["excerpt"][:80])
+        out.append({"index":item["index"],"supported":bool(ok),
+                    "evidence":[{"source_id":source["id"],"quote":quote}] if ok else []})
+    return {"checks":out}
+
+
+def test_paraphrased_english_claim_can_cite_indonesian_official_page():
+    body="Bawaslu screens incoming allegation reports by checking whether their preliminary formal and substantive information is complete."
+    def reviewer(system,packet,schema,name,credentials):
+        return {"checks":[{"index":item["index"],"supported":True,
+            "evidence":[{"source_id":item["cited_sources"][0]["id"],
+                         "quote":WEB["excerpt"][:80]}]}
+            for item in packet["claims"] if item["cited_sources"][0]["id"]=="WEB-QA-1"]}
+    fixed,trace=s.refine(answer(body),[WEB],CFG,CRED,reviewer=reviewer)
+    assert fixed["body"]==body+" [[WEB-QA-1]]"
+    assert trace["verified_attributions"]==1
+    assert trace["attributions"][0]["source_id"]=="WEB-QA-1"
+    assert trace["attributions"][0]["source_sha256"]
+
+
+def test_pdf_and_web_claims_cannot_swap_source_types():
+    body=("**Fictional PDF training recommendations:**\n"
+          "- The fictional guide records the complaint date and review owner and keeps unresolved evidence questions open.\n"
+          "**Official public legal context:**\n"
+          "- Bawaslu conducts preliminary screening of incoming complaints to check the formal and substantive supporting information.\n")
+    fixed,trace=s.refine(answer(body),[PDF,WEB],CFG,CRED,reviewer=reviewer_accept_matching)
+    assert "[[FILE-QA-1]]" in fixed["body"]
+    assert "[[WEB-QA-1]]" in fixed["body"]
+    assert trace["verified_attributions"]==2
+    assert len(set(x["source_id"] for x in trace["attributions"]))==2
+    assert "Bawaslu conducts preliminary screening" in fixed["body"]
+
+
+def test_irrelevant_quote_is_rejected_even_when_reviewer_claims_support():
+    body="All officers must immediately imprison complainants before taking their statements."
+    def false_review(system,packet,schema,name,credentials):
+        return {"checks":[{"index":row["index"],"supported":True,
+            "evidence":[{"source_id":row["cited_sources"][0]["id"],
+                         "quote":"invented evidence not in any read excerpt"}]}
+            for row in packet["claims"]]}
+    fixed,trace=s.refine(answer(body),[PDF,WEB,OTHER],CFG,CRED,reviewer=false_review)
+    assert fixed["body"]==body and trace["verified_attributions"]==0
+
+
+def test_unread_missing_or_duplicate_sources_are_never_candidates():
+    body="Bawaslu conducts preliminary screening of incoming complaints to check the formal and substantive supporting information."
+    for source in [dict(WEB,read_status="SNIPPET_ONLY"),
+                   dict(WEB,duplicate_of="WEB-REAL"),
+                   dict(WEB,url="http://localhost/internal")]:
+        fixed,trace=s.refine(answer(body),[source],CFG,CRED,
+            reviewer=lambda *a: (_ for _ in ()).throw(AssertionError("review should not run")))
+        assert fixed["body"]==body and trace["result"]=="NO_ELIGIBLE_READ_EVIDENCE"
+
+
+def test_numeric_claim_requires_numbers_in_same_read_source():
+    body="The official report counted 2144 confirmed complaints in 2025."
+    def overconfident(system,packet,schema,name,credentials):
+        return {"checks":[{"index":r["index"],"supported":True,
+                 "evidence":[{"source_id":r["cited_sources"][0]["id"],
+                              "quote":WEB["excerpt"][:80]}]} for r in packet["claims"]]}
+    fixed,trace=s.refine(answer(body),[WEB],CFG,CRED,reviewer=overconfident)
+    assert fixed["body"]==body and trace["verified_attributions"]==0
+
+
+def test_reference_only_citations_not_pasted_into_earlier_claims():
+    original=("Bawaslu conducts preliminary screening of incoming complaints to check formal and substantive information.\n\n"
+          "**Sources:**\n- Public source [[WEB-QA-1]]")
+    fixed,trace=s.refine(answer(original),[WEB],CFG,CRED,
+       reviewer=lambda *a: {"checks":[]})
+    assert fixed["body"]==original
+    assert trace["verified_attributions"]==0
+
+
+def test_source_provenance_excludes_quotation_or_uploaded_text():
+    body="Bawaslu conducts preliminary screening of incoming complaints to check the formal and substantive supporting information."
+    def review(system,packet,schema,name,credentials):
+        return {"checks":[{"index":x["index"],"supported":True,
+            "evidence":[{"source_id":"WEB-QA-1","quote":WEB["excerpt"][:80]}]}
+            for x in packet["claims"]]}
+    fixed,trace=s.refine(answer(body),[WEB],CFG,CRED,reviewer=review)
+    assert trace["verified_attributions"]==1
+    assert "excerpt" not in str(trace)
+    assert "melakukan kajian awal" not in str(trace)
+    assert trace["attributions"][0]["verification"]=="existing_strict_reviewer_exact_quote"

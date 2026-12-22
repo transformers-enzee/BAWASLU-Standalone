@@ -306,3 +306,32 @@ def test_unsupported_legal_claim_never_lists_unread_or_lookalike_sources():
         assert status=="PARTIAL"
         assert "Official pages inspected" not in out["body"]
         assert out["source_ids"]==[]
+
+
+def test_international_source_failure_blocks_unsourced_memo_draft():
+    cfg={**CFG,"question":"Cite official OSCE ODIHR international election observation guidance.",
+         "recent":False}
+    generated={"body":"OSCE requires every observer to file a report within 12 hours.",
+               "draft":"Unverified memorandum describing mandatory OSCE rules",
+               "source_ids":[],"table":{}}
+    out,status,trace=adaptive.finalize(
+        generated,cfg,{"status":"NO_READABLE_SOURCES","sources":[]},
+        [],"COMPLETE",("key","model","base"),raw=generated)
+    assert status=="PARTIAL"
+    assert "12 hours" not in out["body"]
+    assert not out.get("draft") and not out.get("source_ids")
+    assert trace["evidence_status"]=="NO_READABLE_WWW_EVIDENCE"
+
+
+def test_general_conceptual_advice_keeps_original_draft_without_web_sources():
+    cfg={**CFG,"question":"How can I respond politely to a neighbor?",
+         "recent":False}
+    generated={"body":"Acknowledge their concern and offer realistic next steps.",
+               "draft":"Thank you for writing; I will check available options.",
+               "source_ids":[],"table":{}}
+    out,status,trace=adaptive.finalize(
+        generated,cfg,{"status":"NO_READABLE_SOURCES","sources":[]},
+        [],"COMPLETE",("key","model","base"),raw=generated)
+    assert status=="COMPLETE"
+    assert out["body"]==generated["body"]
+    assert out["draft"]==generated["draft"]

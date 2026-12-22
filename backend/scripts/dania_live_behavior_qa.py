@@ -104,7 +104,8 @@ def evaluate_variant(variant,backend_root):
     results=[]
     for cid,question in CASES:
         cfg={"question":question,"response_language":"English","today":"2026-12-22",
-           "mode":"GENERAL_RESEARCH","action_mode":"MANAGEMENT","source_mode":"WEB_ONLY"}
+           "mode":"GENERAL_RESEARCH","action_mode":"MANAGEMENT","source_mode":"WEB_ONLY",
+           "recent":False}
         sources=inputs["sources"][cid]
         context_history=history if cid=="06_followup_context" else []
         try:
@@ -139,7 +140,9 @@ def evaluate_variant(variant,backend_root):
           "answer_excerpt":body[:2600]
         },ensure_ascii=False))
     save(OUT/(variant+".json"),{"variant":variant,"model":MODEL,"results":results})
-    return 0 if all(x["status"]=="COMPLETE" for x in results) else 2
+    # Continue to the second revision even when one model response is incomplete;
+    # the final comparison must report BOTH versions, and fail if either is incomplete.
+    return 0
 
 def summary():
     a=json.loads((OUT/"baseline_199_9.json").read_text())["results"]

@@ -104,7 +104,7 @@ def request(monkeypatch,question,rows=(),status='NO_READABLE_PAGES'):
 
 def test_api_bps_question_does_not_invent_archived_statistics_without_read_sources(monkeypatch):
     reply=request(monkeypatch,POP)
-    assert reply['synthesis_status']=='COMPLETE' and reply['source_mode']=='WEB_ONLY'
+    assert reply['synthesis_status']=='PARTIAL' and reply['source_mode']=='WEB_ONLY'
     a=reply['answer']
     assert a['body'] and not a.get('charts')
     assert not a.get('source_ids')

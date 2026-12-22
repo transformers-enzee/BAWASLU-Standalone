@@ -169,6 +169,17 @@ jobs:
           else
             npx playwright test --config=playwright.dania.config.js
           fi
+      - name: Run isolated AI-6 Playwright QA
+        if: steps.browser_scope.outputs.browser == 'true'
+        working-directory: frontend
+        run: npx playwright test --config=playwright.ai6.config.js
+      - name: Upload AI-6 browser QA evidence
+        if: always() && steps.browser_scope.outputs.browser == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai6-ui-qa
+          path: frontend/ai6-test-results/
+          if-no-files-found: ignore
       - name: Upload DANIA browser QA evidence
         if: always() && steps.browser_scope.outputs.browser == 'true'
         uses: actions/upload-artifact@v4

@@ -11,6 +11,7 @@ export default function AccessNavigation({access,user,build}){
   const {appPublicSettings}=useAuth();
   const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;
   const knowledgeEnabled=daniaEnabled&&appPublicSettings?.public_settings?.dania_knowledge_enabled===true;
+  const ai6Enabled=appPublicSettings?.public_settings?.ai6_enabled===true;
   const location=useLocation();
   const [monitoringOpen,setMonitoringOpen]=useState(true);
   const [commandOpen,setCommandOpen]=useState(true);
@@ -38,6 +39,7 @@ export default function AccessNavigation({access,user,build}){
   ];
   const resources=[
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
+    ...(ai6Enabled?[[leadership?'/management/ai-6':'/ai-6','AI-6 Assistant',Sparkles,'view_intelligence']]:[]),
     [daniaEnabled&&leadership?'/management/dania-ai':'/dania-ai','DANIA AI Assistant',Sparkles,'view_intelligence',!daniaEnabled],
     ['/dania-knowledge',language==='id'?'Repositori Pengetahuan':'Knowledge Depository',BookOpen,'view_intelligence',!knowledgeEnabled],
   ];

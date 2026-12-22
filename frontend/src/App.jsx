@@ -30,6 +30,7 @@ import IntelligenceAssistant from '@/pages/IntelligenceAssistant';
 import UnifiedAIAssistant from '@/pages/UnifiedAIAssistant';
 import AI4Assistant from '@/pages/AI4Assistant';
 import AI5Assistant from '@/pages/AI5Assistant';
+import AI6Assistant from '@/pages/AI6Assistant';
 import DANIAWorkspace from '@/pages/DANIAWorkspace';
 import WorkspaceSectionStatus from '@/pages/WorkspaceSectionStatus';
 import WorkspaceSamplePages from '@/pages/WorkspaceSamplePages';
@@ -69,6 +70,7 @@ const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError, appPublicSettings } = useAuth();
   const daniaEnabled = !demoLocation && appPublicSettings?.public_settings?.dania_enabled === true;
   const knowledgeEnabled = daniaEnabled && appPublicSettings?.public_settings?.dania_knowledge_enabled === true;
+  const ai6Enabled = !demoLocation && appPublicSettings?.public_settings?.ai6_enabled === true;
 
   // Show loading spinner while checking app public settings or auth
   if (isLoadingPublicSettings || isLoadingAuth) {
@@ -118,6 +120,7 @@ const AuthenticatedApp = () => {
             <Route path="/ai-assistant" element={<UnifiedAIAssistant workspace="OPERATIONAL" />} />
             <Route path="/ai-4" element={<AI4Assistant workspace="OPERATIONAL" />} />
             <Route path="/ai-5" element={<AI5Assistant workspace="OPERATIONAL" />} />
+            {ai6Enabled && <Route path="/ai-6" element={<AI6Assistant workspace="OPERATIONAL" />} />}
             {!demoLocation && <Route path="/dania-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} />:<WorkspaceSectionStatus section="dania"/>} />}
             {!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />:<WorkspaceSectionStatus section="knowledge"/>} />}
             {!demoLocation && <Route path="/workspace-status/electoral" element={<WorkspaceSamplePages section="electoral"/>} />}
@@ -131,6 +134,7 @@ const AuthenticatedApp = () => {
              <Route path="/management/ai-assistant" element={<UnifiedAIAssistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-4" element={<AI4Assistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-5" element={<AI5Assistant workspace="MANAGEMENT" />} />
+             {ai6Enabled && <Route path="/management/ai-6" element={<AI6Assistant workspace="MANAGEMENT" />} />}
               {daniaEnabled && <Route path="/management/dania-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} />} />}
              <Route path="/management/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="MANAGEMENT" />} />
             <Route path="/casework" element={demoLocation?<Navigate to="/social-listening" replace/>:<LegacyCaseworkRedirect/>} />

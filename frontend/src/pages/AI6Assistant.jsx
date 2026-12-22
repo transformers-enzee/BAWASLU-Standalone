@@ -1,93 +1,187 @@
-import {useEffect, useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import {useOutletContext} from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
+import {BookOpen,Check,ChevronDown,Globe2,History,Loader2,MessageSquare,Plus,Search,Send,ShieldCheck,Sparkles,Trash2,Pencil} from 'lucide-react';
+import '../components/dania/workspace.css';
 
-async function request(path, options = {}) {
-  const res = await fetch('/api/ai-6/pilot' + path, {
-    ...options, headers: {
-      Authorization: 'Bearer ' + (window.localStorage.getItem('bawaslu_access_token') || ''),
-      ...(options.headers || {})
-    }
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'AI6 request failed (' + res.status + ')');
-  return data;
+/* DANIA visual vocabulary; AI-6 has distinct API, chat state and persistence. */
+const API='/api/ai-6';
+const LEADERS=['National Administrator','National Leadership','Provincial Administrator'];
+function makeId(){
+ if(window.crypto?.randomUUID)return window.crypto.randomUUID();
+ const bytes=new Uint8Array(16);window.crypto.getRandomValues(bytes);
+ bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+ const h=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-');
 }
-function safeUrl(value) {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'https:' && !parsed.username && !parsed.password ? parsed.href : null;
-  } catch { return null; }
+async function request(path,options={}){
+ const response=await fetch(API+path,{cache:'no-store',...options,headers:{
+  Authorization:'Bearer '+(window.localStorage.getItem('bawaslu_access_token')||''),
+  ...(options.headers||{})
+ }});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'AI-6 request failed ('+response.status+')');
+ return data;
 }
-function Answer({result}) {
-  const a = result.answer;
-  const rows = result.sources || [];
-  const urls = new Set(rows.map(s => safeUrl(s.resolved_url || s.url)).filter(Boolean));
-  const byId = new Map(rows.map(s => [s.id, s]));
-  const renderText = value => String(value || '').replace(/\[\[([A-Z0-9:_-]{3,80})\]\]/g,
-    (_, id) => byId.has(id) ? '[' + id + '](#ai6-source-' + id + ')' : '[unverified citation]');
-  const markdown = value => <ReactMarkdown skipHtml components={{
-    a: ({href, children}) => {
-      const local = href?.startsWith('#ai6-source-') && byId.has(href.slice(12));
-      const external = urls.has(safeUrl(href));
-      return local || external ? <a href={local ? href : safeUrl(href)}
-        target={local ? undefined : '_blank'} rel="noopener noreferrer" className="text-blue-800 underline">{children}</a> : <span>{children}</span>;
-    },
-    img: () => null
-  }}>{renderText(value)}</ReactMarkdown>;
-  return <section className="space-y-3 rounded-xl border bg-white p-5" data-testid="ai6-result">
-    <p className="text-sm text-slate-600">Research: {result.research_status} · Answer: {result.synthesis_status} · Readable public sources: {result.read_public_count}</p>
-    {a ? <div className="prose prose-sm max-w-none">
-      {a.title && <h2>{a.title}</h2>}{markdown(a.body)}
-      {a.draft && <section><h3>Draft for review</h3>{markdown(a.draft)}</section>}
-      {!!a.table?.columns?.length && <div className="overflow-x-auto"><table><thead><tr>{a.table.columns.map((c,i)=><th key={i}>{markdown(c)}</th>)}</tr></thead>
-        <tbody>{(a.table.rows||[]).map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{markdown(c)}</td>)}</tr>)}</tbody></table></div>}
-      {!!a.open_questions?.length && <section><h3>Open questions</h3>{a.open_questions.map((q,i)=><div key={i}>{markdown(q)}</div>)}</section>}
-    </div> : <p role="status">No verified answer is available for this request. Check the research and answer statuses above.</p>}
-    <details open className="rounded border p-3">
-      <summary className="font-semibold">Research trail</summary>
-      {!rows.length && <p>No readable public sources were retrieved.</p>}
-      {rows.map(s => <article key={s.id} id={'ai6-source-' + s.id} className="mt-2 border-t pt-2">
-        <strong>{s.title || s.id}</strong><p className="text-xs">{s.id} · {s.read_status} · Published: {s.published_at || 'unknown'}</p>
-        {safeUrl(s.resolved_url || s.url) && <a className="text-blue-800 underline" href={safeUrl(s.resolved_url || s.url)} target="_blank" rel="noopener noreferrer">Open original source</a>}
-      </article>)}
-    </details>
-    <p className="text-xs text-slate-500">Public pilot only. Verify evidence before official decisions. No internal data, documents or actions.</p>
-  </section>;
+function safeUrl(raw){
+ try{const u=new URL(raw);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null}
 }
-export default function AI6Assistant() {
-  const [prompts, setPrompts] = useState([]);
-  const [selected, setSelected] = useState('');
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let active = true;
-    request('').then(data => { if (active) { setPrompts(data.prompts || []); setSelected(data.prompts?.[0]?.id || ''); } })
-      .catch(e => { if (active) setError(e.message); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, []);
-  async function submit(e) {
-    e.preventDefault();
-    if (busy || !selected) return;
-    setBusy(true); setError(''); setResult(null);
-    try { setResult(await request('/chat', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prompt_id: selected})})); }
-    catch (e) { setError(e.message); }
-    finally { setBusy(false); }
-  }
-  return <main className="mx-auto max-w-4xl space-y-4 p-6">
-    <header><h1 className="text-2xl font-bold">AI-6 Assistant — Public research pilot</h1>
-      <p className="text-slate-600">Evaluate autonomous public research and cited answers. Free-text conversations and internal knowledge are not yet enabled.</p></header>
-    {loading && <p role="status">Loading approved public prompts…</p>}
-    {error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{error}</p>}
-    {!!prompts.length && <form onSubmit={submit} className="space-y-3 rounded-xl border bg-white p-4">
-      <label htmlFor="ai6-prompt" className="block font-semibold">Public test question</label>
-      <select id="ai6-prompt" value={selected} onChange={e=>setSelected(e.target.value)} disabled={busy} className="w-full rounded border p-2">
-        {prompts.map(p=><option key={p.id} value={p.id}>{p.question}</option>)}
-      </select>
-      <button disabled={busy || !selected} className="rounded bg-[#7d1c24] px-4 py-2 text-white disabled:opacity-50">{busy ? 'Researching and preparing answer…' : 'Ask AI-6'}</button>
-    </form>}
-    {busy && <p role="status">Processing the public test question. No internal records are being queried.</p>}
-    {result && <Answer result={result}/>}
-  </main>;
+function Markdown({value,sources}){
+ const byId=new Map((sources||[]).filter(s=>s.id).map(s=>[s.id,s]));
+ const links=new Set((sources||[]).map(s=>safeUrl(s.resolved_url||s.url)).filter(Boolean));
+ const formatted=String(value||'').replace(/\[\[([A-Z0-9:_-]{3,80})\]\]/g,(_,id)=>
+  byId.has(id)?'['+id+'](#ai6-source-'+id+')':'[unverified citation]');
+ return <ReactMarkdown skipHtml components={{
+  a:({href,children})=>{
+   const internal=href?.startsWith('#ai6-source-')&&byId.has(href.slice(12));
+   const outside=safeUrl(href);
+   return internal||links.has(outside)?
+    <a href={internal?href:outside} target={internal?undefined:'_blank'} rel={internal?undefined:'noopener noreferrer'} className="text-[#1b6587] underline">{children}</a>:
+    <span>{children}</span>;
+  },img:()=>null
+ }}>{formatted}</ReactMarkdown>;
+}
+function Answer({result}){
+ const a=result?.answer||{},sources=result?.sources||[];
+ return <article className="dania-response space-y-3 rounded-xl border border-slate-200 bg-white p-4 md:p-5" data-testid="ai6-answer">
+  <p className="flex items-center gap-2 text-sm font-semibold text-[#173950]"><Sparkles size={16}/> AI-6 · {result.mode==='BAWASLU_ACTION'?'BAWASLU Action':'General Research'}</p>
+  {a.title&&<h3 className="text-lg font-semibold text-[#173950]">{a.title}</h3>}
+  <div className="dania-rich-answer" data-testid="ai6-answer-body"><Markdown value={a.body} sources={sources}/></div>
+  {!!a.draft&&<section className="rounded-lg bg-slate-50 p-3"><strong>Draft for human review</strong><div className="dania-rich-answer"><Markdown value={a.draft} sources={sources}/></div></section>}
+  {!!a.table?.columns?.length&&<div className="overflow-x-auto" role="region" aria-label="Answer table" tabIndex={0}><table className="w-full border-collapse text-sm"><thead><tr>{a.table.columns.map((c,i)=><th className="border p-2 text-left" key={i}>{c}</th>)}</tr></thead><tbody>{(a.table.rows||[]).map((row,i)=><tr key={i}>{row.map((c,j)=><td key={j} className="border p-2"><Markdown value={c} sources={sources}/></td>)}</tr>)}</tbody></table></div>}
+  {!!a.open_questions?.length&&<details className="rounded-lg border p-3"><summary>Unresolved questions</summary>{a.open_questions.map((q,i)=><div key={i}><Markdown value={q} sources={sources}/></div>)}</details>}
+  <details data-testid="ai6-research-trail" className="rounded-lg border p-3">
+   <summary className="cursor-pointer text-sm font-semibold">Sources · {sources.length} public pages</summary>
+   {!sources.length&&<p className="mt-2 text-sm">No readable public sources were retrieved.</p>}
+   {sources.map(s=><section id={'ai6-source-'+s.id} key={s.id} className="mt-2 border-t pt-2 text-sm">
+    <strong>{s.title||s.id}</strong><p className="text-xs text-slate-500">{s.id} · {s.published_at||'Date unknown'}</p>
+    {safeUrl(s.resolved_url||s.url)&&<a href={safeUrl(s.resolved_url||s.url)} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">Open source</a>}
+   </section>)}
+  </details>
+  <p className="text-xs text-slate-500">Research: {result.research_status||'unknown'} · Answer: {result.synthesis_status||'unknown'}. Human review required for official conclusions.</p>
+ </article>;
+}
+export default function AI6Assistant({workspace='OPERATIONAL'}){
+ const {access}=useOutletContext()||{};
+ const allowed=workspace!=='MANAGEMENT'||LEADERS.includes(access?.role);
+ const [cid,setCid]=useState(makeId),[messages,setMessages]=useState([]),[saved,setSaved]=useState([]),[savedId,setSavedId]=useState(null);
+ const [question,setQuestion]=useState(''),[mode,setMode]=useState('GENERAL_RESEARCH'),[busy,setBusy]=useState(false);
+ const [historyOpen,setHistoryOpen]=useState(true),[search,setSearch]=useState(''),[loading,setLoading]=useState(true);
+ const [error,setError]=useState(''),[historyError,setHistoryError]=useState(''),[saveStatus,setSaveStatus]=useState('Ready');
+ const pending=useRef(null);
+ const filtered=saved.filter(x=>String(x.title||'').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+ async function reload(){
+  try{const r=await request('/saved');setSaved(r.saved_chats||[]);setHistoryError('');}
+  catch(e){setHistoryError('Could not load AI-6 chat history: '+e.message)}
+ }
+ useEffect(()=>{
+  let active=true;
+  request('/saved').then(r=>{if(active)setSaved(r.saved_chats||[]);})
+   .catch(e=>{if(active)setHistoryError('Could not load AI-6 chat history: '+e.message)})
+   .finally(()=>{if(active)setLoading(false)});
+  return ()=>{active=false};
+ },[]);
+ const leave=()=>saveStatus!=='Could not save'||window.confirm('This chat may contain unsaved answers. Leave anyway?');
+ function clear(){
+  if(busy||!leave())return;
+  setCid(makeId());setMessages([]);setSavedId(null);setQuestion('');setError('');setSaveStatus('Ready');pending.current=null;
+ }
+ async function open(item){
+  if(busy||!leave())return;
+  try{
+   const row=await request('/saved/'+encodeURIComponent(item.id));
+   setCid(row.conversation_id);setMessages(row.messages||[]);setSavedId(row.id);setQuestion('');
+   setSaveStatus('Saved');setError('');pending.current=null;
+  }catch(e){setError('Could not open chat: '+e.message)}
+ }
+ async function rename(item){
+  if(busy)return;
+  const title=window.prompt('Rename AI-6 chat',item.title);
+  if(title===null)return;
+  if(!title.trim()){setError('A non-empty title is required.');return;}
+  try{await request('/saved/'+encodeURIComponent(item.id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.trim()})});await reload();}
+  catch(e){setError('Could not rename chat: '+e.message)}
+ }
+ async function remove(item){
+  if(busy||!window.confirm('Delete AI-6 chat "'+item.title+'"?'))return;
+  try{
+   await request('/saved/'+encodeURIComponent(item.id),{method:'DELETE'});
+   if(savedId===item.id){setCid(makeId());setMessages([]);setSavedId(null);setQuestion('');setSaveStatus('Ready');pending.current=null;}
+   await reload();
+  }catch(e){setError('Could not delete chat: '+e.message)}
+ }
+ async function send(e){
+  e.preventDefault();
+  if(busy||!allowed||!question.trim())return;
+  const text=question.trim();
+  if(!pending.current||pending.current.question!==text||pending.current.cid!==cid)pending.current={id:makeId(),question:text,cid};
+  setBusy(true);setError('');setSaveStatus('Saving…');
+  try{
+   const r=await request('/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({conversationId:cid,requestId:pending.current.id,question:text,mode,
+     actionMode:workspace==='MANAGEMENT'?'MANAGEMENT':'OPERATIONAL',sourceMode:'WEB_ONLY'})});
+   if(!r.answer){setError('AI-6 answer unavailable ('+(r.synthesis_status||'unknown')+'); retry your question.');setSaveStatus('Ready');return;}
+   setMessages(old=>[...old,{role:'user',text},{role:'assistant',data:r}]);
+   setQuestion('');pending.current=null;
+   if(r.save_status==='SAVED'&&r.saved_chat_id){setSavedId(r.saved_chat_id);setSaveStatus('Saved');await reload();}
+   else{setSaveStatus('Could not save');setError(r.save_error||'This answer was not saved; copy before leaving.');}
+  }catch(ex){setSaveStatus('Could not save');setError('Request failed: '+ex.message+'. Retry the same question.');}
+  finally{setBusy(false)}
+ }
+ if(!allowed)return <div role="alert">Management AI-6 requires an authorized leadership role.</div>;
+ return <main data-testid="ai6-page" data-i18n-exempt="true" className="dania-workspace mx-auto max-w-[1440px]">
+  <header className="dania-workspace-header rounded-xl bg-[#173950] p-4 text-white">
+   <div><h1 className="flex items-center gap-2 text-xl font-bold"><Sparkles size={21}/> AI-6 Assistant</h1>
+    <p className="mt-1 text-xs text-slate-200">AI-5 reasoning engine · DANIA-inspired chat workspace</p></div>
+   <div className="flex flex-wrap items-center gap-2">
+    <button type="button" data-testid="ai6-history-toggle" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(x=>!x)} className="inline-flex items-center gap-2 rounded-lg border border-white/40 px-3 py-2 text-xs"><History size={15}/> History <ChevronDown size={13}/></button>
+    <button type="button" data-testid="ai6-new-chat" disabled={busy} onClick={clear} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#173950]"><Plus size={15}/> New chat</button>
+    <span data-testid="ai6-save-indicator" className="inline-flex items-center gap-1 text-xs"><Check size={14}/>{saveStatus==='Saved'?'Saved automatically':saveStatus==='Saving…'?'Saving…':saveStatus==='Could not save'?'Not saved':'Auto-save on'}</span>
+   </div>
+  </header>
+  {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+  <div data-testid="ai6-layout" className={'dania-workspace-grid '+(historyOpen?'dania-history-open':'')}>
+   <aside className="dania-history-panel rounded-xl border bg-white p-3" hidden={!historyOpen} data-testid="ai6-history-panel">
+    <div className="flex items-center gap-2 text-[#173950]"><History size={18}/><h2 className="font-semibold">Your conversations</h2></div>
+    <p className="text-xs text-slate-500">AI-6 chats save automatically, separate from AI-5 and DANIA.</p>
+    <label className="flex items-center gap-2 rounded-lg border p-2"><Search size={15}/><input aria-label="Search AI-6 history" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search conversations" className="w-full min-w-0 bg-transparent text-sm"/></label>
+    {loading&&<p role="status" className="text-sm">Loading chat history…</p>}
+    {historyError&&<p role="alert" className="text-xs text-red-700">{historyError}</p>}
+    {!loading&&!historyError&&!filtered.length&&<p className="text-xs text-slate-500">No conversations match your search.</p>}
+    <nav aria-label="AI-6 saved chats" className="space-y-2">
+     {filtered.map(item=><div key={item.id} data-testid="ai6-saved-item" className={'dania-history-card rounded-lg border '+(savedId===item.id?'border-rose-300 bg-rose-50':'border-slate-200')}>
+      <button type="button" disabled={busy} onClick={()=>open(item)} className="dania-history-open-button"><MessageSquare size={15}/><span className="dania-history-title">{item.title}</span></button>
+      <div className="dania-history-meta"><time dateTime={item.updated_at}>{item.updated_at?new Date(item.updated_at).toLocaleDateString():'Saved'}</time>
+       <div className="dania-history-actions"><button type="button" disabled={busy} aria-label={'Rename '+item.title} onClick={()=>rename(item)}><Pencil size={13}/></button>
+        <button type="button" disabled={busy} aria-label={'Delete '+item.title} onClick={()=>remove(item)}><Trash2 size={13}/></button></div>
+      </div>
+     </div>)}
+    </nav>
+   </aside>
+   <section className="dania-conversation-panel min-w-0">
+    <div className="rounded-xl border bg-white p-3 text-sm">
+     <div className="flex items-center gap-2"><label htmlFor="ai6-mode" className="font-medium">Conversation mode</label>
+      <select id="ai6-mode" value={mode} disabled={busy} onChange={e=>setMode(e.target.value)} className="rounded-lg border p-2"><option value="GENERAL_RESEARCH">General Research</option><option value="BAWASLU_ACTION">BAWASLU Action</option></select>
+      <span className="ml-auto inline-flex items-center gap-1 text-xs text-slate-500"><Globe2 size={14}/> Public WWW only</span></div>
+     <p className="mt-2 text-xs text-slate-500">Knowledge Depository and internal SmartRadar retrieval are not connected to AI-6 yet.</p>
+    </div>
+    <div className="dania-thread space-y-4" data-testid="ai6-thread" aria-live="polite">
+     {!messages.length&&<div className="mx-auto max-w-xl py-8 text-center"><Sparkles size={30} className="mx-auto text-[#173950]"/><h2 className="mt-3 text-2xl font-semibold text-[#173950]">How can I help you today?</h2>
+      <p className="mt-2 text-sm text-slate-500">Ask a question about public information or draft material for human review.</p>
+      <div className="mt-5 grid gap-2 sm:grid-cols-2">{['Explain impartial election observation.','How can a public claim be verified?'].map(value=><button key={value} type="button" onClick={()=>setQuestion(value)} className="rounded-lg border bg-white p-3 text-left text-sm hover:bg-slate-50">{value}</button>)}</div>
+     </div>}
+     {messages.map((m,i)=>m.role==='user'?<div key={i} data-testid="ai6-user-message" className="ml-auto max-w-[90%] rounded-xl bg-[#e8edf4] p-3 text-sm">{m.text}</div>:<Answer key={m.data?.turn_id||i} result={m.data||{}}/>)}
+     {busy&&<p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="animate-spin" size={16}/> Researching and preparing answer…</p>}
+    </div>
+    <section className="dania-composer sticky bottom-2 rounded-xl border bg-white p-3 shadow-md">
+     {!!messages.length&&<p data-testid="ai6-chat-save-banner" role="status" className="mb-2 flex items-center gap-1 text-xs text-slate-600"><ShieldCheck size={14}/>{saveStatus==='Saved'?'Conversation saved automatically':saveStatus==='Could not save'?'Warning: this answer is not fully saved':'Your AI-6 history is private'}</p>}
+     <form onSubmit={send} className="space-y-2"><label htmlFor="ai6-question" className="text-xs font-semibold">Ask AI-6</label>
+      <textarea id="ai6-question" aria-label="Ask AI-6" maxLength={3200} rows={3} value={question} disabled={busy} onChange={e=>{setQuestion(e.target.value);if(pending.current?.question!==e.target.value.trim())pending.current=null}} placeholder="Ask anything about public information…" className="w-full rounded-lg border p-3 text-sm"/>
+      <div className="flex items-center justify-between"><span className="inline-flex items-center gap-1 text-xs text-slate-500"><BookOpen size={14}/> Public evidence only</span>
+       <button type="submit" data-testid="ai6-send" disabled={busy||!question.trim()} className="intel-button inline-flex items-center gap-2"><Send size={15}/> Send</button></div>
+     </form>
+    </section>
+   </section>
+  </div>
+ </main>;
 }

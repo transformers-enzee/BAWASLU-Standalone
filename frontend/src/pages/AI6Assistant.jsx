@@ -47,7 +47,7 @@ function Answer({result}){
  async function copyAnswer(){
   try{
    if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');
-   await navigator.clipboard.writeText([a.title,a.body,a.draft].filter(Boolean).join('\\n\\n'));
+   await navigator.clipboard.writeText([a.title,a.body,a.draft].filter(Boolean).join('\n\n'));
    setCopyState('Copied');
   }catch{setCopyState('Copy unavailable')}
  }

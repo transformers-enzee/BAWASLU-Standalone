@@ -75,7 +75,7 @@ test('AI-6 supports Enter-to-send and preserves Shift+Enter multiline input',asy
  await textarea.fill('Explain public oversight');
  await textarea.press('Shift+Enter');
  await textarea.type('with a public source');
- await expect(textarea).toHaveValue('Explain public oversight\\nwith a public source');
+ await expect(textarea).toHaveValue('Explain public oversight\nwith a public source');
  await textarea.press('Enter');
  await expect(page.getByTestId('ai6-answer')).toHaveCount(1);
  expect(calls).toHaveLength(1);

@@ -76,6 +76,10 @@ _CITED_EXISTING_PUBLIC=re.compile(
     r"\b(?:previously|earlier|already|prior)\s+"
     r"(?:cited|read|verified)(?:\s+[A-Za-z-]+){0,5}\s+"
     r"(?:public|official)\s+sources?\b",re.I)
+_EXPLICIT_FRESH_PUBLIC=re.compile(
+    r"\b(?:latest|current|recent|verify online|search the web|"
+    r"check official|search again|find (?:new|more|additional) sources|"
+    r"update|compare with news|terbaru|terkini|cek online|cari di web)\b",re.I)
 
 def _reusable_prior_public_evidence(prior):
     return bool(prior and any(
@@ -244,6 +248,7 @@ def needs_tools(cfg,prior,attached):
             and _CITED_EXISTING_PUBLIC.search(q)
             and not cfg.get("recent") and not cfg.get("reference_turn_id")
             and not EXPLICIT_REVERIFY.search(q)
+            and not _EXPLICIT_FRESH_PUBLIC.search(q)
             and not web.foreign_jurisdiction(q)
             and any(claim_evidence._eligible(row)
                     for row in prior.get("sources",[])

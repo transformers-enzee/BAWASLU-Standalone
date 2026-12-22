@@ -35,9 +35,9 @@ END $$;""",
 DECLARE restricted_role text;
 BEGIN
   FOR restricted_role IN
-    SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated')
+    SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')
   LOOP
-    EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE public.ai6_saved_chats FROM %I',restricted_role);
+    EXECUTE 'REVOKE ALL PRIVILEGES ON TABLE public.ai6_saved_chats FROM ' || quote_ident(restricted_role);
   END LOOP;
 END $$;""",
         """DO $$

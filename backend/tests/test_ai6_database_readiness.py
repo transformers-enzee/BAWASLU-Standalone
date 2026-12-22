@@ -11,6 +11,8 @@ def test_ai6_schema_generator_isolated():
     assert "CREATE TABLE IF NOT EXISTS ai6_saved_chats" in sql
     assert "ENABLE ROW LEVEL SECURITY" in sql
     assert "REVOKE ALL PRIVILEGES" in sql
+    assert "'service_role'" in sql
+    assert "%I" not in sql
     assert "uq_ai6_saved_owner_conversation" in sql
     assert sql.strip().endswith("COMMIT;")
     assert "ai5_saved_chats" not in sql
@@ -44,8 +46,17 @@ def test_ai6_sql_on_explicitly_disposable_postgres_only():
                 "WHERE conrelid='public.ai6_saved_chats'::regclass "
                 "AND conname='uq_ai6_saved_owner_conversation' AND contype='u'")).scalar()
             assert constraint==1
-            # Re-running the bounded SQL is idempotent.
+            # Synthetic Supabase-like roles receive temporary SELECT grants to
+            # prove the AI-6 setup removes direct Data API access on rerun.
+            for role in ("anon","authenticated","service_role"):
+                present=conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname=:name"),{"name":role}).scalar()
+                if not present:conn.exec_driver_sql("CREATE ROLE "+role)
+                conn.exec_driver_sql("GRANT SELECT ON TABLE public.ai6_saved_chats TO "+role)
             for item in statements():conn.exec_driver_sql(item)
+            for role in ("anon","authenticated","service_role"):
+                assert conn.execute(text(
+                    "SELECT has_table_privilege(:role, 'public.ai6_saved_chats', 'SELECT')"),
+                    {"role":role}).scalar() is False
             assert conn.execute(text(
                 "SELECT count(*) FROM information_schema.columns "
                 "WHERE table_schema='public' AND table_name='ai6_saved_chats'")).scalar()==8

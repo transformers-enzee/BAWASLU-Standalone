@@ -15,6 +15,11 @@ from . import research_budget as budget,research_quality
 from app.ai5 import engine as ai5_engine  # Original AI-5 reasoning source (read-only)
 
 SOURCE_TAG=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
+# Occasionally the model groups literal IDs as [[WEB-A], [WEB-B]], which
+# is not valid inline-source syntax. Normalize only IDs explicitly written
+# by the model and present in the current authorized, READ source set.
+_SOURCE_LIST_TAG=re.compile(
+    r"\[\[([A-Z0-9:_-]{3,80}(?:\]\s*,\s*\[[A-Z0-9:_-]{3,80})+)\]\]")
 URI=re.compile(r"https?://[^\s<>()\]]+",re.I)
 MARKDOWN_LINK=re.compile(r"(?<!!)\[([^\]]{1,200})\]\(([^)]+)\)")
 MANAGEMENT_ROLES={"National Administrator","National Leadership","Provincial Administrator"}
@@ -681,6 +686,14 @@ def sanitize(raw,sources,cfg,web_status):
     def clean(text,limit=12000):
         value=str(text or "")
         if limit is not None:value=value[:limit]
+        # Normalize only explicitly emitted grouped source IDs; this never
+        # invents an attribution or treats the ID as claim verification.
+        def normalize_list(m):
+            ids=re.findall(r"[A-Z0-9:_-]{3,80}",m.group(1))
+            if not ids or any(sid not in allowed for sid in ids):
+                return ""
+            return " ".join(f"[[{sid}]]" for sid in dict.fromkeys(ids))
+        value=_SOURCE_LIST_TAG.sub(normalize_list,value)
         # Model-invented citations cannot be displayed as real provenance.
         value=SOURCE_TAG.sub(lambda m:m.group(0) if m.group(1) in allowed else
                              "",value)
@@ -705,8 +718,11 @@ def sanitize(raw,sources,cfg,web_status):
             "table":{"title":"","columns":[],"rows":[]},
             "open_questions":[clean(x,450) for x in (raw.get("open_questions") or [])[:4]
                               if isinstance(x,str)],
-            "source_ids":[x for x in (raw.get("source_ids") or [])
-                          if isinstance(x,str) and x in allowed][:18],
+            "source_ids":list(dict.fromkeys([
+                *[sid for sid in SOURCE_TAG.findall(
+                    clean(raw.get("body"),None)) if sid in allowed],
+                *[sid for sid in (raw.get("source_ids") or [])
+                  if isinstance(sid,str) and sid in allowed]]))[:18],
             "human_review_required":True,"actions_executed":False}
     table=raw.get("table") or {}
     cols=[clean(x,85) for x in table.get("columns",[])[:10] if isinstance(x,str)]

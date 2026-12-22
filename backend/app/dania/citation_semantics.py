@@ -217,12 +217,10 @@ def refine(answer,sources,cfg,credentials,*,reviewer=None,permitted_ids=None):
     if reviewer is None:
         from .knowledge import orchestrator
         reviewer=orchestrator._call
-    # At most two compact, independently checked batches. Live QA proved
-    # 12 claims x ~1900 excerpt characters frequently exceeded the
-    # strict reviewer's response deadline; 8 x 1500 stays bounded while
-    # still giving late answer paragraphs a chance of verification.
-    # This changes capacity only, never source eligibility or the
-    # existing strict reviewer's instructions.
+    # One compact independently checked batch. Live QA showed only one
+    # of two large packets often completed within the strict reviewer's
+    # deadline. Span the answer rather than silently starving its ending.
+    # Source eligibility and reviewer instructions remain unchanged.
     packets=[{"question":cfg.get("question",""),
               "language":cfg.get("response_language","English"),
               "claims":entries[i:i+8]} for i in range(0,len(entries),8)]

@@ -189,3 +189,30 @@ def test_reattached_pdf_provenance_takes_priority_over_twelve_public_sources():
     assert rows and rows[-1]["source_ids"][0]=="FILE-NEW"
     assert len(rows[-1]["source_ids"])<=12
     assert "[[FILE-NEW]]" in rows[-1]["answer"]
+
+
+def test_bounded_semantic_review_tries_late_claims_not_only_early_paragraphs():
+    # 15 long claims with the same three relevant sources would previously
+    # exhaust the 24 candidates after the eighth sentence.
+    passages=[{**WEB,"id":f"WEB-RANK-{i}",
+               "url":f"https://www.bawaslu.go.id/qa-source-{i}",
+               "excerpt":WEB["excerpt"]+" This complaint review passage addresses "
+               "evidence intake and verification in election supervision."}
+              for i in range(3)]
+    rows=[]
+    for n in range(15):
+        rows.append("Bawaslu preliminary review carefully checks complaint "
+                    f"evidence for case Alpha{n} and whether substantive "
+                    "information is sufficiently documented.")
+    body="\n".join(rows)
+    inspected=[]
+    def capture(system,packet,schema,name,credentials):
+        inspected.extend(x["text"] for x in packet["claims"])
+        return {"checks":[]}
+    output,trace=s.refine(answer(body),passages,CFG,CRED,reviewer=capture)
+    assert output["body"]==body
+    assert trace["candidates_tested"]<=24
+    assert trace["review_batches_requested"]<=2
+    assert any("Alpha14" in x for x in inspected),(
+        "The final paragraphs must get an independent source check")
+    assert trace["verified_attributions"]==0

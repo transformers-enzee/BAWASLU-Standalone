@@ -16,8 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 from app.unified_ai.web import safe_url,read_page,official
 from app.unified_ai.contract import safe_for_public
-from . import statistics,statistical_leads,research_budget as budget,research_quality
-from .statistical_reader import read as read_statistical_page
+from . import research_budget as budget,research_quality
 
 RECENT=re.compile(r"\b(latest|today|current|recent|this week|this month|"
                   r"terbaru|terkini|hari ini|minggu ini|update|news|berita|"
@@ -324,80 +323,6 @@ def comparative_observation_queries(question,requirement):
         "reactions enforcement responses independent investigations")[:500],
     ]
 
-def historical_statistics(question,as_of):
-    """Explicit completed periods are historical, not automatically 'latest'."""
-    years=statistics.requested_years(question)
-    return (statistics.requested(question) and bool(years)
-            and all(y<str(as_of)[:4] for y in years) and not statistics.LEGAL.search(question)
-            and not re.search(r"\b(?:latest|current|today|recent|this week|this month|newest|update|news|berita|terbaru|terkini|hari ini|minggu ini|semasa|yesterday|kemarin|last \d+|past \d+|live|real.time|forecast|prediksi|ramalan)\b",question,re.I))
-
-def needs_recent(question):
-    value=question or ""
-    if RECENT.search(value):return True
-    if re.search(r"\b(situation|state of|situasi|kondisi|keadaan)\b",value,re.I):
-        return not bool(re.search(r"\b(?:19\d\d|20[01]\d|202[0-4])\b",value))
-    return False
-
-
-def _source_rows(payload):
-    out={}
-    calls=[]
-    for item in payload.get("output",[]):
-        if not isinstance(item,dict):continue
-        if item.get("type")=="web_search_call" and item.get("status")=="completed":
-            calls.append(item)
-            for row in (item.get("action") or {}).get("sources") or []:
-                if isinstance(row,dict) and safe_url(row.get("url")):
-                    out.setdefault(row["url"],{"url":row["url"],
-                        "title":str(row.get("title") or "")[:180],
-                        "snippet":str(row.get("snippet") or "")[:450],
-                        "published_at":str(row.get("published_at") or row.get("date") or "")[:30]})
-        if item.get("type")=="message":
-            for part in item.get("content",[]):
-                if not isinstance(part,dict):continue
-                for note in part.get("annotations",[]):
-                    if note.get("type")=="url_citation" and safe_url(note.get("url")):
-                        out.setdefault(note["url"],{"url":note["url"],
-                            "title":str(note.get("title") or "")[:180],
-                            "snippet":"","published_at":""})
-    return calls,list(out.values())
-
-
-# Public publisher selection, independent of the topic or the user's identity.
-_SOURCE_SCOPE=ContextVar("dania_public_source_scope",default=None)
-_ID_PUBLISHERS=("kompas.com","detik.com","tempo.co","antaranews.com",
-    "cnnindonesia.com","cnbcindonesia.com","liputan6.com","tribunnews.com",
-    "republika.co.id","thejakartapost.com","hukumonline.com","tirto.id",
-    "kumparan.com","katadata.co.id","mediaindonesia.com","bisnis.com",
-    "kontan.co.id","beritasatu.com","mkri.id","kompas.id","tempo.id","jakartaglobe.id","setneg.go.id")
-_OTHER_COUNTRIES=r"(?:malaysia|singapore|singapura|thailand|vietnam|philippines|filipina|brunei|australia|japan|jepang|china|tiongkok|india|usa|united states|amerika serikat|uk|united kingdom|inggris|france|prancis|germany|jerman|canada|kanada|another country|other countries|negara lain)"
-_OTHER_SOURCES=re.compile(
-    r"\b(?:international|foreign|overseas|non[- ]indonesian)\s+(?:sources?|references?|publications?)\b|"
-    r"\b(?:sumber|referensi|publikasi)\s+(?:internasional|asing|luar negeri)\b|"
-    r"\b(?:sources?|references?|publications?|sumber|referensi|publikasi)\s+(?:from|dari)\s+"+_OTHER_COUNTRIES+r"\b|"
-    r"\b(?:malaysian|singaporean|thai|filipino|australian|japanese|american|british|chinese|indian)\s+(?:sources?|references?|publications?)\b",re.I)
-
-_DENY_OTHER_SOURCES=re.compile(
-    r"\b(?:avoid|exclude|without|no|do not use|don't use|not using|jangan gunakan|tanpa|hindari|tidak menggunakan)\s+(?:any\s+)?(?:international|foreign|overseas|non[- ]indonesian|sumber internasional|sumber asing|sumber luar negeri)\b|"
-    r"\b(?:indonesian sources only|only indonesian sources|hanya sumber indonesia|sumber indonesia saja)\b",re.I)
-
-def international_source_request(question):
-    text=str(question or "")
-    if _DENY_OTHER_SOURCES.search(text):return ""
-    match=_OTHER_SOURCES.search(text)
-    return match.group(0).lower() if match else ""
-
-# A foreign legal/government question already identifies the appropriate
-# jurisdiction even if the user never asks for "international sources".
-_COUNTRY_MENTION=re.compile(r"\b(?:"+_OTHER_COUNTRIES[3:-1]+r"|malaysian|singaporean|thai|filipino|australian|japanese|american|british|chinese|indian|canadian|french|german|south korea|korea selatan|new zealand|selandia baru|taiwan|hong kong|south africa|afrika selatan|netherlands|belanda|spain|spanyol|italy|italia|brazil|brasil|mexico|meksiko|pakistan|bangladesh|sri lanka|cambodia|kamboja|myanmar|laos|timor.leste|turkey|turki|saudi arabia|arab saudi|united arab emirates|uae|united states of america)\b",re.I)
-_JURISDICTION_TOPIC=re.compile(r"\b(?:laws?|legal|legislation|regulations?|constitution|statutes?|acts?|election|electoral|voting|government|public administration|immigration|tax|court|procedures?|undang.undang|hukum|peraturan|regulasi|perlembagaan|konstitusi|akta|pilihan raya|pemilu|pemilihan|pengundian|pemerintah(?:an)?|kerajaan|mahkamah|prosedur|tata cara|imigresen|imigrasi|cukai|pajak)\b",re.I)
-
-def foreign_jurisdiction(question):
-    text=str(question or "")
-    if not _JURISDICTION_TOPIC.search(text):return ""
-    match=_COUNTRY_MENTION.search(text)
-    return match.group(0).lower() if match else ""
-
 def international_sources_requested(question):
     """Legacy scoped publisher request used by KD and existing integrations.
 
@@ -494,10 +419,6 @@ def default_bawaslu_relevant(question,source):
         host=(urlsplit(str(source.get("resolved_url") or source.get("url") or "")).hostname or "").lower()
         if not (host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id")):
             return False
-    # For verified numerical data the established statistical validators
-    # enforce the original metric, denominator and reporting period.
-    if statistics.requested(question):
-        return True
     q=str(question or "").casefold()
     # For genuinely fetched pages, the title is only a search hint, not
     # support for the question. A broad title cannot make irrelevant body
@@ -628,7 +549,6 @@ def discover(question,key,model,base,as_of,newest=False):
       "Laws and institutional descriptions are context, not evidence that " 
       "violations occurred or that an authority performed well. "
       "For how-it-works questions prioritize original rules and procedures. "
-      "For quantitative questions retrieve the original official statistical series, tables, election commission decisions, official statistical offices and downloadable data; search each requested reporting period separately. Establish metric, geographic coverage, population, definition, revision and units before comparing; do not substitute turnout, preliminary counts or different reporting scopes. "
       "This is a source-discovery step only; application opens pages separately."
     )
     body={"model":model,"store":False,"tools":[{"type":"web_search"}],
@@ -678,13 +598,12 @@ def discover(question,key,model,base,as_of,newest=False):
             bawaslu_topic=bawaslu_official_question(question)
             def authority(row):
                 host=(urlsplit(row["url"]).hostname or "").lower()
-                if statistics.requested(question) and statistics.official_rank(row["url"],question)<3:return statistics.official_rank(row["url"],question)
                 if bawaslu_topic and (host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id")):return 0
                 if host.endswith((".go.id",".ac.id")):return 1
                 return 2 if indonesian_publisher(row["url"]) else 3
             rows.sort(key=authority)
         elif foreign_jurisdiction(question):
-            rows.sort(key=lambda row:statistics.official_rank(row["url"],question) if statistics.requested(question) else 0 if official(row["url"]) or re.search(r"(?:^|\.)gov(?:\.[a-z]{2})?$",(urlsplit(row["url"]).hostname or "").lower()) else 1)
+            rows.sort(key=lambda row:0 if official(row["url"]) or re.search(r"(?:^|\.)gov(?:\.[a-z]{2})?$",(urlsplit(row["url"]).hostname or "").lower()) else 1)
         queries=[]
         for call in calls:
             action=call.get("action") or {}
@@ -791,7 +710,7 @@ def plan_dimensions(question,key,model,base):
     return dimensions or _fallback_dimensions(question)
 
 
-def _select_candidates(buckets,already,limit,statistical_pages=False):
+def _select_candidates(buckets,already,limit):
     """Reserve page slots across dimensions before filling them with extra results."""
     selected=[];seen=set(already)
     for i in range(max((len(rows) for _,rows in buckets),default=0)):
@@ -801,7 +720,7 @@ def _select_candidates(buckets,already,limit,statistical_pages=False):
             row=rows[i]
             raw=str(row.get("url") or "")
             url=raw.split("#")[0]
-            hint=re.search(r'#page=(\d{1,4})(?:$|&)',raw,re.I) if statistical_pages else None
+            hint=None
             page=int(hint[1]) if hint and 1<=int(hint[1])<=5000 else None
             if not safe_url(url):continue
             if url in seen:
@@ -819,14 +738,12 @@ def _select_candidates(buckets,already,limit,statistical_pages=False):
 def _read_batch(items,statistical_question=None):
     if not items:return []
     def reader(item):
-        if statistical_question and statistics.official_rank(item["url"],statistical_question)<3:
-            return read_statistical_page(item,statistical_question+" "+" ".join(item.get("search_dimensions",[])))
         return read_page(item)
     if budget.active():
         def unavailable(item):
             return {"url":item["url"],"title":item.get("title", ""),"snippet":item.get("snippet", ""),
                     "excerpt":"","read_status":"INACCESSIBLE","type":"PUBLIC_OFFICIAL" if official(item["url"]) else "PUBLIC_REPORT",
-                    "reason":"Statistical source read unavailable within research budget"}
+                    "reason":"Source read unavailable within research budget"}
         pages=budget.ordered(items,reader,unavailable,12,"source read")
     else:
         with ThreadPoolExecutor(max_workers=4) as pool:pages=list(pool.map(reader,items))
@@ -960,7 +877,7 @@ def fill_answer_gaps(question,missing,key,model,base,as_of,known_urls):
                      if safe_url(r.get("url"))]})
         buckets.append((q,rows))
     candidates=_select_candidates(buckets,set(known_urls),6)
-    pages=_read_batch(candidates,question if statistics.requested(question) else None)
+    pages=_read_batch(candidates)
     token=secrets.token_hex(3).upper()
     for index,page in enumerate(pages,1):
         page["id"]=f"WEB-{token}-{index}"
@@ -1019,9 +936,6 @@ def research(question,key,model,base,as_of,recent=None):
             first={"status":"RESEARCH_UNAVAILABLE","sources":[],"attempts":[],"as_of":None}
         try:return adaptive_www.recover(first,question,key,model,base,as_of)
         except Exception: return first  # retain the completed first pass
-    if statistics.requested(question):
-        with budget.limit(budget.RESEARCH_SECONDS):
-            return _research(question,key,model,base,as_of,recent)
     return _research(question,key,model,base,as_of,recent)
 
 
@@ -1038,29 +952,14 @@ def _research(question,key,model,base,as_of,recent=None):
         return {**base_result,"status":"SEARCH_DISABLED"}
     search_model=(os.getenv("OPENAI_WEB_SEARCH_MODEL") or model).strip()
     recent=needs_recent(question) if recent is None else recent
-    statistical=statistics.year_dimensions(question)
-    # The years already supply exact independent dimensions for a straightforward
-    # statistical comparison. Do not spend a provider round on redundant planning.
-    simple_series=bool(statistical and not statistics.LEGAL.search(question) and not re.search(r"\b(?:causes?|why|policy|recommendations?|impacts?|reasons?|mengapa|penyebab|kebijakan|rekomendasi|dampak|faktor)\b",question,re.I))
-    known_category=bool(statistical_leads.violation_request(question)) and not foreign_jurisdiction(question)
-    monthly_dimensions=statistical_leads.monthly_dimensions(question) if not foreign_jurisdiction(question) else []
-    provincial_dimensions=statistical_leads.provincial_dimensions(question) if not foreign_jurisdiction(question) else []
-    if provincial_dimensions:dimensions=provincial_dimensions
-    elif monthly_dimensions:dimensions=monthly_dimensions
-    elif simple_series:dimensions=[]
-    elif known_category:
-        dimensions=[{"name":"National election statistical observations","query":question}]
-    elif budget.active():
+    if budget.active():
         dimensions=budget.ordered([question],lambda q:plan_dimensions(q,key,model,base),_fallback_dimensions,5,"planning")[0]
-    else:dimensions=plan_dimensions(question,key,model,base)
-    if statistical:
-        # One reserved search/coverage slot for each explicit year, retaining
-        # the other requested dimensions within the existing bounded budget.
-        dimensions=statistical+dimensions[:MAX_DIMENSIONS-len(statistical)]
+    else:
+        dimensions=plan_dimensions(question,key,model,base)
     initial_limit,total_limit=search_budget(dimensions)
     if budget.active():initial_limit=min(initial_limit,9);total_limit=min(total_limit,14)
     intent=evidence_intent(question)
-    observation=None if simple_series or known_category or monthly_dimensions or provincial_dimensions else qualitative_comparison_requirement(question,intent)
+    observation=qualitative_comparison_requirement(question,intent)
     attempts=[];buckets=[];seen_query=set()
     planned=[("full question",question,False)]
     # Procedural legal questions need source text from actual official legal
@@ -1090,19 +989,12 @@ def _research(question,key,model,base,as_of,recent=None):
             (question[:280]+" site:bawaslu.go.id pengawasan "
              "pemilu luar negeri PPLN Panwaslu LN laporan temuan")[:500],
             False))
-    if statistics.requested(question) and re.search(r"\bBAWASLU\b",question,re.I) and not foreign_jurisdiction(question):
-        planned.append(("official Bawaslu statistical datasets",(question[:275]+" official dataset, numerical table by category or period, Satu Data Bawaslu (satudata.bawaslu.go.id), JDIH or PPID Bawaslu publication")[:500],False))
-    if statistics.requested(question) and not (simple_series or known_category or monthly_dimensions or provincial_dimensions or statistical_leads.bawaslu_prevention_request(question)):
-        # A data-oriented second search, not a repeat of the question. Prefer
-        # original machine-readable tables and also readable reports explicitly
-        # attributing exact figures, period, denominator and unit.
-        planned.append(("numeric dataset and attributed reporting", (question[:280]+" original numerical dataset CSV XLSX PDF tables, exact categories periods and units, authoritative statistical release or reputable news reporting explicitly quoting figures and source; not chart images")[:500],False))
     if observation:
         planned.append(("comparative observations",observation["query"],False))
-    search_dimensions=([dimensions[0],dimensions[len(dimensions)//2],dimensions[-1]] if simple_series and len(dimensions)>3 else dimensions)
+    search_dimensions=dimensions
     planned.extend((d["name"],d["query"],False) for d in search_dimensions
                    if len(dimensions)>1)
-    if recent and not (simple_series and not re.search(r"\b(?:latest|current|today|terbaru|terkini|hari ini|semasa)\b",question,re.I)):planned.append(("newest corrections",question,True))
+    if recent:planned.append(("newest corrections",question,True))
     # Do not repeat identical web searches when a dimension equals the question.
     planned=[x for x in planned if not (
         (x[1],x[2]) in seen_query or seen_query.add((x[1],x[2])))]
@@ -1117,35 +1009,22 @@ def _research(question,key,model,base,as_of,recent=None):
         if jurisdiction and jurisdiction not in query.casefold():
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
         return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,allowed_publishers))
-    entry_points=statistical_leads.leads(question) if not jurisdiction and (simple_series or known_category or monthly_dimensions or provincial_dimensions or statistical_leads.bawaslu_prevention_request(question)) else []
-    # Preserve the original statistical entry-point reader exactly. A normal
-    # BAWASLU mandate page is a separate HTML read, not a statistical dataset.
-    statistical_direct=_select_candidates(
-        [("official statistical entry points",entry_points)],set(),initial_limit,True)
-    statistical_pages=_read_batch(statistical_direct,question) if statistical_direct else []
-    official_direct=[]
-    official_pages=[]
-    if len(statistical_direct)<initial_limit:
-        official_direct=_select_candidates(
-            [("BAWASLU original official publications",
-              bawaslu_official_entry_points(question))],
-            {r["url"] for r in statistical_direct},
-            min(3,initial_limit-len(statistical_direct)))
-        # Never assert that an indexed URL was actually read until this
-        # independent bounded HTTPS reader successfully opens the page.
-        official_pages=_read_batch(official_direct)
+    official_direct=_select_candidates(
+        [("BAWASLU original official publications",bawaslu_official_entry_points(question))],
+        set(),min(3,initial_limit))
+    official_pages=_read_batch(official_direct)
     worldwide_direct=[]
     worldwide_pages=[]
-    if len(official_direct)+len(statistical_direct)<initial_limit:
+    if len(official_direct)<initial_limit:
         worldwide_direct=_select_candidates(
             [("international institutional original research",
               worldwide_source_leads(question))],
-            {r["url"] for r in official_direct+statistical_direct},
-            min(3,initial_limit-len(official_direct)-len(statistical_direct)))
+            {r["url"] for r in official_direct},
+            min(3,initial_limit-len(official_direct)))
         # Only independently READ pages are later eligible for citation.
         worldwide_pages=_read_batch(worldwide_direct)
-    direct=official_direct+statistical_direct+worldwide_direct
-    direct_pages=official_pages+statistical_pages+worldwide_pages
+    direct=official_direct+worldwide_direct
+    direct_pages=official_pages+worldwide_pages
     if direct:
         attempts.append({"phase":"official entry points",
                          "dimension":"original official publication",
@@ -1163,8 +1042,8 @@ def _research(question,key,model,base,as_of,recent=None):
           "discovered":len(rows),"provider_queries":resp.get("queries",[])[:8],
           "leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:16]
                    if safe_url(r.get("url"))]})
-    initial=direct+_select_candidates(buckets,{r['url'] for r in direct},initial_limit-len(direct),bool(statistics.requested(question)))
-    pages=direct_pages+_read_batch(initial[len(direct):],question if statistics.requested(question) else None)
+    initial=direct+_select_candidates(buckets,{r['url'] for r in direct},initial_limit-len(direct))
+    pages=direct_pages+_read_batch(initial[len(direct):])
     if general_www_active() and web_only_source_policy(question)["kind"]=="DEFAULT_BAWASLU":
         # Retain unread leads for the research audit, but do not promote an
         # unrelated page to READ evidence used by synthesis or citations.
@@ -1178,12 +1057,12 @@ def _research(question,key,model,base,as_of,recent=None):
     gaps=gaps[:MAX_DIMENSIONS]
     known={row["url"].split("#")[0] for row in initial}
     follow_buckets=[]
-    if (gaps or (observed and observed["status"]!="COVERED")) and (not budget.active() or budget.remaining()>(5 if statistical else 1)):
+    if (gaps or (observed and observed["status"]!="COVERED")) and (not budget.active() or budget.remaining()>1):
         kind=(" independent primary evidence documented incident findings "
               "investigation outcomes case examples reporting period source dates"
               if intent in ("OBSERVED_OUTCOMES","MIXED")
               else " independent primary evidence organizational operation details")
-        follow_queries=[(d["name"],((d["query"][:250]+"; focus only on "+d["name"].rsplit(": ",1)[-1]+" independent primary evidence original official statistical table or decision; try alternate official archive/data portal") if d["name"].startswith("Official comparable statistical observation:") else (d["query"]+kind+" "+d["name"]))[:500],False)
+        follow_queries=[(d["name"],(d["query"]+kind+" "+d["name"])[:500],False)
                         for d in gaps if safe_for_public(d["query"])]
         if observed and observed["status"]!="COVERED":
             # The normal scope audit can be satisfied by figures for only
@@ -1206,8 +1085,8 @@ def _research(question,key,model,base,as_of,recent=None):
                "provider_queries":resp.get("queries",[])[:8],
                "leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:16]
                         if safe_url(r.get("url"))]})
-    extra=_select_candidates(follow_buckets,known,total_limit-len(pages),bool(statistics.requested(question)))
-    pages.extend(_read_batch(extra,question if statistics.requested(question) else None))
+    extra=_select_candidates(follow_buckets,known,total_limit-len(pages))
+    pages.extend(_read_batch(extra))
     if general_www_active() and web_only_source_policy(question)["kind"]=="DEFAULT_BAWASLU":
         for page in pages:
             if (page.get("read_status")=="READ" and

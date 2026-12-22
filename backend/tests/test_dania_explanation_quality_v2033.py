@@ -140,3 +140,97 @@ def test_comparison_question_receives_depth_review_without_inventing_procedure()
     assert explanation_quality.depth_issues(SHORT,cfg,SOURCES)
     assert not explanation_quality.depth_issues(
         SHORT,{**cfg,"question":"What is the name of the institution?"},SOURCES)
+
+
+def test_read_evidence_navigation_is_aspect_scoped_and_not_citation_proof():
+    packet=[
+        {"id":"WEB-A","eligible":True,"type":"PUBLIC_OFFICIAL",
+         "excerpt":"The documented process has several distinct steps.",
+         "search_dimensions":["Process and decision points"]},
+        {"id":"WEB-B","eligible":True,"type":"PUBLIC_OFFICIAL",
+         "excerpt":"Roles and referrals are documented independently.",
+         "search_dimensions":["Roles and coordination"]},
+        {"id":"WEB-UNREAD","eligible":False,"type":"PUBLIC_OFFICIAL",
+         "excerpt":"A search provider snippet only.",
+         "search_dimensions":["Reasons implications and limits"]},
+        {"id":"FILE-PRIVATE","eligible":True,"type":"ATTACHMENT_PDF",
+         "excerpt":"A private document passage.",
+         "search_dimensions":["Reasons implications and limits"]},
+    ]
+    mapping=explanation_quality.source_navigation(CFG,packet)
+    assert [r["requested_aspect"] for r in mapping]==[
+        "Process and decision points","Roles and coordination",
+        "Reasons implications and limits"]
+    assert [r["candidate_read_source_ids"] for r in mapping]==[
+        ["WEB-A"],["WEB-B"],[]]
+    assert all("verify actual passage" in r["meaning"] for r in mapping)
+    assert explanation_quality.source_navigation(
+        {**CFG,"source_mode":"WEB_SMARTRADAR"},packet)==[]
+
+
+def test_long_article_digests_trigger_synthesis_even_when_word_count_is_high():
+    article_style=(
+        "**Source 1: First publication**\n\n"+
+        ("The first publication notes that reports can be recorded and "
+         "supported with documents. [[WEB-A]] ")*7+
+        "\n\n**Article 2: Second publication**\n\n"+
+        ("The second publication describes coordination and possible "
+         "referrals to another office. [[WEB-B]] ")*7)
+    raw={**SHORT,"body":article_style,"source_ids":["WEB-A","WEB-B"]}
+    assert len(article_style.split())>130
+    assert explanation_quality.narrative_issues(raw,CFG,SOURCES)
+    assert not explanation_quality.depth_issues(raw,CFG,SOURCES)
+    rewritten={**raw,"body":article_style+"\n\n"
+        "The distinction matters because the documents describe separate "
+        "roles. In practice the report is an allegation and the review "
+        "process is not itself an established finding. [[WEB-A]] [[WEB-B]]"}
+    assert explanation_quality.narrative_issues(rewritten,CFG,SOURCES)==[]
+    assert explanation_quality.narrative_issues(
+        raw,{**CFG,"source_mode":"SMARTRADAR_ONLY"},SOURCES)==[]
+    assert explanation_quality.narrative_issues(
+        raw,CFG,[{**row,"read_status":"SNIPPET_ONLY"} for row in SOURCES])==[]
+
+
+def test_facet_coverage_precedes_unrelated_publisher_diversity():
+    one="https://bawaslu.example/research/"
+    buckets=[
+        ("Process and decision points",
+         [{"url":one+"process","title":"Documented process"},
+          {"url":one+"other-process","title":"Second process page"}]),
+        ("Roles and coordination",
+         [{"url":one+"roles","title":"Documented roles"}]),
+        ("Unrelated headline",
+         [{"url":"https://another.example/general","title":"General headline"}]),
+    ]
+    selected=web._select_candidates(
+        buckets,set(),2,prefer_publishers=True)
+    assert [r["url"] for r in selected]==[one+"process",one+"roles"]
+    assert [r["search_dimensions"][0] for r in selected]==[
+        "Process and decision points","Roles and coordination"]
+
+
+def test_narrative_issues_use_existing_single_revision_path(monkeypatch):
+    raw={**SHORT,"body":(
+        "**Source 1: Procedures**\n\n"+("The first document records "
+        "allegations and preliminary review. [[WEB-A]] ")*10+
+        "\n\n**Source 2: Coordination**\n\n"+("The second publication "
+        "describes separate authorities. [[WEB-B]] ")*10),
+        "source_ids":["WEB-A","WEB-B"]}
+    improved={**raw,"body":(
+        "The first stage records the report and the supporting material. "
+        "[[WEB-A]]\n\nBecause assessment and resolution are distinct, "
+        "the next documented stage is coordination across responsible "
+        "offices. [[WEB-B]]\n\nAs a result, it is important to separate "
+        "the receipt of an allegation from a supported determination. "
+        "[[WEB-A]] [[WEB-B]] ")*5}
+    calls=[]
+    monkeypatch.setattr(engine.budget,"request_remaining",lambda *a:40)
+    def model_call(*args):
+        calls.append(args)
+        return improved,"COMPLETE"
+    monkeypatch.setattr(engine.budget,"model_call",model_call)
+    answer,status,issues=engine.ensure_general_answer_quality(
+        raw,"COMPLETE",CFG,[],SOURCES,"READ_SOURCES_AVAILABLE",{},
+        "test-key","test-model","https://api.invalid")
+    assert len(calls)==1 and status=="COMPLETE" and issues==[]
+    assert answer["body"]==improved["body"]

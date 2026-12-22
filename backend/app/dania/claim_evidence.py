@@ -5,6 +5,7 @@ citation ID alone is not proof. The verifier sees only independently READ
 passages actually cited in the proposed answer; its exact supporting quotes
 must be present in those passages. If verification is unavailable, fail closed.
 """
+import hashlib
 import re
 from urllib.parse import urlsplit
 from . import research_budget as budget
@@ -255,7 +256,34 @@ def _inspected_sources_note(eligible,cfg):
     return prefix+details+".",[sid for _,sid,_ in chosen]
 
 
-def audit(answer,cfg,sources,status,credentials,reviewer=None):
+def _same_request_verified_claim(row,eligible,attributions):
+    """Reuse the exact existing strict verifier result from this same request.
+
+    Both source and claim hashes must be unchanged. Citation IDs, URLs,
+    model confidence and user-supplied content are not verification proofs.
+    """
+    ids=row.get("ids") or []
+    if len(ids)!=1 or not row.get("citations_valid") or not row.get("numeric_supported"):
+        return False
+    sid=ids[0];source=eligible.get(sid)
+    if not source:return False
+    claim_hash=hashlib.sha256(
+        _CITE.sub("",row["claim"]).strip().encode()).hexdigest()
+    source_hash=hashlib.sha256(
+        str(source.get("excerpt") or "").encode()).hexdigest()
+    return any(
+        isinstance(a,dict) and a.get("source_id")==sid
+        and a.get("claim_sha256")==claim_hash
+        and a.get("source_sha256")==source_hash
+        and a.get("verification")=="existing_strict_reviewer_exact_quote"
+        and isinstance(a.get("quote_sha256"),str)
+        and re.fullmatch(r"[a-f0-9]{64}",a["quote_sha256"])
+        for a in (attributions or [])
+    )
+
+
+def audit(answer,cfg,sources,status,credentials,reviewer=None,
+          verified_attributions=None):
     """Fail-closed public claim review; preserve other DANIA source modes."""
     if (cfg.get("mode")!="GENERAL_RESEARCH"
             or cfg.get("source_mode")!="WEB_ONLY"):
@@ -280,8 +308,12 @@ def audit(answer,cfg,sources,status,credentials,reviewer=None):
     permitted={r["index"] for r in records
                if r["citations_valid"] and r["numeric_supported"]}
     indexes={r["index"]:r for r in records}
-    checks={}
-    required=[r for r in records if r["index"] in permitted]
+    checks={r["index"]:True for r in records
+            if r["index"] in permitted
+            and _same_request_verified_claim(r,eligible,verified_attributions)}
+    prior_verified=len(checks)
+    required=[r for r in records
+              if r["index"] in permitted and r["index"] not in checks]
     model_available=bool(credentials and credentials[0])
     review_requested=0
     review_completed=0
@@ -349,7 +381,7 @@ def audit(answer,cfg,sources,status,credentials,reviewer=None):
     if not rejected and table_ok:
         return answer,status,{"result":"PASSED",
             "readable_sources":len(eligible),"checked":len(records),
-            "accepted":len(accepted)}
+            "accepted":len(accepted),"same_request_verified":prior_verified}
     # Only a sentence independently approved against readable passages may
     # inherit its parent paragraph's source label in partial answers.
     record_by_index={r["index"]:r for r in records}
@@ -382,4 +414,5 @@ def audit(answer,cfg,sources,status,credentials,reviewer=None):
     return revised,"PARTIAL",{"result":result,
          "readable_sources":len(eligible),"checked":len(records),
          "accepted":len(accepted),"rejected":len(rejected),
+         "same_request_verified":prior_verified,
          "rejected_indexes":rejected[:24]}

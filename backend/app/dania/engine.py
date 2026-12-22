@@ -323,6 +323,11 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
       "prior_news_list_to_prioritize_not_source_proof":cfg.get("_dania_prior_news_answer",""),
       "sources":model_sources(cfg,sources),
       "approval_required":True}
+    # Source navigation is grounded in the READ packet already delivered.
+    # Search labels are discovery leads, never factual verification.
+    navigation=explanation_quality.source_navigation(cfg,context["sources"])
+    if navigation:
+        context["requested_aspect_source_navigation"]=navigation
     mixed_guidance=""
     if cfg.get("source_mode")=="WEB_SMARTRADAR":
         # model_sources entries use the eligible flag and contain actual
@@ -607,7 +612,8 @@ def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scop
     def all_issues(answer):
         return (general_quality_issues(answer,cfg)
             + research_quality.decision_answer_issues(answer,cfg,sources)
-            + explanation_quality.depth_issues(answer,cfg,sources))
+            + explanation_quality.depth_issues(answer,cfg,sources)
+            + explanation_quality.narrative_issues(answer,cfg,sources))
     structural=general_quality_issues(raw,cfg)
     issues=all_issues(raw)
     if not issues:return raw,status,[]

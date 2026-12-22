@@ -606,7 +606,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
         _release_read_connection(db)
     detail_only = compact and bool(detail_view)
     summaries = {view: empty_perspective() for view in (("reputation",) if bawaslu_workspace else ("operations",) if electoral_compact else ("operations", "reputation"))}
-    feedback_landscape = bawaslu.empty_landscape() if bawaslu_workspace else None
+    feedback_landscape = bawaslu.empty_landscape(start, end) if bawaslu_workspace else None
     feedback_details = []
     feedback_candidates = []
     bawaslu_snapshot = bawaslu_ai.Snapshot() if bawaslu_briefing_scope and (bawaslu_ai.enabled() or bawaslu_briefing_input is not None) else None
@@ -749,10 +749,11 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
 
     run_scope = {}
     batch_size = 200 if compact else BATCH
+    source_fields = (*INFORMATION_SOURCE_FIELDS, "engagement_json") if bawaslu_workspace else INFORMATION_SOURCE_FIELDS
     for offset in range(0,len(pairs),batch_size):
         batch = pairs[offset:offset+batch_size]
         sources = {s.id:s for s in db.query(SocialListeningResult).options(load_only(
-            *[getattr(SocialListeningResult, name) for name in INFORMATION_SOURCE_FIELDS]
+            *[getattr(SocialListeningResult, name) for name in source_fields]
         )).filter(SocialListeningResult.id.in_({p.result_id for p in batch})).all()}
         scoped = []
         for pair in batch:
@@ -890,6 +891,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 feedback = bawaslu.feedback_record(record,source.text_content)
                 if feedback is None:
                     continue
+                feedback.update(engagement=bawaslu.reported_engagement(source.engagement_json),
+                                publication_date=record["date"])
                 # Legacy phrase matching above establishes the existing institutional
                 # capture population only. Display topics are exclusive, AI-cached
                 # and versioned; no model call is made inside this read.

@@ -3,6 +3,7 @@ import {FileSearch,ChevronRight,MapPin,ClipboardList,ChevronDown,X} from 'lucide
 import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
 import {groupTitle} from './CommandCentreLive';
 import {topicLabel} from '@/lib/bawasluFeedback.mjs';
+import ReputationPriorityProgress from './ReputationPriorityProgress';
 
 const panel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0';
 const secondary='inline-flex items-center justify-center gap-2 rounded-[7px] border border-[#dfe4e8] bg-white px-3 py-2 text-sm font-semibold text-[#202a36] hover:bg-slate-50';
@@ -68,7 +69,7 @@ function Metadata({card,evidence,language,priority,perspective}){
  </div>;
 }
 
-function Card({card,language,evidence,priority,onEvidence,onRelated,perspective}){
+function Card({card,language,evidence,priority,onEvidence,onRelated,perspective,priorityActions}){
  const T=(en,id)=>language==='id'?id:en;
  return <article className={panel+' flex flex-col gap-3 p-4'+(priority?' self-start':'')} data-testid={perspective==='reputation'?'bawaslu-priority-card':priority?'electoral-priority-card':'electoral-fyi-card'}>
   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -85,6 +86,7 @@ function Card({card,language,evidence,priority,onEvidence,onRelated,perspective}
    <p className="text-sm leading-relaxed break-words text-slate-800">{card.intelligence[language]}</p>
    {priority&&<div className="space-y-1.5 rounded-lg border-[1.5px] border-[#c1cbd4] bg-slate-50 p-3"><h4 className="font-semibold text-sm">{T('Why It Matters','Mengapa Penting')}</h4><p className="text-sm leading-relaxed break-words text-slate-700">{card.why[language]}</p></div>}
   </div>
+  {priority&&perspective==='reputation'&&<ReputationPriorityProgress card={card} actions={priorityActions} evidence={evidence} language={language}/>}
   <div className={'mt-auto gap-2 pt-3 border-t-[1.5px] border-[#c1cbd4] '+(priority?'grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]':'flex flex-col')}>
    <button type="button" className={secondary+' min-w-0'} onClick={()=>onEvidence(card)}><FileSearch size={16} className="shrink-0"/><span>{T('View Evidence','Lihat Bukti')}</span><ChevronRight size={15} className="shrink-0"/></button>
    {priority&&<button type="button" onClick={()=>onRelated(card)} className={primary+' min-w-0'}><span>{T('View Related Intelligence','Lihat Intelijen Terkait')}</span><ChevronRight size={15} className="shrink-0"/></button>}
@@ -92,12 +94,12 @@ function Card({card,language,evidence,priority,onEvidence,onRelated,perspective}
  </article>;
 }
 
-export default function ElectoralGeneratedPriority({generated,language,onEvidence,onRelated,status,perspective="electoral"}){
+export default function ElectoralGeneratedPriority({generated,language,onEvidence,onRelated,status,perspective="electoral",priorityActions}){
  const lang=language==='id'?'id':'en',T=(en,id)=>lang==='id'?id:en;
  if(!generated)return <p role="status" className={panel+' p-4 text-sm text-slate-600'}>{status}</p>;
  const {output,evidence}=generated;
  const priorities=output.priorities||[],fyi=output.fyi||[];
- if(perspective==='reputation')return priorities.length?<div className="grid gap-3 lg:grid-cols-2" data-testid="bawaslu-generated-grid">{priorities.map((card,i)=><Card key={i} card={card} language={lang} evidence={evidence} priority onEvidence={onEvidence} onRelated={onRelated} perspective={perspective}/>)}</div>:<p className="text-sm text-slate-600">{T('No supported institutional priority in this selection.','Tidak ada prioritas institusional yang didukung bukti pada pilihan ini.')}</p>;
+ if(perspective==='reputation')return priorities.length?<div className="grid gap-3 lg:grid-cols-2" data-testid="bawaslu-generated-grid">{priorities.map((card,i)=><Card key={card.priority_action_id||i} card={card} language={lang} evidence={evidence} priority onEvidence={onEvidence} onRelated={onRelated} perspective={perspective} priorityActions={priorityActions}/>)}</div>:<p className="text-sm text-slate-600">{T('No supported institutional priority in this selection.','Tidak ada prioritas institusional yang didukung bukti pada pilihan ini.')}</p>;
 
  // Empty slots report the real absence of supported intelligence; never
  // supply example cards or re-label generic discussion as a violation.

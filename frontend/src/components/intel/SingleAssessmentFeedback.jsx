@@ -17,7 +17,9 @@ export default function SingleAssessmentFeedback({preview,busy,onConfirm,onCance
    <strong>Post #{preview.result_id} · {preview.reanalysis?'Reanalysis':'AI analysis'}</strong>
    <p>{preview.estimated_ai_requests} AI request(s). Provider usage may be charged.</p>
    {preview.framework_screening&&<p>Includes framework relevance and potential-violation screening. An invalid response may require a retry, up to {preview.estimated_ai_requests_max} requests.</p>}
-   <button type="button" className="intel-button" disabled={busy||!preview.ai_key_configured} onClick={onConfirm}>Confirm analysis</button>
+   {preview.ai_budget&&<p data-testid="assessment-ai-budget">AI requests left for this campaign: {preview.ai_budget.daily_remaining} today of {preview.ai_budget.daily_limit}, {preview.ai_budget.lifetime_remaining} lifetime of {preview.ai_budget.lifetime_limit}.</p>}
+   {preview.ai_budget_blocker&&<p data-testid="assessment-ai-budget-blocker" className="rounded border border-amber-300 bg-amber-50 p-2 text-amber-900">Cannot start: {preview.ai_budget_blocker} No AI request was sent.</p>}
+   <button type="button" className="intel-button" disabled={busy||!preview.ai_key_configured||Boolean(preview.ai_budget_blocker)} onClick={onConfirm}>Confirm analysis</button>
    <button type="button" className="intel-ghost ml-2" onClick={onCancel}>Cancel</button>
    {!preview.ai_key_configured&&<p>AI provider key not configured.</p>}
   </div>}

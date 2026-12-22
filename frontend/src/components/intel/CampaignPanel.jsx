@@ -673,7 +673,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   return {result_id:resultId,state:'STILL_PROCESSING',message:'Still processing. Check the post again shortly.'};
  }
  async function startSingle(){
-  if(!selected||!singlePreview||singleBusy)return;
+  if(!selected||!singlePreview||singleBusy||singlePreview.ai_budget_blocker)return;
   if(!window.confirm('Confirm '+(singlePreview.estimated_ai_requests||1)+' billable AI request(s) for post #'+singlePreview.result_id+'? SocialCrawl credits: 0.'))return;
   const preview=singlePreview;
   setSingleBusy(true);setSingleNotice('');setSingleResult(null);setSinglePreview(null);

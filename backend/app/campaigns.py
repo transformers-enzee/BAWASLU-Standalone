@@ -670,15 +670,29 @@ def campaign_action(db:Session,p,action,data,id=None):
         from .assessment_scope_20261209 import capabilities
         # The framework screening stage runs on a first analysis, not a reanalysis.
         framework_screening=any(capabilities().values()) and not reanalysis
+        # Report the request allowance before the officer confirms: the worker
+        # refuses an unbilled claim when the reservation is denied, and a silent
+        # refusal leaves the panel waiting for a result that will never arrive.
+        from .activation_assessment import remaining_budget,budget_blocker_message
+        budget=remaining_budget(db,campaign.id)
+        budget_blocker=('' if budget['daily_remaining']>0 and budget['lifetime_remaining']>0
+                        else budget_blocker_message({'blockers':[code for code in budget['blockers']
+                             if code in ('DAILY_LIMIT_EXHAUSTED','LIFETIME_LIMIT_EXHAUSTED')]}))
         preview={'campaign_id':str(campaign.id),'result_id':str(item.id),
                  'estimated_ai_requests':2 if framework_screening else 1,
                  'estimated_ai_requests_max':3 if framework_screening else 1,
                  'framework_screening':framework_screening,'socialcrawl_credits':0,
                  'estimated_ai_cost':'Variable; one model request, token-based provider pricing',
-                 'ai_key_configured':openai_triage_configured(),'paid_ai_executed':False,'reanalysis':reanalysis}
+                 'ai_key_configured':openai_triage_configured(),'paid_ai_executed':False,'reanalysis':reanalysis,
+                 'ai_budget_blocker':budget_blocker,
+                 'ai_budget':{'daily_remaining':budget['daily_remaining'],
+                              'lifetime_remaining':budget['lifetime_remaining'],
+                              'daily_limit':budget['daily_limit'],
+                              'lifetime_limit':budget['lifetime_limit']}}
         if action in ('campaignSingleAssessmentPreview','campaignSingleReanalysisPreview'):return preview
         if payload.get('confirm_ai_cost') is not True:raise ValueError('Explicit AI cost confirmation required')
         if not preview['ai_key_configured']:raise ValueError('AI provider not configured')
+        if budget_blocker:raise ValueError(budget_blocker)
         from .models import AIAssessmentJob
         job=db.query(AIAssessmentJob).filter_by(
             campaign_id=campaign.id,result_id=item.id).first()

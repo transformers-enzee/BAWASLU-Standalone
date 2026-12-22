@@ -275,8 +275,19 @@ def _public_report(value):
     return {k:v for k,v in value.items() if not k.startswith('_')}
 
 
-def _payload(row, origin):
-    return {'status':'ready','report':_public_report(json.loads(row.result_json)),
+def _payload(row, origin, *, db, profile, candidates, scope, posts=None):
+    report=json.loads(row.result_json)
+    # Read-only enrichment of saved reports: no model call, migration or rewrite.
+    # The dashboard already has the authorized source-key denominator from its
+    # metrics endpoint; only currently authorized cited source keys are needed.
+    coverage_evidence=None
+    try:
+        coverage_evidence=_coverage_evidence(db,profile,candidates,scope,report,posts)
+    except (PermissionError,ValueError):
+        # Coverage is optional. Never substitute counts or suppress the saved report.
+        pass
+    return {'status':'ready','report':_public_report(report),
+            'coverage_evidence':coverage_evidence,
             'generated_at':row.updated_at.isoformat()+'Z',
             'model':row.model,'generation_mode':origin,
             'paid_provider_called':False}
@@ -308,7 +319,7 @@ def _get_row(db,profile,scope_key):
 
 
 
-def _cited_authorized_evidence(db, profile, candidates, scope, report, refs):
+def _cited_authorized_evidence(db, profile, candidates, scope, report, refs, *, include_source_keys=False):
     """Bounded read of cited posts with fresh, source-by-source access checks.
 
     Each response comes from the current Candidate Listening authorization
@@ -360,9 +371,49 @@ def _cited_authorized_evidence(db, profile, candidates, scope, report, refs):
                     'url':clean_url(post.get('url')),
                     'relation':post.get('relation') or '',
                     'candidates':[]})
+                if include_source_keys:
+                    # Same opaque canonical identity as Candidate Intelligence metrics.
+                    key=post.get('source_group_id')
+                    if 'source_key' not in record:
+                        record['source_key']=key
+                    elif record['source_key']!=key:
+                        record['source_key']=None
                 if not any(item['id']==cid for item in record['candidates']):
                     record['candidates'].append({'id':cid,'name':eligible[cid].name})
     return [valid[rid] for rid in wanted if rid in valid]
+
+
+def _coverage_evidence(db,profile,candidates,scope,report,posts=None):
+    """Return only currently authorized canonical keys for saved action citations.
+
+    Status reads use the existing bounded exact-evidence path; generation
+    responses reuse the full already-authorized population from that request.
+    A shared citation is checked once, even when several priorities reference it.
+    """
+    priorities=report.get('priorities') or []
+    refs=list(dict.fromkeys(str(r) for p in priorities
+                           for r in (p.get('evidence_ids') or [])))
+    wanted=set(refs)
+    if posts is None:
+        posts=[]
+        for start in range(0,len(refs),40):
+            posts.extend(_cited_authorized_evidence(
+                db,profile,candidates,scope,report,refs[start:start+40],
+                include_source_keys=True))
+    authorized_ids={str(c.id) for c in candidates}
+    by_id={}
+    for post in posts:
+        rid=str(post.get('id') or '')
+        key=post.get('source_key')
+        if rid not in wanted or not isinstance(key,str) or not re.fullmatch(r'[0-9a-f]{64}',key):
+            continue
+        candidate_ids=sorted({str(c.get('id')) for c in post.get('candidates',[])
+                              if str(c.get('id')) in authorized_ids})
+        if candidate_ids:
+            by_id[rid]=key
+    return {p['id']:list(dict.fromkeys(by_id[r] for r in
+                     (str(x) for x in p.get('evidence_ids',[])) if r in by_id))
+            for p in priorities}
 
 
 def action(db,profile,action,data):
@@ -378,7 +429,8 @@ def action(db,profile,action,data):
         raise ValueError('Candidate Intelligence landscape storage needs its additive migration')
     row,own=_get_row(db,profile,key)
     if action=='candidateIntelligenceLandscapeStatus':
-        return (_payload(row,'AUTO' if row.actor_id==AUTO_ACTOR else 'MANUAL')
+        return (_payload(row,'AUTO' if row.actor_id==AUTO_ACTOR else 'MANUAL',
+                         db=db,profile=profile,candidates=candidates,scope=scope)
                 if row else {'status':'missing','paid_provider_called':False})
     if action=='candidateIntelligenceLandscapeEvidence':
         if not row:
@@ -414,7 +466,7 @@ def action(db,profile,action,data):
         raise ValueError('No saved posts were found; no AI report was generated')
     fingerprint=_fingerprint(scope,posts)
     if own and own.source_fingerprint==fingerprint and _valid_row(own) and data.get('force') is not True:
-        return {**_payload(own,'MANUAL'),'cached':True}
+        return {**_payload(own,'MANUAL',db=db,profile=profile,candidates=candidates,scope=scope,posts=posts),'cached':True}
     previous=json.loads(own.result_json) if own and own.result_json else None
     report,model=_make_landscape(posts,candidates,scope,previous)
     report['_candidate_source_totals']=per_candidate
@@ -428,4 +480,4 @@ def action(db,profile,action,data):
     own.model=model
     own.updated_at=datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
-    return {**_payload(own,'MANUAL'),'cached':False,'paid_provider_called':True}
+    return {**_payload(own,'MANUAL',db=db,profile=profile,candidates=candidates,scope=scope,posts=posts),'cached':False,'paid_provider_called':True}

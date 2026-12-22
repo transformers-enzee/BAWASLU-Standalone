@@ -4,6 +4,8 @@ import {ArrowRight,ExternalLink,FileSearch,Search,X} from 'lucide-react';
 import {registry} from '@/components/intel/useIntel';
 import {landscapeGenerationTargets,generateLandscapePeriods,matchingLandscapeReport,landscapeScopeKey,landscapeResultFor} from './candidateLandscapePeriods.mjs';
 import CandidateAssignmentDraft from './CandidateAssignmentDraft';
+import {ExpectedActionCoverage} from './ReputationPriorityProgress';
+import {candidateActionCoverage} from './candidateActionCoverage.mjs';
 import {buildAssignmentDraft,formatAssignmentDraft} from './candidateAssignmentDraft.mjs';
 
 const STRINGS={
@@ -94,7 +96,7 @@ const filterStyle='h-11 w-full rounded-lg border border-[#dce0e5] bg-white px-3 
 
 function Detail({heading,children}){return <div><h4 className="mb-2 text-[14px] font-bold text-[#193044]">{heading}</h4><div className="text-[13px] leading-6 text-slate-600">{children}</div></div>}
 
-export default function CandidateIntelligenceLandscape({period,region,tier,language='en',latestSourceDate,onSnapshot}){
+export default function CandidateIntelligenceLandscape({period,region,tier,language='en',latestSourceDate,onSnapshot,coverageCandidates,coverageDays}){
  const t=STRINGS[language==='id'?'id':'en'];
  const [scopeResults,setScopeResults]=useState({}),[scopeErrors,setScopeErrors]=useState({});
  const [busyKey,setBusyKey]=useState(''),[expanded,setExpanded]=useState([]);
@@ -148,6 +150,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  const report=result.status==='ready'?result.report:null;
  const field=(item,key)=>item?.[key+(language==='id'?'_id':'_en')]||'';
  const priorities=busyHere?[]:report?.priorities||[];
+ const coverageFor=item=>candidateActionCoverage(result.coverage_evidence?.[item.id],coverageCandidates,coverageDays,report?.scope?.candidate_ids);
  const newerSources=Boolean(result.generated_at&&latestSourceDate&&latestSourceDate>String(result.generated_at).slice(0,10));
  const generate=async(retryOnly=false)=>{
   if(busy||inFlight.current.size)return;
@@ -291,7 +294,9 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
        <div className="space-y-3"><div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f8edef] text-sm font-black text-[#891c2a]">{String(index+1).padStart(2,'0')}</span>
         <div className="min-w-0 flex-1"><h3 className="text-[15px] font-bold leading-snug text-[#193044]">{field(item,'title')}</h3><p className="mt-1 text-[11px] text-slate-500">{number(item.evidence_ids?.length||0)} {t.count}</p></div></div>
         <p className="line-clamp-2 text-[13px] leading-5 text-slate-600">{field(item,'finding')}</p>
-        <div className="rounded-lg bg-[#f7f8fa] p-3"><p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">{t.action}</p><p className="line-clamp-2 text-[13px] font-medium leading-5 text-slate-800">{field(item,'action')}</p></div></div>
+        <div className="rounded-lg bg-[#f7f8fa] p-3"><p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">{t.action}</p><p className="line-clamp-2 text-[13px] font-medium leading-5 text-slate-800">{field(item,'action')}</p></div>
+        <ExpectedActionCoverage card={item} coverage={coverageFor(item)} language={language} candidateScope/>
+       </div>
        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><button type="button" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8a202d]" onClick={()=>setDetailId(item.id)}>{t.more}<ArrowRight size={14}/></button>
        <div className="flex gap-2"><button type="button" className={secondaryButton} onClick={()=>openEvidence(item.id)}>{t.viewEvidence} ({number(item.evidence_ids?.length||0)})</button><button type="button" className={primaryButton} onClick={()=>openEvidence(item.id,true)}>{t.prepare}</button></div></div>
       </article>)}</div>}

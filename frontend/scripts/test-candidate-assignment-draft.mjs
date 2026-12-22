@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {candidateActionCoverage} from '../src/components/intel/candidateActionCoverage.mjs';
 import {assignmentLabels,buildAssignmentDraft,formatAssignmentDraft} from '../src/components/intel/candidateAssignmentDraft.mjs';
 
 const source={id:'101',date:'2026-12-14',platform:'facebook',url:'https://example.org/101'};
@@ -36,3 +37,31 @@ for(const language of ['en','id']){
  assert.ok(fallback.includes(strings.sources+' (0)'));
 }
 console.log('Candidate assignment readable format and source integrity PASS');
+
+
+// Candidate action coverage is a projection, not an officer decision or case status.
+const day='2026-12-21',previous='2026-12-10';
+const record=(source_key,date=day)=>({source_key,date});
+const candidateSources=[
+ {id:1,name:'Candidate A',sources:[record('shared'),record('a-only'),record('a-other'),record('a-only'),record('old',previous)]},
+ {id:2,name:'Candidate B',sources:[record('shared'),record('b-other')]},
+ {id:3,name:'Candidate C',sources:[record('not-cited')]},
+ {id:4,name:'Outside scope',sources:[record('shared'),record('excluded')]}
+];
+const projected=candidateActionCoverage(['shared','a-only','shared','not-available'],candidateSources,[day],[1,2,3]);
+assert.equal(projected.expected,2);
+assert.equal(projected.total,4);
+assert.equal(projected.remaining,2);
+assert.equal(projected.records,3);
+assert.equal(projected.classified,2);
+assert.equal(projected.overlap,true);
+assert.deepEqual(projected.rows.map(x=>[x.key,x.expected,x.remaining]),[['1',2,1],['2',1,1]]);
+assert.equal(candidateActionCoverage(['shared'],candidateSources,[day,previous],[1,2,3]).total,5);
+assert.equal(candidateActionCoverage(['a-only'],candidateSources,[day],[1,2,3]).total,3);
+assert.equal(candidateActionCoverage([],candidateSources,[day],[1,2]),null);
+assert.equal(candidateActionCoverage(['missing'],candidateSources,[day],[1,2]),null);
+assert.equal(candidateActionCoverage(['shared'],candidateSources,[previous],[1,2]),null);
+assert.equal(candidateActionCoverage(['shared'],candidateSources,[day],[1,2,99]),null);
+assert.equal(candidateActionCoverage(['shared'],[{id:1,name:'A'}],[day],[1]),null);
+assert.equal(candidateActionCoverage(['shared'],candidateSources,[day],[]),null);
+console.log('Candidate expected action coverage: scope, period, deduplication, projection and unavailable data PASS');

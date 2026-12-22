@@ -303,7 +303,7 @@ export default function CandidateIntelligence(){
    <div className="flex flex-wrap items-center gap-3 px-5 pb-2 pt-3 text-[11px] text-slate-500"><div className="flex flex-wrap gap-3">{['positive','neutral','negative'].map((key,i)=><span className="inline-flex items-center gap-1.5" key={key}><i className="h-2 w-2 rounded-full" style={{backgroundColor:['#358567','#d2a23c','#bd5058'][i]}}/>{t[key]}</span>)}</div><span className="ml-auto">{t.coverage}</span></div>
    <p className="px-5 pb-4 text-[11px] text-slate-500">{t.reviewDisclaimer}</p>
   </Section>
-  <CandidateIntelligenceLandscape period={period} region={region} tier={tier} language={language} latestSourceDate={byCandidate.flatMap(c=>c.daily.filter(d=>int(d.mentions)>0).map(d=>d.date)).sort().at(-1)} onSnapshot={setLandscapePdfSnapshot}/>
+  <CandidateIntelligenceLandscape period={period} region={region} tier={tier} language={language} coverageCandidates={byCandidate.map(c=>({id:c.id,name:c.name,sources:snapshots[String(c.id)]?.data?.sentiment_sources}))} coverageDays={days} latestSourceDate={byCandidate.flatMap(c=>c.daily.filter(d=>int(d.mentions)>0).map(d=>d.date)).sort().at(-1)} onSnapshot={setLandscapePdfSnapshot}/>
  </div>
 }
 

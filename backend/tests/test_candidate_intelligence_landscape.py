@@ -1,4 +1,5 @@
 """Offline contract tests for the cross-candidate landscape report."""
+import json
 from types import SimpleNamespace
 from datetime import datetime, timezone
 
@@ -143,3 +144,57 @@ def test_evidence_does_not_return_stale_or_uncited_posts(monkeypatch):
     rows=landscape._cited_authorized_evidence(None,{},[candidate(1,'Registered')],
         {'period_days':7},{'_evidence_index':{'500':{'candidates':[{'id':'1'}]}}},['500'])
     assert rows==[]
+
+
+def test_expected_coverage_uses_only_current_authorized_cited_canonical_keys(monkeypatch):
+    from app import watchlist_independent
+    a,b=candidate(1,'One'),candidate(2,'Two')
+    today=datetime.now(timezone.utc).date().isoformat()
+    calls=[]
+    def fake_feed(db,profile,candidate_id,data):
+        calls.append((str(candidate_id),data['evidence_result_ids']))
+        assert data['published_after'] and len(data['evidence_result_ids'])<=40
+        return {'total':3,'posts':[
+            {'id':'101','published_at':today,'text':'Saved evidence','platform':'x',
+             'source_group_id':'a'*64},
+            {'id':'102','published_at':'2020-01-01','text':'Expired','platform':'x',
+             'source_group_id':'b'*64},
+            {'id':'777','published_at':today,'text':'Uncited','platform':'x',
+             'source_group_id':'c'*64}]}
+    monkeypatch.setattr(watchlist_independent,'profile_feed',fake_feed)
+    monkeypatch.setattr(landscape,'_sources',lambda *_:pytest.fail('Status must not scan all posts'))
+    monkeypatch.setattr(landscape,'_call_model',lambda *_:pytest.fail('No paid AI call'))
+    report={'priorities':[
+        {'id':'priority-1','evidence_ids':['101','102','101']},
+        {'id':'priority-2','evidence_ids':['101','103']},
+        {'id':'priority-3','evidence_ids':['103']}],
+        '_evidence_index':{
+            '101':{'candidates':[{'id':'1'},{'id':'2'}]},
+            '102':{'candidates':[{'id':'1'}]},
+            '103':{'candidates':[{'id':'999'}]}}}
+    scope={'period_days':7}
+    assert landscape._coverage_evidence(None,{},[a,b],scope,report)=={
+        'priority-1':['a'*64],'priority-2':['a'*64],'priority-3':[]}
+    assert calls==[('1',[101,102]),('2',[101])]
+    row=SimpleNamespace(result_json=json.dumps(report),
+                        updated_at=datetime.now(timezone.utc),model='cached-model')
+    response=landscape._payload(row,'MANUAL',db=None,profile={},candidates=[a,b],scope=scope)
+    assert response['status']=='ready' and response['paid_provider_called'] is False
+    assert response['coverage_evidence']['priority-1']==['a'*64]
+    assert '_evidence_index' not in response['report']
+    monkeypatch.setattr(landscape,'_cited_authorized_evidence',lambda *a,**kw: (_ for _ in ()).throw(PermissionError()))
+    response=landscape._payload(row,'MANUAL',db=None,profile={},candidates=[a,b],scope=scope)
+    assert response['status']=='ready' and response['coverage_evidence'] is None
+
+
+def test_expected_coverage_reuses_authorized_generation_sources(monkeypatch):
+    a=candidate(1,'One')
+    report={'priorities':[{'id':'p','evidence_ids':['101','102','103','104']}]}
+    posts=[
+        {'id':'101','source_key':'a'*64,'candidates':[{'id':'1'}]},
+        {'id':'102','source_key':'a'*64,'candidates':[{'id':'1'}]},
+        {'id':'103','source_key':'b'*64,'candidates':[{'id':'2'}]},
+        {'id':'104','source_key':'bad-key','candidates':[{'id':'1'}]},
+        {'id':'105','source_key':'c'*64,'candidates':[{'id':'1'}]}]
+    monkeypatch.setattr(landscape,'_cited_authorized_evidence',lambda *a,**kw:pytest.fail('Reuse generation sources'))
+    assert landscape._coverage_evidence(None,{},[a],{'period_days':7},report,posts)=={'p':['a'*64]}

@@ -393,3 +393,46 @@ def test_missing_read_evidence_never_inherits_citation_from_compound_paragraph()
     assert status=="PARTIAL" and audit["accepted"]==0
     assert original not in out["body"]
     assert not out["source_ids"]
+
+
+def test_strict_same_request_semantic_proof_can_be_reused_without_second_model_call():
+    import hashlib
+    claim="Election management bodies face limited funding."
+    proof={"source_id":"WEB-A",
+           "claim_sha256":hashlib.sha256(claim.encode()).hexdigest(),
+           "source_sha256":hashlib.sha256(SRC["excerpt"].encode()).hexdigest(),
+           "quote_sha256":hashlib.sha256(
+               b"Election management bodies face limited funding").hexdigest(),
+           "verification":"existing_strict_reviewer_exact_quote"}
+    def should_not_review(*args):
+        raise AssertionError("An unchanged strict verifier proof must not incur a second paid review")
+    answer={"body":claim+" [[WEB-A]]","source_ids":["WEB-A"],"table":{}}
+    out,status,audit=evidence.audit(
+        answer,CFG,[SRC],"COMPLETE",("key","model","base"),
+        reviewer=should_not_review,verified_attributions=[proof])
+    assert status=="COMPLETE" and audit["result"]=="PASSED"
+    assert audit["same_request_verified"]==1
+    assert out["body"]==answer["body"]
+
+
+def test_old_verification_cannot_support_changed_claim_or_source_excerpt():
+    import hashlib
+    claim="Election management bodies face limited funding."
+    proof={"source_id":"WEB-A",
+           "claim_sha256":hashlib.sha256(claim.encode()).hexdigest(),
+           "source_sha256":hashlib.sha256(SRC["excerpt"].encode()).hexdigest(),
+           "quote_sha256":hashlib.sha256(
+               b"Election management bodies face limited funding").hexdigest(),
+           "verification":"existing_strict_reviewer_exact_quote"}
+    for answer,source in [
+        ({"body":"All election management bodies were closed immediately. [[WEB-A]]",
+          "source_ids":["WEB-A"],"table":{}},SRC),
+        ({"body":claim+" [[WEB-A]]","source_ids":["WEB-A"],"table":{}},
+         {**SRC,"excerpt":"Unrelated verified passage about coastal protection."})
+    ]:
+        out,status,audit=evidence.audit(
+            answer,CFG,[source],"COMPLETE",("key","model","base"),
+            reviewer=lambda *args:None,verified_attributions=[proof])
+        assert status=="PARTIAL" and audit["accepted"]==0
+        assert audit["same_request_verified"]==0
+        assert out["source_ids"]==[]

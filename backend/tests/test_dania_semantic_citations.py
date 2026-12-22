@@ -169,3 +169,23 @@ def test_saved_document_retains_only_provenance_fingerprints_not_raw_pdf():
     assert retained["sources"][0]["file_sha256"]=="f"*64
     assert retained["sources"][1]["excerpt"]=="Public independently read page content."
     assert "Sensitive synthetic document section." not in str(retained)
+
+
+def test_reattached_pdf_provenance_takes_priority_over_twelve_public_sources():
+    from app.dania import state
+    old={**PDF,"id":"FILE-OLD","title":"QA.pdf - page 1",
+         "section_sha256":"d"*64}
+    new={**old,"id":"FILE-NEW","excerpt":PDF["excerpt"]}
+    public=[{"id":f"WEB-{i}","type":"PUBLIC_OFFICIAL","read_status":"READ",
+             "excerpt":"A source passage from the current authorized conversation."}
+            for i in range(20)]
+    history={"question":"Refer to the PDF and public documents",
+             "mode":"GENERAL_RESEARCH","source_mode":"WEB_ONLY",
+             "answer":{"body":"Training note [[FILE-OLD]]"},
+             "sources":[*public,{k:v for k,v in old.items() if k!="excerpt"}],
+             "used_attachment":True,"used_public":True,"used_saved":False,
+             "restored_from_saved":True}
+    rows=state.history_context([history],"WEB_ONLY",{"FILE-NEW"},[new])
+    assert rows and rows[-1]["source_ids"][0]=="FILE-NEW"
+    assert len(rows[-1]["source_ids"])<=12
+    assert "[[FILE-NEW]]" in rows[-1]["answer"]

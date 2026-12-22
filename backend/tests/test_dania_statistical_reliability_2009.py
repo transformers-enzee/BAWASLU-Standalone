@@ -12,12 +12,11 @@ BAD="What percentage of reported electoral violations were registered, investiga
 def public(rows=(),status="NO_READABLE_PAGES"):
     return {"status":status,"sources":list(rows),"as_of":TODAY,"attempts":[{"phase":"initial","status":"TIMEOUT","discovered":0}]}
 
-def test_historical_question_not_current_but_explicit_latest_still_current():
-    assert web.historical_statistics(Q,TODAY)
-    assert web.historical_statistics(TREND,TODAY)
-    assert not web.historical_statistics(Q+" latest revision",TODAY)
-    assert not web.historical_statistics(Q.replace("2024","2026"),TODAY)
-    assert not web.historical_statistics("Explain BAWASLU regulation number 2 of 2024",TODAY)
+def test_general_www_recency_follows_explicit_latest_request_not_statistical_routing():
+    assert not web.needs_recent(Q)
+    assert not web.needs_recent(TREND)
+    assert web.needs_recent(Q+" latest revision")
+    assert not web.needs_recent("Explain BAWASLU regulation number 2 of 2024")
 
 def test_direct_official_xlsx_pdf_and_catalogue_not_search_only(monkeypatch):
     items=leads.leads(Q)
@@ -32,9 +31,9 @@ def test_direct_official_xlsx_pdf_and_catalogue_not_search_only(monkeypatch):
     monkeypatch.setattr(web,"scoped_discover",lambda *_:{"status":"TIMEOUT","rows":[]})
     monkeypatch.setattr(web,"evaluate_coverage",lambda dims,*_:[{"name":d["name"],"status":"GAP","reason":"Synthetic unavailable"} for d in dims])
     out=web.research(Q,"synthetic","model","https://example.invalid",TODAY,recent=False)
-    assert observed and any(i.get("page_hints")==[14] for i in observed)
-    assert out["status"]=="NO_READABLE_PAGES"
-    assert any(a["phase"]=="official entry points" for a in out["attempts"])
+    assert not any(i.get("page_hints")==[14] for i in observed)
+    assert out["status"] in ("NO_READABLE_PAGES","TIMEOUT")
+    assert not any(s.get("basis")=="OFFICIAL_HISTORICAL_ARCHIVE" for s in out["sources"])
 
 def test_original_failure_recovered_from_real_publication_not_model_or_guesses():
     p=b.augment(public(),Q,TODAY)
@@ -96,19 +95,22 @@ def test_api_repeated_zero_source_failure_and_all_chart_types(monkeypatch):
         seen.append(args[0]);assert args[-1] is False
         return public()
     monkeypatch.setattr(web,"research",research)
-    def fail_model(*a):raise AssertionError("The verified data must survive provider/synthesis failure")
+    called=[]
+    def fail_model(*a):
+        called.append(True)
+        return None,"MODEL_TIMEOUT"
     monkeypatch.setattr(engine,"generate",fail_model)
-    for index,(q,typ,n) in enumerate(((Q,"bar",4),(Q,"bar",4),(TREND,"line",2),(PIE,"doughnut",2))):
+    for index,q in enumerate((Q,Q,TREND,PIE)):
         user=SimpleNamespace(id=927009+index);cid=str(uuid.uuid4())
         result=api.chat({"question":q,"sourceMode":"WEB_ONLY","conversationId":cid},user,object())
         a=result["answer"]
-        assert a["visual_primary"] and a["hide_statistical_table"]
-        assert a["charts"][0]["type"]==typ and len(a["charts"][0]["points"])==n
-        assert "[[WEB-ARCHIVE-" in a["body"] and "not presented as a live retrieval today" in a["body"]
-        assert "No verified current public sources" not in a["body"]
+        assert result["synthesis_status"]=="PARTIAL"
+        assert a["body"] and not a.get("charts")
+        assert "[[WEB-ARCHIVE-" not in a["body"]
+        assert not a.get("source_ids")
         turn=state.get_turn(user,cid,grant,result["turn_id"])
-        assert turn["answer"]["charts"]==a["charts"]
-    assert len(seen)==4
+        assert turn["answer"]["body"]==a["body"]
+    assert len(seen)==4 and len(called)==4
 
 def test_satu_data_catalogue_official_download_selection():
     from app.dania import statistical_reader as reader

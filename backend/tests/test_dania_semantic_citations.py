@@ -125,3 +125,47 @@ def test_source_provenance_excludes_quotation_or_uploaded_text():
     assert "excerpt" not in str(trace)
     assert "melakukan kajian awal" not in str(trace)
     assert trace["attributions"][0]["verification"]=="existing_strict_reviewer_exact_quote"
+
+
+def test_saved_pdf_lineage_only_after_identical_section_is_reattached():
+    from app.dania import state
+    import hashlib
+    text=PDF["excerpt"]
+    digest=hashlib.sha256(text.encode()).hexdigest()
+    old={**PDF,"id":"FILE-OLD","title":"Training-Report.pdf · page 1",
+         "section_sha256":digest,"file_sha256":"f"*64}
+    current={**old,"id":"FILE-NEW","excerpt":text,
+             "section_sha256":digest,"file_sha256":"f"*64}
+    previous={"question":"Describe the synthetic note",
+       "answer":{"body":"The training note is not law. [[FILE-OLD]]"},
+       "source_mode":"WEB_ONLY","mode":"GENERAL_RESEARCH",
+       "used_attachment":True,"used_saved":False,"used_public":False,
+       "restored_from_saved":True,"sources":[{k:v for k,v in old.items() if k!="excerpt"}]}
+    assert not state.history_context([previous],"WEB_ONLY",set(),[])
+    assert state.latest_relevant([previous],"WEB_ONLY",set(),[]) is None
+    ctx=state.history_context([previous],"WEB_ONLY",{"FILE-NEW"},[current])
+    assert len(ctx)==1
+    assert "[[FILE-NEW]]" in ctx[0]["answer"]
+    assert "FILE-NEW" in ctx[0]["source_ids"]
+    assert state.latest_relevant([previous],"WEB_ONLY",{"FILE-NEW"},[current]) is previous
+    changed={**current,"section_sha256":"0"*64}
+    assert not state.history_context([previous],"WEB_ONLY",{"FILE-NEW"},[changed])
+    assert state.latest_relevant([previous],"WEB_ONLY",{"FILE-NEW"},[changed]) is None
+
+
+def test_saved_document_retains_only_provenance_fingerprints_not_raw_pdf():
+    from app.dania import persistence
+    turn={"turn_id":"a"*32,"question":"Synthetic uploaded report",
+          "answer":{"body":"Document finding [[FILE-OLD]]"},
+          "sources":[{"id":"FILE-OLD","type":"ATTACHMENT_PDF",
+                     "title":"Training-Report.pdf · page 1",
+                     "section_sha256":"c"*64,"file_sha256":"f"*64,
+                     "excerpt":"Sensitive synthetic document section."},
+                    {**WEB,"excerpt":"Public independently read page content."}],
+          "used_attachment":True}
+    retained=persistence._durable_turn(turn,"c"*8+"-1111-4111-8111-"+"c"*12)
+    assert "excerpt" not in retained["sources"][0]
+    assert retained["sources"][0]["section_sha256"]=="c"*64
+    assert retained["sources"][0]["file_sha256"]=="f"*64
+    assert retained["sources"][1]["excerpt"]=="Public independently read page content."
+    assert "Sensitive synthetic document section." not in str(retained)

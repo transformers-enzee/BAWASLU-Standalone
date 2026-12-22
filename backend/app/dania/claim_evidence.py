@@ -97,8 +97,8 @@ def _numbers_supported(paragraph,rows):
                for hit in _NUMBER.finditer(_CITE.sub("",paragraph)))
 
 
-_CLAIM_BOUNDARY=re.compile(r"(?<=[.!?])\s+(?=(?:[\\\"“']|\\*\\*)?[A-ZÀ-Ý])")
-_CLAIM_WORDS=re.compile(r"[^\\W_]{4,}",re.UNICODE)
+_CLAIM_BOUNDARY=re.compile(r'(?<=[.!?])\s+(?=(?:["“]|\*\*)?[A-ZÀ-Ý])')
+_CLAIM_WORDS=re.compile(r"\b[^\W_]{4,}\b",re.UNICODE)
 
 
 def _paragraph_claims(block,eligible):

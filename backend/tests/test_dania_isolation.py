@@ -43,4 +43,5 @@ def test_dania_routes_disabled_by_default(monkeypatch):
 def test_dania_prompt_identity():
     from app.ai5 import engine as ai5_engine
     assert engine.SYSTEM.startswith("You are DANIA AI:")
-    assert engine.SYSTEM == ai5_engine.SYSTEM.replace("You are AI-5:", "You are DANIA AI:", 1)
+    assert engine.SYSTEM != ai5_engine.SYSTEM.replace("You are AI-5:", "You are DANIA AI:", 1)
+    assert "open-ended general-purpose research" in engine.SYSTEM

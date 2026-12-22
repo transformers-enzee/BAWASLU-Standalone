@@ -21,7 +21,7 @@ from . import radar
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
 from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse,adaptive_www,recent_news,research_quality
 from app.ai4.core import profile_context
-from . import state,web,engine,claim_evidence,export,persistence,response_actions,charts,research_budget as budget
+from . import state,web,engine,claim_evidence,citation_consistency,export,persistence,response_actions,charts,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -975,6 +975,12 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                     answer.update(sanitized)
                     answer["follow_up_suggestions"]=[]
         except Exception as exc:LOG.warning("DANIA adaptive presentation unavailable: %s",type(exc).__name__)
+    # Citation presentation only: the historical answer engine and its prompts
+    # remain untouched. Never manufacture source support from metadata IDs.
+    citation_alignment=None
+    if (cfg["mode"]=="GENERAL_RESEARCH" and cfg["source_mode"]=="WEB_ONLY"
+            and not sentiment_turn and not discourse_turn and not verified_series):
+        answer,citation_alignment=citation_consistency.refine(answer,combined)
     official_answer_gate=None
     if cfg.get("_dania_bawaslu_web_required"):
         answer,status,official_answer_gate=adaptive_www.official_answer_gate(
@@ -1039,6 +1045,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                 "excluded_source_ids":evidence_trace["excluded_source_ids"],
                 "answer_audit":answer_audit,
                 **({"claim_source_audit":claim_source_audit} if claim_source_audit else {}),
+                **({"citation_alignment":citation_alignment} if citation_alignment is not None else {}),
                 **({"official_answer_gate":official_answer_gate} if official_answer_gate else {}),**({"adaptive_www":{"retrieval":public.get("adaptive_recovery"),"presentation":adaptive_result}} if adaptive_turn else {}),**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
             "created_at":datetime.now(timezone.utc).isoformat()}
     state.add_turn(user,conversation_id,grant,record)
@@ -1066,6 +1073,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
            "excluded_source_ids":evidence_trace["excluded_source_ids"],
            "answer_audit":answer_audit,
            **({"claim_source_audit":claim_source_audit} if claim_source_audit else {}),
+                **({"citation_alignment":citation_alignment} if citation_alignment is not None else {}),
            **({"official_answer_gate":official_answer_gate} if official_answer_gate else {}),
            "model_source_ids":evidence_trace["source_ids"],
            "cited_source_ids":sorted(set(engine.SOURCE_TAG.findall(

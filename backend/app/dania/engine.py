@@ -11,7 +11,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from app.dania.web import needs_recent
-from . import research_budget as budget,research_quality
+from . import research_budget as budget,research_quality,explanation_quality
 from app.ai5 import engine as ai5_engine  # Original AI-5 reasoning source (read-only)
 
 SOURCE_TAG=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
@@ -605,8 +605,9 @@ def repair_answer_language(raw,cfg,key,model,base,*,allow_partial=True):
 def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scope,key,model,base):
     """Bounded full-answer recovery, before release and after scope revisions."""
     def all_issues(answer):
-        return general_quality_issues(answer,cfg)+research_quality.decision_answer_issues(
-            answer,cfg,sources)
+        return (general_quality_issues(answer,cfg)
+            + research_quality.decision_answer_issues(answer,cfg,sources)
+            + explanation_quality.depth_issues(answer,cfg,sources))
     structural=general_quality_issues(raw,cfg)
     issues=all_issues(raw)
     if not issues:return raw,status,[]
@@ -632,7 +633,10 @@ def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scop
         # A depth-only issue does not mean the original supported prose was
         # false or in the wrong language. Retain it when synthesis is bounded.
         if not general_quality_issues(best,cfg):
-            return best,"PARTIAL" if issues else status,issues
+            # Depth alone does not invalidate an otherwise supported answer.
+            # Keep it when the bounded revision cannot complete.
+            depth_only=not research_quality.decision_answer_issues(best,cfg,sources)
+            return best,(status if depth_only else "PARTIAL"),issues
         return _partial_language_answer(best,cfg),status,issues
     return raw,status,issues
 

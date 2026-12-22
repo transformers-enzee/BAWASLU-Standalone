@@ -53,3 +53,73 @@ def depth_issues(answer,cfg,sources):
             "PDF material primary and public sources supporting. Cite factual "
             "claims accurately and distinguish documented facts from analysis "
             "and uncertainty. Do not invent outcomes or pad with source summaries."]
+
+
+_SOURCE_HEADING=re.compile(
+    r"(?im)^\s*(?:\#{1,4}\s*|\d+[.)]\s*)?"
+    r"(?:\*\*)?(?:source|article|publication|report|"
+    r"sumber|artikel|publikasi|laporan)\s*(?:no\.?\s*)?\d{1,2}\b")
+_REASONING_BRIDGE=re.compile(
+    r"\b(?:because|therefore|this means|as a result|in practice|"
+    r"consequently|this matters|this distinction|in contrast|"
+    r"oleh karena itu|karena|sebab|artinya|ini berarti|"
+    r"dengan demikian|akibatnya|dalam praktik|sebaliknya|"
+    r"kerana|justeru|oleh itu|kesannya)\b",re.I)
+
+
+def narrative_issues(answer,cfg,sources):
+    """Detect source-by-source digests that omit requested synthesis.
+
+    This is an advisory revision signal only. Do not classify headings or
+    lexical bridges as proof, nor reject a verified answer based on style.
+    """
+    if (not isinstance(answer,dict) or cfg.get("mode")!="GENERAL_RESEARCH"
+            or cfg.get("source_mode")!="WEB_ONLY" or cfg.get("recent")
+            or answer.get("draft") or answer.get("charts")):
+        return []
+    q=str(cfg.get("question") or "")
+    if not (dimensions(q) or re.search(
+            r"\b(?:explain|analy[sz]e|compare|jelaskan|analisis|"
+            r"uraikan|perbandingan|bagaimana|mengapa)\b",q,re.I)):
+        return []
+    body=str(answer.get("body") or "")
+    if len(_SOURCE_HEADING.findall(body))<2 or len(_REASONING_BRIDGE.findall(body))>=2:
+        return []
+    readable={s.get("id") for s in sources if isinstance(s,dict)
+              and s.get("type") in ("PUBLIC_OFFICIAL","PUBLIC_REPORT")
+              and s.get("read_status")=="READ" and not s.get("duplicate_of")}
+    cited=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",body))
+    if len(cited & readable)<2:return []
+    return [
+        "The response groups material source-by-source without sufficiently "
+        "explaining the relationships requested. Retain verified details but "
+        "synthesize the documented process, responsible actors, reasons and "
+        "implications across relevant readable sources. Distinguish which "
+        "points are direct facts, supported analysis or unverified. Do not "
+        "invent laws or outcomes, add unsupported citations or pad the answer."
+    ]
+
+
+def source_navigation(cfg,packet):
+    """Map explicitly requested facets to independently readable source leads.
+
+    The label is retrieval provenance, NOT claim-level verification.
+    The strict citation reviewer remains authoritative for every assertion.
+    """
+    if (cfg.get("mode")!="GENERAL_RESEARCH" or
+            cfg.get("source_mode")!="WEB_ONLY"):
+        return []
+    names=[name for name,_ in dimensions(cfg.get("question"))]
+    if not names:return []
+    rows=[r for r in packet if isinstance(r,dict) and r.get("eligible")
+          and str(r.get("type") or "").startswith("PUBLIC_")
+          and r.get("id") and str(r.get("excerpt") or "").strip()]
+    mapped=[]
+    for name in names:
+        ids=[r["id"] for r in rows
+             if name.casefold() in {
+                 str(label).casefold() for label in r.get("search_dimensions") or []}]
+        mapped.append({"requested_aspect":name,
+                       "candidate_read_source_ids":ids[:5],
+                       "meaning":"Research leads only; verify actual passage content"})
+    return mapped

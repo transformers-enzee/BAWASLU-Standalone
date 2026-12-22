@@ -167,7 +167,17 @@
 .rep-source-topics span{padding:6px 8px;background:#f1f5f9;border-radius:5px}
 .rep-source-topics p{font-size:11px;color:#64748b}
 
-/* Default overall summary and compact expected scope inside each priority. */
+/* Default overall summary. */
 .rep-detail-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.rep-reset-topic{font-size:11px;font-weight:650;border:1px solid #c1cbd4;border-radius:6px;padding:5px 8px;color:#801b24;background:#fff}
-.rep-reset-topic:hover{background:#f8eded}
+
+/* The landscape retains full width; the overview uses readable lines and a
+   bounded sentiment/action column. Container width, not viewport width,
+   determines whether the regional/compact overview should stack. */
+.rep-intelligence-overview{container-type:inline-size}
+.rep-overview-grid{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px}
+.rep-overview-prose{min-width:0;max-width:82ch}
+.rep-overview-controls{width:100%;min-width:0;max-width:400px}
+@container (min-width:820px){
+ .rep-overview-grid{grid-template-columns:minmax(0,1fr) minmax(280px,400px);gap:24px}
+ .rep-overview-controls{justify-self:end}
+}

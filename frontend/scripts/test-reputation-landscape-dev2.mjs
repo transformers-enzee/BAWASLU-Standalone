@@ -56,7 +56,7 @@ assert.equal(expectedActionCoverage({evidence_ids:['missing']},cited,topics).rec
 const {readFileSync}=await import('node:fs');
 const detailSource=readFileSync(new URL('../src/pages/ReputationTopicMap.jsx',import.meta.url),'utf8');
 const coverageSource=readFileSync(new URL('../src/components/intel/ReputationPriorityProgress.jsx',import.meta.url),'utf8');
-assert.ok(detailSource.includes("data-detail-scope={focus||'overall'}")&&!detailSource.includes('Leading topic')&&detailSource.includes('Clear selection'));
+assert.ok(detailSource.includes("data-detail-scope={focus||'overall'}")&&!detailSource.includes('Leading topic')&&!detailSource.includes('Clear selection'));
 assert.ok(coverageSource.includes('Expected action coverage')&&!coverageSource.includes('Resolved')&&coverageSource.includes('rep-inline-track')&&coverageSource.includes('Expected to address')&&coverageSource.includes('Remaining')&&!coverageSource.includes('This priority is not linked to Case Management.'));
 console.log('Overall reputation metrics, timeline, and evidence-bounded expected action coverage passed');
 
@@ -69,3 +69,10 @@ assert.equal(expectedActionProjection({evidence_ids:['12:1']},cited,topics,exclu
 assert.equal(expectedActionProjection({evidence_ids:['12:1','12:2']},singleTopicCited,topics,{...exclusiveLandscape,topics:{integrity:{records:1}}}).remaining,null);
 assert.equal(expectedActionProjection({evidence_ids:['12:3']},singleTopicCited,topics,null).total,null);
 console.log('Expected coverage bars use only evidence-linked topic populations; remaining and unavailable states passed');
+
+const overviewSource=readFileSync(new URL('../src/pages/BawasluIntelligencePage.jsx',import.meta.url),'utf8');
+const overviewCss=readFileSync(new URL('../src/pages/reputation-topic-preview.css',import.meta.url),'utf8');
+assert.equal((overviewSource.match(/Clear topic selection/g)||[]).length,1);
+assert.ok(overviewSource.includes("setTopic('');setTile('');setDrawer(null)")&&overviewSource.includes('rep-overview-grid')&&overviewSource.includes('rep-overview-prose')&&overviewSource.includes('rep-overview-controls'));
+assert.ok(overviewCss.includes('max-width:82ch')&&overviewCss.includes('max-width:400px')&&overviewCss.includes('@container (min-width:820px)'));
+console.log('Single topic reset and responsive compact intelligence overview passed');

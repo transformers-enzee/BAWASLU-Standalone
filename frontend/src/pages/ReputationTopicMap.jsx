@@ -56,7 +56,7 @@ export default function ReputationTopicMap({landscape,selected,choose,language})
     <div className="rep-legend" title={T('Dominant saved sentiment, not institutional risk.','Sentimen tersimpan dominan, bukan risiko institusi.')}>{[['POSITIVE',T('Positive','Positif')],['NEUTRAL',T('Neutral','Netral')],['NEGATIVE',T('Negative','Negatif')],['MIXED',T('Mixed / tied','Campuran')]].map(([k,label])=><span key={k}><i style={{background:TILE_COLORS[k]}}/>{label}</span>)}</div>
    </div>
    <section className="rep-selected" aria-label={focus?T('Selected topic details','Rincian topik terpilih'):T('Overall reputation details','Rincian reputasi keseluruhan')} data-detail-scope={focus||'overall'}>
-    {b?<><div className="rep-detail-heading"><div><div className="rep-detail-label">{focus?T('Selected topic','Topik terpilih'):T('Overall','Keseluruhan')}</div><h3>{detailTitle}</h3></div>{focus&&<button className="rep-reset-topic" type="button" onClick={()=>choose('')}>{T('Clear selection','Hapus pilihan')}</button>}</div>
+    {b?<><div className="rep-detail-heading"><div><div className="rep-detail-label">{focus?T('Selected topic','Topik terpilih'):T('Overall','Keseluruhan')}</div><h3>{detailTitle}</h3></div></div>
      <div className="rep-metrics">
       <div><span>{T('Posts','Unggahan')}</span><strong>{fmt(b.records,language)}</strong></div>
       <div><span>{T('Engagement','Interaksi')}</span><strong>{hasEng?fmt(b.engagement,language):'N/A'}</strong>{hasEng&&b.engagement_known!==b.records&&<small>{b.engagement_known}/{b.records} {T('records','catatan')}</small>}</div>

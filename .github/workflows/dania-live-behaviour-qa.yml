@@ -40,7 +40,7 @@ jobs:
       - name: Install application QA dependencies
         run: python -m pip install -r backend/requirements.txt
       - name: Validate citation-only alignment against adversarial fixtures
-        run: python -m pytest -q backend/tests/test_dania_citation_consistency.py
+        run: python -m pytest -q backend/tests/test_dania_citation_consistency.py backend/tests/test_dania_semantic_citations.py
       - name: Check and prepare live comparison fixtures and WWW sources
         run: python backend/scripts/dania_live_behavior_qa.py --prepare
       - name: Check out exact original Build 199.9 without changing branch

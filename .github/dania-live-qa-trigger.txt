@@ -1,1 +1,1 @@
-Phase 3 QA after saved-open active attachment preservation and citation breadth changes. Recheck actual first and persisted PDF follow-up, public general/BAWASLU/international/difficult retrieval. [qa-only] no Docker publication or deployment.
+Phase 3 final live comparison: Build 199.9 vs Dev3, persisted PDF followup fix, conservative 8-claim source reviewer, corrected raw PDF persistence assertion, normal international difficult and public followup HTTP tests. [qa-only] no image publication or deployment.

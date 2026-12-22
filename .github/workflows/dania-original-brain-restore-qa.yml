@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - fix/dania-restore-original-brain-20261222
+      - feat/dev3-ai-knowledge
   workflow_dispatch:
 permissions:
   contents: read

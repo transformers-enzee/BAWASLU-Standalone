@@ -1,3 +1,1 @@
-DANIA original Build 199.9 vs restored Dev3 live comparison retry.
-QA fixture correction only: include required recent=False when sanitizing both historical and restored responses.
-Dedicated dania-live-qa credential; no production deployment or Docker publication.
+DANIA citation-focused follow-up validation. Synthetic PDF multipart upload, live WWW packet, authenticated TestClient conversation persistence, and actual LLM responses. QA-only, no deployment.

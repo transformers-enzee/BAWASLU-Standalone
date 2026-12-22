@@ -60,12 +60,16 @@ def test_api_primary_bar_not_table_and_only_public_sources(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY","synthetic")
     monkeypatch.setenv("BAWASLU_ASSISTANT_WEB_SEARCH","true")
     monkeypatch.setattr(web,"research",lambda *_:public())
-    def fail_model(*_):raise AssertionError("verified comparable official data must not depend on model")
-    monkeypatch.setattr(engine,"generate",fail_model)
+    calls=[]
+    def general_model(*_):
+        calls.append("general")
+        return {"body":"No independently read public source supplied a verified category breakdown.","source_ids":[],"table":{}},"COMPLETE"
+    monkeypatch.setattr(engine,"generate",general_model)
+    monkeypatch.setattr(engine,"ensure_general_answer_quality",lambda raw,status,*_:(raw,status,[]))
     reply=api.chat({"question":Q,"sourceMode":"WEB_ONLY","conversationId":str(uuid.uuid4())},SimpleNamespace(id=927006),object())
-    assert reply["answer"]["visual_primary"] and reply["answer"]["hide_statistical_table"]
-    assert [x["value"] for x in reply["answer"]["charts"][0]["points"]]==EXPECTED
-    assert reply["answer"]["table"]["rows"] # retained for export/audit
+    assert calls==["general"]  # no mandatory chart-first bypass of original answer engine
+    assert not reply["answer"].get("charts")
+    assert not reply["answer"].get("source_ids")
     assert reply["research_trail"]["read_public_count"]==0
 
 def test_generic_official_table_comparison_requires_identical_measure_and_scope():

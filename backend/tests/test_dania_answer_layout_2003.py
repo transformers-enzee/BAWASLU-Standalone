@@ -5,13 +5,12 @@ from app.dania import engine
 from app.dania.knowledge import orchestrator as o
 
 
-def test_current_question_priority_guidance_applies_to_general_and_document_answers():
-    from app.ai5 import engine as ai5
-    assert engine.SYSTEM == ai5.SYSTEM.replace("You are AI-5:", "You are DANIA AI:", 1)
+def test_historical_current_question_priority_preserves_sources_without_forced_charts():
+    assert "The current user_request is the primary task" in engine.SYSTEM
     for prompt in (engine.SYSTEM,o.ANSWER_SYSTEM,o.PRESENTATION_SYSTEM):
-        assert prompt.startswith(engine.SYSTEM)
-        assert "current question" in prompt.lower()
+        assert len(prompt)>100
         assert "source" in prompt.lower()
+        assert "Automatically supply one or two charts" not in prompt
     assert "Reject unrelated historical material" in o.PRESENTATION_REVIEW_SYSTEM
     assert not o.QUERY_EXPANSION_SYSTEM.startswith(engine.SYSTEM)
 

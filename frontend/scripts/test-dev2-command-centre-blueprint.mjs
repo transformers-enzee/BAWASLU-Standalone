@@ -205,11 +205,13 @@ assert.equal(regionalCount({'Daerah Istimewa Yogyakarta':3,'Bali':2},'DI Yogyaka
 assert.equal(regionalCount({'Papua Barat':3},'Papua'),0);
 assert.deepEqual(regionalCoverage({mentions:{'Bali':4,'Jawa Barat':6},provinces:{Bali:1}},[{name:'Bali'}]),{mentions:1,jurisdictions:1});
 assert.equal(regionalCoverage(null,[]),null);
-assert.deepEqual(electoralCoverageStats({eligible_cases:11,reviewed_cases:5,ai_assessed_records:10}),{relatedRecords:11,officerReviewed:5,aiAssessed:10});
-assert.deepEqual(electoralCoverageStats({eligible_cases:7,reviewed_cases:2,ai_assessed_records:7}),{relatedRecords:7,officerReviewed:2,aiAssessed:7});
-assert.deepEqual(electoralCoverageStats({eligible_cases:0,reviewed_cases:0,ai_assessed_records:0}),{relatedRecords:0,officerReviewed:0,aiAssessed:0});
-assert.deepEqual(electoralCoverageStats(null),{relatedRecords:null,officerReviewed:null,aiAssessed:null});
-assert.deepEqual(electoralCoverageStats({eligible_cases:4,direct_records:3,reviewed_cases:1}),{relatedRecords:4,officerReviewed:1,aiAssessed:null});
+// Potential Violation is an explicit saved flag count, not AI assessment coverage.
+assert.deepEqual(electoralCoverageStats({eligible_cases:11,reviewed_cases:5,ai_assessed_records:10,potential_violation_records:4,potential_violation_breakdown:{officer_flagged:1,ai_review_leads:3}}),{relatedRecords:11,officerReviewed:5,potentialViolation:4,potentialViolationBreakdown:{officer:1,aiReviewLeads:3}});
+assert.deepEqual(electoralCoverageStats({eligible_cases:7,reviewed_cases:2,ai_assessed_records:7,potential_violation_records:2,potential_violation_breakdown:{officer_flagged:2,ai_review_leads:0}}),{relatedRecords:7,officerReviewed:2,potentialViolation:2,potentialViolationBreakdown:{officer:2,aiReviewLeads:0}});
+assert.deepEqual(electoralCoverageStats({eligible_cases:0,reviewed_cases:0,ai_assessed_records:0,potential_violation_records:0,potential_violation_breakdown:{officer_flagged:0,ai_review_leads:0}}),{relatedRecords:0,officerReviewed:0,potentialViolation:0,potentialViolationBreakdown:{officer:0,aiReviewLeads:0}});
+assert.deepEqual(electoralCoverageStats(null),{relatedRecords:null,officerReviewed:null,potentialViolation:null,potentialViolationBreakdown:{officer:null,aiReviewLeads:null}});
+assert.deepEqual(electoralCoverageStats({eligible_cases:4,direct_records:3,reviewed_cases:1,ai_assessed_records:4}),{relatedRecords:4,officerReviewed:1,potentialViolation:null,potentialViolationBreakdown:{officer:null,aiReviewLeads:null}});
+assert.deepEqual(electoralCoverageStats({eligible_cases:4,potential_violation_records:-1,potential_violation_breakdown:{officer_flagged:1.2,ai_review_leads:-1}}),{relatedRecords:4,officerReviewed:null,potentialViolation:null,potentialViolationBreakdown:{officer:null,aiReviewLeads:null}});
 assert.deepEqual(electoralRegionalColors,['#dce5e8','#f4c5c8','#de8187','#a52a2f']);
 assert.deepEqual([0,1,5,6,15,16].map(regionalBand),[0,1,1,2,2,3]);
 assert.deepEqual(regionalViewBox(1),[0,0,1000,430]);
@@ -338,7 +340,7 @@ assert.ok(electoralWorkspace.includes('shouldRefreshOnReturn')&&!electoralWorksp
 assert.ok(electoralWorkspace.includes('!generationBusy&&!refreshing'));
 console.log('PASS same-scope background refresh, authorization/filter changes clear data, quick tab switches skip scans');
 assert.ok(electoralWorkspace.includes("electoralCoverageStats(result.state==='ready'?current:null)"));
-assert.ok(electoralWorkspace.includes("T('Source mentions','Penyebutan sumber'),stats.relatedRecords")&&electoralWorkspace.includes("T('Officer Reviewed','Ditinjau petugas'),stats.officerReviewed")&&electoralWorkspace.includes("T('Potential Violation','Potensi Pelanggaran'),stats.aiAssessed"));
+assert.ok(electoralWorkspace.includes("T('Source mentions','Penyebutan sumber'),stats.relatedRecords")&&electoralWorkspace.includes("T('Officer Reviewed','Ditinjau petugas'),stats.officerReviewed")&&electoralWorkspace.includes("T('Potential Violation','Potensi Pelanggaran'),stats.potentialViolation"));
 assert.ok(electoralWorkspace.includes('electoral-regions-mentioned')&&electoralWorkspace.includes('fmt(regionalCoverage(summary,allowed)?.mentions)'));
 const electoralMapCanvas=electoralWorkspace.slice(electoralWorkspace.indexOf('data-testid="electoral-map-canvas"'),electoralWorkspace.indexOf('aria-live="polite"',electoralWorkspace.indexOf('data-testid="electoral-map-canvas"')));
 assert.ok(electoralMapCanvas.includes('absolute bottom-2 left-2')&&electoralMapCanvas.includes('electoral-regions-mentioned'));
@@ -543,3 +545,6 @@ assert.ok(feedbackPage.includes('Map attribution')&&feedbackPage.includes('CC BY
 assert.ok(feedbackPage.includes("const panel='rounded-[10px] border border-slate-200 bg-white min-w-0'")&&feedbackPage.includes('border-b border-slate-200')&&feedbackOverview.includes('border-[1.5px] border-[#c1cbd4]'));
 assert.ok(!bawasluGeneratedPriority.includes("T('Office references: '")&&bawasluGeneratedPriority.includes("className=\"inline-flex shrink-0 items-center rounded-full bg-amber-50 px-2 py-1 font-semibold text-amber-800\">{T('AI assessment','Penilaian AI')}"));
 console.log('PASS compact BAWASLU overview, actual WIB conversion, classified-only sentiment, shared priority template and evidence navigation');
+
+// Run the reputation landscape checks in the existing DEV2 CI regression suite.
+await import('./test-reputation-landscape-dev2.mjs');

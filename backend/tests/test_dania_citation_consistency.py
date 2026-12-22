@@ -108,3 +108,18 @@ def test_explicit_citations_survive_followup_history_and_unchanged_generation_pr
         state.remove_conversation(user,cid,grant)
     assert engine.SYSTEM.startswith("You are DANIA AI:")
     assert "Automatically supply one or two charts" not in engine.SYSTEM
+
+
+def test_explicit_public_www_alongside_uploaded_pdf_does_not_shortcircuit_retrieval():
+    from app.dania import api
+    attached=[PDF]
+    cfg={"question":"Based on the uploaded synthetic complaint PDF and official public BAWASLU sources, explain complaint handling.",
+         "mode":"GENERAL_RESEARCH","source_mode":"WEB_ONLY"}
+    assert api.NEW_EXTERNAL.search(cfg["question"])
+    assert api.needs_tools(cfg,None,attached)
+    followup=dict(cfg,question="For the same uploaded document and the previously cited BAWASLU public sources, how should officers handle incomplete evidence?")
+    assert api.NEW_EXTERNAL.search(followup["question"])
+    assert api.needs_tools(followup,None,attached)
+    pdf_only=dict(cfg,question="Summarise the uploaded PDF only.")
+    assert not api.NEW_EXTERNAL.search(pdf_only["question"])
+    assert not api.needs_tools(pdf_only,None,attached)

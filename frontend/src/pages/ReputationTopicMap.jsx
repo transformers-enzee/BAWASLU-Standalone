@@ -1,10 +1,10 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
-import {squarifyTopics,reputationDetailBucket,reputationActivityTimeline} from '@/lib/reputationTreemap.mjs';
+import {useEffect,useId,useMemo,useRef,useState} from 'react';
+import {squarifyTopics,reputationDetailBucket,reputationActivityTimeline,reputationActivitySegments,REPUTATION_ACTIVITY_SENTIMENTS} from '@/lib/reputationTreemap.mjs';
 import {CheckCircle2} from 'lucide-react';
-import {topicLabel,fmt,dominant,TILE_COLORS,SENTIMENT_COLORS,classifiedSentimentCount} from '@/lib/bawasluFeedback.mjs';
+import {topicLabel,fmt,dominant,TILE_COLORS,SENTIMENT_COLORS,SENTIMENT_LABELS,local,classifiedSentimentCount} from '@/lib/bawasluFeedback.mjs';
 import './reputation-topic-preview.css';
 
-const SENT=['POSITIVE','NEUTRAL','NEGATIVE'];
+const SENT=REPUTATION_ACTIVITY_SENTIMENTS;
 const shortDay=(s,lang,year=false)=>new Date(s+'T00:00:00Z').toLocaleDateString(lang==='id'?'id-ID':'en-GB',{day:'numeric',month:'short',...(year?{year:'numeric'}:{}),timeZone:'UTC'});
 const axisDay=(s,lang,multiYear)=>multiYear?new Date(s+'T00:00:00Z').toLocaleDateString(lang==='id'?'id-ID':'en-GB',{month:'short',year:'2-digit',timeZone:'UTC'}):shortDay(s,lang);
 const shortLabels={supervision:['Supervision','Pengawasan'],access:['Public Services','Pelayanan Publik'],education:['Public Education','Edukasi Publik'],transparency:['Transparency & Accountability','Transparansi dan Akuntabilitas']};
@@ -31,7 +31,10 @@ export default function ReputationTopicMap({landscape,selected,choose,language})
  const modeName=metric==='posts'?T('Posts','Unggahan'):T('Engagement','Interaksi');
  const values=bars.map(t=>metric==='posts'?t.records:t.known>0?t.engagement:t.records===0?0:null);
  const max=Math.max(1,...values.filter(v=>v!=null));const plotH=111,plotY=23,w=330,step=w/Math.max(1,bars.length),barWidth=Math.min(31,step*0.59);
- const barColor=TILE_COLORS[dominant(b)]||'#d2d9e1';
+ const patternId='rep-missing-'+useId().replaceAll(':','');
+ const segments=bars.map(r=>reputationActivitySegments(r,metric));
+ const hasMissingBreakdown=segments.some(parts=>parts.some(p=>p.key==='UNAVAILABLE'));
+ const segmentLabel=key=>key==='UNAVAILABLE'?T('Without sentiment breakdown','Tanpa rincian sentimen'):local(SENTIMENT_LABELS[key],language);
  const sel=(r)=>choose(selected===r.key?'':r.key);
  return <div className="rep-topic-component" data-testid="reputation-topic-landscape">
   <div className="rep-toolbar"><div className="rep-section-label">{T('Topic landscape','Lanskap topik')}</div>
@@ -65,14 +68,16 @@ export default function ReputationTopicMap({landscape,selected,choose,language})
      <div className="rep-chart">
       <div className="rep-chart-heading"><h4>{metric==='posts'?T('Post activity','Aktivitas unggahan'):T('Engagement activity','Aktivitas interaksi')}</h4><span>{bars.length&&bars[0].from!==bars[0].to?T('By date range','Menurut rentang tanggal'):T('By publication date','Menurut tanggal publikasi')}</span></div>
       {b.dated_records>0&&bars.length?<svg viewBox="0 0 354 164" role="img" aria-label={detailTitle+' '+modeName+' '+T('timeline by publication date','linimasa tanggal publikasi')}>
+       <defs><pattern id={patternId} width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="#fff"/><path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" stroke="#a8b3bf" strokeWidth=".8"/></pattern></defs>
        {[0,.5,1].map(f=><line key={f} x1="11" x2="342" y1={plotY+plotH*(1-f)} y2={plotY+plotH*(1-f)} stroke="#dce3e8" strokeDasharray="3 4"/>)}
-       {bars.map((r,i)=>{const v=values[i],h=v==null?0:v/max*plotH,x=12+step*(i+.5);return <g key={r.from}>
-        <title>{shortDay(r.from,language,true)+(r.to!==r.from?' – '+shortDay(r.to,language,true):'')+' · '+(v==null?'N/A':fmt(v,language))+' '+modeName+(metric==='engagement'&&r.known!==r.records?' · '+r.known+'/'+r.records+' '+T('records with recorded engagement','catatan dengan interaksi tercatat'):'')}</title>
-        {v==null?<text x={x} y={plotY+plotH-4} textAnchor="middle" fontSize="10" fill="#657581">N/A</text>:v>0?<><rect x={x-barWidth/2} y={plotY+plotH-h} width={barWidth} height={h} rx="3" fill={barColor}/><text x={x} y={plotY+plotH-h-6} fontSize="10.5" fontWeight="600" textAnchor="middle" fill="#354351">{numberShort(v,language)}</text></>:<text x={x} y={plotY+plotH-4} fontSize="10" textAnchor="middle" fill="#8c99a6">0</text>}
+       {bars.map((r,i)=>{const v=values[i],h=v==null?0:v/max*plotH,x=12+step*(i+.5);let base=plotY+plotH;return <g key={r.from}>
+        <title>{shortDay(r.from,language,true)+(r.to!==r.from?' – '+shortDay(r.to,language,true):'')+' · '+(v==null?'N/A':fmt(v,language))+' '+modeName+(metric==='engagement'&&r.known!==r.records?' · '+r.known+'/'+r.records+' '+T('records with recorded engagement','catatan dengan interaksi tercatat'):'')+segments[i].map(p=>'\n'+segmentLabel(p.key)+': '+fmt(p.value,language)).join('')}</title>
+        {v==null?<text x={x} y={plotY+plotH-4} textAnchor="middle" fontSize="10" fill="#657581">N/A</text>:v>0?<>{segments[i].map(p=>{const partHeight=p.value/max*plotH;base-=partHeight;return <rect key={p.key} data-sentiment={p.key} x={x-barWidth/2} y={base} width={barWidth} height={partHeight} fill={p.key==='UNAVAILABLE'?'url(#'+patternId+')':SENTIMENT_COLORS[p.key]}/>})}<text x={x} y={plotY+plotH-h-6} fontSize="10.5" fontWeight="600" textAnchor="middle" fill="#354351">{numberShort(v,language)}</text></>:<text x={x} y={plotY+plotH-4} fontSize="10" textAnchor="middle" fill="#8c99a6">0</text>}
         <text x={x} y="151" fontSize="9.6" textAnchor="middle" fill="#667581">{axisDay(r.from,language,multiYear)}</text>
        </g>})}
       </svg>:<div className="rep-empty">{b.records===0?T('No activity in this period','Tidak ada aktivitas pada periode ini'):T('Publication dates unavailable','Tanggal publikasi tidak tersedia')}</div>}
       {b.dated_records!=null&&b.records>b.dated_records&&<span className="rep-chart-note">{fmt(b.records-b.dated_records,language)} {T('undated records excluded from timeline','catatan tanpa tanggal tidak ditampilkan dalam linimasa')}</span>}
+      {hasMissingBreakdown&&<span className="rep-chart-note">{T('Striped portions have no available sentiment breakdown.','Bagian bergaris tidak memiliki rincian sentimen yang tersedia.')}</span>}
       {metric==='engagement'&&<span className="rep-chart-note">{T('Recorded interactions grouped by post publication date.','Interaksi tercatat dikelompokkan menurut tanggal publikasi.')}</span>}
      </div>
      <div className="rep-sentiment">

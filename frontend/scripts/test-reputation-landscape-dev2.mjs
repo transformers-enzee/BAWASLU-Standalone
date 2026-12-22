@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {squarifyTopics,reputationDetailBucket,reputationActivityTimeline} from '../src/lib/reputationTreemap.mjs';
+import {squarifyTopics,reputationDetailBucket,reputationActivityTimeline,reputationActivitySegments} from '../src/lib/reputationTreemap.mjs';
 import {cardTargetProgress,expectedActionCoverage,expectedActionProjection} from '../src/lib/reputationPriorityActions.mjs';
 const tiles=squarifyTopics([{key:'a',area:80},{key:'b',area:15},{key:'c',area:5},{key:'d',area:0}],900,400);
 assert.equal(tiles.length,3);
@@ -76,3 +76,32 @@ assert.equal((overviewSource.match(/Clear topic selection/g)||[]).length,1);
 assert.ok(overviewSource.includes("setTopic('');setTile('');setDrawer(null)")&&overviewSource.includes('rep-overview-grid')&&overviewSource.includes('rep-overview-prose')&&overviewSource.includes('rep-overview-controls'));
 assert.ok(overviewCss.includes('max-width:82ch')&&overviewCss.includes('max-width:400px')&&overviewCss.includes('@container (min-width:820px)'));
 console.log('Single topic reset and responsive compact intelligence overview passed');
+
+// Stack by actual saved sentiment within each date bin, not the overall
+// dominant sentiment. Engagement uses recorded interactions, not post ratios.
+const sentimentLandscape={
+ period:{from:'2026-12-01',to:'2026-12-14'},
+ activity:{
+  integrity:{
+   '2026-12-01':{records:3,engagement:105,engagement_known:2,sentiments:{POSITIVE:1,NEUTRAL:1,NEGATIVE:1},engagement_by_sentiment:{POSITIVE:100,NEUTRAL:5,NEGATIVE:0}},
+   '2026-12-02':{records:2,engagement:40,engagement_known:2,sentiments:{NEGATIVE:1,UNCLASSIFIED:1},engagement_by_sentiment:{NEGATIVE:30,UNCLASSIFIED:10}}
+  },
+  education:{'2026-12-01':{records:1,engagement:3,engagement_known:1,sentiments:{POSITIVE:1},engagement_by_sentiment:{POSITIVE:3}}}
+ }
+};
+const stacked=reputationActivityTimeline(sentimentLandscape,'')[0];
+assert.deepEqual(stacked.sentiments,{POSITIVE:2,NEUTRAL:1,NEGATIVE:2});
+assert.deepEqual(stacked.engagement_by_sentiment,{POSITIVE:103,NEUTRAL:5,NEGATIVE:30});
+const segments=(b,metric)=>reputationActivitySegments(b,metric).map(p=>[p.key,p.value]);
+assert.deepEqual(segments(stacked,'posts'),[['POSITIVE',2],['NEUTRAL',1],['NEGATIVE',2],['UNAVAILABLE',1]]);
+assert.deepEqual(segments(stacked,'engagement'),[['POSITIVE',103],['NEUTRAL',5],['NEGATIVE',30],['UNAVAILABLE',10]]);
+assert.deepEqual(segments(reputationActivityTimeline(sentimentLandscape,'education')[0],'posts'),[['POSITIVE',1]]);
+assert.deepEqual(segments(reputationActivityTimeline(sentimentLandscape,'education')[0],'engagement'),[['POSITIVE',3]]);
+assert.deepEqual(segments(reputationActivityTimeline(sentimentLandscape,'')[1],'posts'),[]);
+assert.deepEqual(segments({records:3,engagement:50,sentiments:{POSITIVE:1,NEGATIVE:2}},'engagement'),[['UNAVAILABLE',50]]);
+assert.deepEqual(segments({records:1,sentiments:{POSITIVE:2}},'posts'),[['UNAVAILABLE',1]]);
+const {SENTIMENT_COLORS,TILE_COLORS}=await import('../src/lib/bawasluFeedback.mjs');
+assert.deepEqual([SENTIMENT_COLORS.POSITIVE,SENTIMENT_COLORS.NEUTRAL,SENTIMENT_COLORS.NEGATIVE],['#358567','#d2a23c','#bd5058']);
+assert.equal(TILE_COLORS.NEUTRAL,'#f0dea3');
+assert.ok(detailSource.includes('reputationActivitySegments(r,metric)')&&detailSource.includes('data-sentiment={p.key}')&&!detailSource.includes('fill={barColor}'));
+console.log('Reputation sentiment stacks: scoped daily counts, actual engagement, neutral palette, zero and unavailable data passed');

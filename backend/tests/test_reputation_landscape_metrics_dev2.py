@@ -32,6 +32,17 @@ class ReputationLandscapeMetricsTests(unittest.TestCase):
         daily=landscape["activity"]["integrity"]
         self.assertEqual((daily["2026-12-02"]["records"],daily["2026-12-02"]["engagement_known"]),(2,2))
         self.assertEqual(daily["2026-12-03"]["engagement_known"],0)
+        self.assertEqual(daily["2026-12-02"]["engagement_by_sentiment"],
+                         {"POSITIVE":0,"NEUTRAL":0,"NEGATIVE":20,"UNCLASSIFIED":0})
+        self.assertEqual(daily["2026-12-02"]["sentiments"],
+                         {"POSITIVE":0,"NEUTRAL":1,"NEGATIVE":1,"UNCLASSIFIED":0})
+        self.assertEqual(sum(daily["2026-12-03"]["engagement_by_sentiment"].values()),0)
+        add_feedback(landscape,feedback("integrity",7,"2026-12-02","POSITIVE"))
+        add_feedback(landscape,feedback("integrity",4,"2026-12-02","UNCLASSIFIED"))
+        self.assertEqual(daily["2026-12-02"]["engagement_by_sentiment"],
+                         {"POSITIVE":7,"NEUTRAL":0,"NEGATIVE":20,"UNCLASSIFIED":4})
+        self.assertEqual(sum(daily["2026-12-02"]["engagement_by_sentiment"].values()),
+                         daily["2026-12-02"]["engagement"])
         historical=empty_landscape()
         add_feedback(historical,feedback("integrity",3,"2025-11-02"))
         add_feedback(historical,feedback("complaints",9,"2026-12-01"))

@@ -147,6 +147,8 @@ def add_bucket(bucket, feedback):
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         bucket["engagement"] += value
         bucket["engagement_known"] += 1
+        if "engagement_by_sentiment" in bucket:
+            bucket["engagement_by_sentiment"][feedback["sentiment"]] += value
     if feedback.get("publication_date"):
         bucket["dated_records"] += 1
 
@@ -173,7 +175,8 @@ def add_feedback(landscape, feedback):
         b=landscape["topics"].setdefault(topic,{**empty_bucket(),"subtopics":{}})
         add_bucket(b,feedback)
         if day:
-            daily = landscape["activity"].setdefault(topic,{}).setdefault(day,empty_bucket())
+            daily = landscape["activity"].setdefault(topic,{}).setdefault(day,{**empty_bucket(),
+                "engagement_by_sentiment":{s:0 for s in SENTIMENTS}})
             add_bucket(daily,feedback)
         for sub in subs:
             add_bucket(b["subtopics"].setdefault(sub,empty_bucket()),feedback)

@@ -127,6 +127,24 @@ def _rank(claim,context,eligible,model_selected):
     return [(sid,row) for _,sid,row in scored[:3]]
 
 
+def _relevant_read_window(excerpt,claim,limit=1900):
+    """Send an unmodified bounded window of a READ passage to the reviewer."""
+    excerpt=str(excerpt or "")
+    if len(excerpt)<=limit:return excerpt
+    words=_text_words(claim)
+    for term in list(words):
+        words.update(_BILINGUAL.get(term,()))
+    matches=[]
+    lowered=excerpt.casefold()
+    for word in words:
+        if len(word)<4:continue
+        hit=lowered.find(word)
+        if hit>=0:matches.append(hit)
+    center=min(matches) if matches else 0
+    start=max(0,min(center-240,len(excerpt)-limit))
+    return excerpt[start:start+limit]
+
+
 def _exact_verified_quote(quote,source):
     return claim_evidence._check_quote(quote,source)
 
@@ -159,7 +177,7 @@ def refine(answer,sources,cfg,credentials,*,reviewer=None,permitted_ids=None):
         info["claims_considered"]+=1
         ranked=_rank(claim,context,eligible,original_selected)
         for sid,source in ranked:
-            if len(candidates)>=36:break
+            if len(candidates)>=24:break
             candidates.append((index,claim,sid,source))
     if not candidates:
         info["claims_unattributed"]=info["claims_considered"]
@@ -168,27 +186,39 @@ def refine(answer,sources,cfg,credentials,*,reviewer=None,permitted_ids=None):
     entries=[{"index":n,"text":claim[:1800],
         "cited_sources":[{"id":sid,"title":str(source.get("title") or "")[:180],
             "url":str(source.get("resolved_url") or source.get("url") or ""),
-            "passage":str(source.get("excerpt") or "")[:3500]}]}
+            "passage":_relevant_read_window(source.get("excerpt"),claim)}]}
         for n,(_,claim,sid,source) in enumerate(candidates)]
-    packet={"question":cfg.get("question",""),"language":cfg.get("response_language","English"),
-            "claims":entries}
     if reviewer is None:
         from .knowledge import orchestrator
         reviewer=orchestrator._call
-    # One timebounded independent verifier call, never answer regeneration.
-    limit=max(0,min(16,budget.request_remaining(cfg,20)-3))
+    # At most two SMALL parallel structured checks. The prior 36-pair
+    # request exceeded the reviewer's output/latency budget and returned
+    # incomplete. No new prompt or answer regeneration is introduced.
+    packets=[{"question":cfg.get("question",""),
+              "language":cfg.get("response_language","English"),
+              "claims":entries[i:i+12]} for i in range(0,len(entries),12)]
+    limit=max(0,min(28,budget.request_remaining(cfg,32)-3))
     if limit<1:
         info["result"]="REVIEW_BUDGET_EXHAUSTED"
+        info["claims_unattributed"]=info["claims_considered"]
         return output,info
+    requests=[(claim_evidence._SYSTEM,packet,claim_evidence._SCHEMA,
+               "dania_www_claim_source_review",credentials) for packet in packets]
     with budget.limit(limit):
-        response=budget.ordered(
-            [(claim_evidence._SYSTEM,packet,claim_evidence._SCHEMA,
-              "dania_www_claim_source_review",credentials)],
-            lambda args:reviewer(*args),lambda _:None,limit,
-            "DANIA citation-only semantic review")[0]
-    checks=(response or {}).get("checks") if isinstance(response,dict) else None
-    if not isinstance(checks,list):
+        replies=budget.ordered(requests,lambda args:reviewer(*args),
+            lambda _:None,limit,"DANIA citation-only semantic review")
+    checks=[]
+    valid_replies=0
+    for response in replies:
+        value=(response or {}).get("checks") if isinstance(response,dict) else None
+        if isinstance(value,list):
+            checks.extend(value)
+            valid_replies+=1
+    info["review_batches_completed"]=valid_replies
+    info["review_batches_requested"]=len(packets)
+    if not valid_replies:
         info["result"]="REVIEWER_UNAVAILABLE"
+        info["claims_unattributed"]=info["claims_considered"]
         return output,info
     accepted={}
     for check in checks:

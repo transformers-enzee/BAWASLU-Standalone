@@ -245,3 +245,16 @@ def test_attachment_followup_reuses_previously_read_public_pages_without_new_sea
     assert api.needs_tools(cfg,unverifiable,[PDF]) is True
     no_prior=dict(cfg,question="Based on uploaded PDF and official public BAWASLU sources, explain complaint handling.")
     assert api.needs_tools(no_prior,None,[PDF]) is True
+
+
+def test_final_citation_verification_precedes_official_fallback_gate():
+    """Preserve the Build 199.9 answer before applying a sourced-depth gate."""
+    import inspect
+    from app.dania import api
+    code=inspect.getsource(api._general_chat)
+    assert code.index("citation_consistency.refine(") < code.index(
+        "adaptive_www.finalize(")
+    assert code.index("citation_semantics.refine(") < code.index(
+        "adaptive_www.official_answer_gate(")
+    assert code.index("adaptive_www.official_answer_gate(") < code.index(
+        "claim_evidence.audit(")

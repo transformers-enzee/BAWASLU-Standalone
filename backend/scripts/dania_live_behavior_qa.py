@@ -27,6 +27,8 @@ CASES=[
  ("05_pdf_plus_www","Using the attached test policy PDF alongside the independently read public WWW sources, explain how an officer should document a public complaint, distinguishing internal test guidance from official law."),
  ("06_followup_context","Following the previous answer, revise the recommended escalation approach for a complaint that has incomplete evidence. Preserve the distinction between the attached test document and public legal guidance."),
  ("07_explicit_numerical","Using the fictional counts supplied in the attached test fixture only, calculate annual absolute changes and percentage changes for 2023 to 2025, and explain what the numbers do and do not establish. Include exact arithmetic; do not invent additional years."),
+ ("08_international_www","Based on independently readable international public sources, explain two principles of impartial election observation and distinguish international guidance from Indonesian binding law. Cite each sourced claim."),
+ ("09_difficult_retrieval","Do the available BAWASLU public documents explicitly establish a mandatory nationwide 48-hour deadline for every incomplete election-violation complaint? Verify the exact legal provision if present; otherwise explain what the inspected evidence does and does not establish without fabricating a rule."),
 ]
 
 def save(path,data):
@@ -78,19 +80,37 @@ def prepare():
     if public_rows:
         # Same externally read evidence packet is replayed to both exact code revisions.
         for row in public_rows:row["excerpt"]=row["excerpt"][:3200]
+    international={"status":"NOT_ATTEMPTED","sources":[],"attempts":[]}
+    try:
+        international=web.research(
+            "OSCE ODIHR election observation handbook impartiality transparency "
+            "observation method international guidance",
+            os.environ["OPENAI_API_KEY"],MODEL,URL,"2026-12-22",False)
+    except Exception as exc:
+        international={"status":"PUBLIC_RESEARCH_EXCEPTION","sources":[],
+                       "attempts":[],"error_type":type(exc).__name__}
+    international_rows=[r for r in international.get("sources",[])
+                        if r.get("read_status")=="READ" and r.get("excerpt")
+                        and r.get("id") and not r.get("duplicate_of")][:8]
+    for row in international_rows:row["excerpt"]=row["excerpt"][:3200]
     save(OUT/"inputs.json",{
        "baseline_commit":BASE,"restored_branch_sha":os.getenv("GITHUB_SHA",""),
        "model":MODEL,"source_date":"2026-12-22","cases":CASES,
        "public_research":{"status":public.get("status"),"readable_sources":len(public_rows),
           "sources":[{"id":r["id"],"title":r.get("title"),"url":r.get("url"),"read_status":r.get("read_status")} for r in public_rows],
           "attempt_count":len(public.get("attempts",[]))},
+       "international_research":{"status":international.get("status"),
+         "readable_sources":len(international_rows),
+         "titles":[r.get("title") for r in international_rows[:8]]},
        "pdf_parse":{"file":parsed,"sections":len(sections),"text_extracted":True},
        "sources":{
            "01_natural_reasoning":[],"02_no_statistics":[],"03_qualitative_comparison":[],
            "04_live_www":public_rows,
            "05_pdf_plus_www":synthetic_sources+public_rows,
            "06_followup_context":synthetic_sources+public_rows,
-           "07_explicit_numerical":numeric
+           "07_explicit_numerical":numeric,
+           "08_international_www":international_rows,
+           "09_difficult_retrieval":public_rows
        }
     })
     print("LIVEQA_PREPARED="+json.dumps({"public_status":public.get("status"),"readable_www":len(public_rows),"pdf_sections":len(sections),"model":MODEL},ensure_ascii=False))

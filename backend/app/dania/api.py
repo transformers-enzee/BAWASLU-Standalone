@@ -21,7 +21,7 @@ from . import radar
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
 from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse,adaptive_www,recent_news,research_quality
 from app.ai4.core import profile_context
-from . import state,web,engine,claim_evidence,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,provincial_series,statistical_leads,public_chart_recovery,research_budget as budget
+from . import state,web,engine,claim_evidence,export,persistence,response_actions,charts,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -462,10 +462,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     state.clear_private_active(user,conversation_id,grant)
     before=state.turns(user,conversation_id,grant)
     attached=state.attachments_for(user,conversation_id,grant)
-    # Only unattached general research opts into the richer statistical intent.
-    # KD has already returned above; attachment/reference rules stay unchanged.
-    with statistics.general_intent(cfg["mode"]=="GENERAL_RESEARCH" and not attached):
-        return _general_chat(body,user,db,grant,cfg,before,attached,edited_draft)
+    return _general_chat(body,user,db,grant,cfg,before,attached,edited_draft)
 
 def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     conversation_id=body.get("conversationId")
@@ -561,19 +558,6 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             public={"status":"PUBLIC_QUERY_BLOCKED","sources":[],"as_of":None,"attempts":[]}
         elif discourse_valid:
             public_question=public_discourse.discovery_query(cfg["question"],discourse_period)
-    statistical_turn=(not sentiment_turn and not discourse_turn and cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and use_tools and statistics.requested(public_question))
-    chart_intent=(not sentiment_turn and not discourse_turn and cfg["mode"]=="GENERAL_RESEARCH" and not attached
-                  and not charts.NO_CHART.search(cfg["question"])
-                  and (statistics.requested(cfg["question"]) or charts.visual_requested(cfg["question"])))
-    # Public chart metadata is usable in mixed mode as well, but the specialized
-    # Web-only retrieval/replacement paths must never replace saved findings.
-    chart_first=chart_intent and cfg["source_mode"]!="SMARTRADAR_ONLY"
-    cfg["chart_first"]=chart_first
-    cfg["chart_intent"]=chart_intent
-    if statistical_turn:
-        cfg["_statistical_deadline"]=time.monotonic()+budget.REQUEST_SECONDS
-        if not attached and web.historical_statistics(public_question,cfg["today"]):
-            cfg["recent"]=False
     if cfg["source_mode"]!="SMARTRADAR_ONLY":
         if use_tools:
             if recent_news_turn:
@@ -613,16 +597,6 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                     except Exception as exc:
                         LOG.warning("DANIA public discourse research unavailable: %s",type(exc).__name__)
                         public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
-            elif statistical_turn:
-                try:
-                    if adaptive_turn:
-                        with adaptive_www.context():public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
-                    else:public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
-                except Exception as exc:
-                    # Research failure does not crash the authorized chat; no
-                    # fake evidence and no private source substitution.
-                    LOG.warning("DANIA statistical research unavailable: %s",type(exc).__name__)
-                    public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
             elif mixed_mode:
                 try:
                     # A slow public branch must not prevent the saved-data branch
@@ -652,15 +626,8 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     # when fresh WWW discovery/readability failed. Never merge saved records
     # or previous AI prose into the public evidence packet.
     if (use_tools and cfg["mode"]=="GENERAL_RESEARCH" and
-            not sentiment_turn and not discourse_turn and not statistical_turn):
+            not sentiment_turn and not discourse_turn):
         public=_recover_related_public_sources(cfg,before,attached,public)
-    # Public historical tables may fill missing periods, only after a real
-    # web research attempt and within the original Web-only permission scope.
-    if statistical_turn and not attached and key and not web.foreign_jurisdiction(public_question) and web.safe_for_public(public_question) and os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() not in ("off","false","no","0"):
-        public=statistical_archive.augment(public,public_question,cfg["today"])
-        public=bawaslu_series.augment(public,public_question,cfg["today"])
-        public=bawaslu_violation_series.augment(public,public_question,cfg["today"])
-        public=provincial_series.augment(public,public_question,cfg["today"])
     if cfg["source_mode"]!="WEB_ONLY":
         if use_tools:
             if sentiment_turn:
@@ -753,19 +720,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                         "draft":edited_draft,
                         "source_ids":[x["id"] for x in combined][:16],
                         "mode":last.get("mode") if last else "GENERAL_RESEARCH"})
-    verified_population=None
-    if statistical_turn and not attached:
-        verified_population=statistical_series.population(combined,cfg["question"],cfg["today"],engine.general_response_language(cfg))
-    verified_dpt=None
-    if statistical_turn and not attached and statistical_archive.eligible_question(cfg["question"])=="dpt":
-        candidate_dpt=charts.recover_national_dpt(combined,cfg["question"],engine.general_response_language(cfg))
-        if candidate_dpt and sum(bool(r[2]) for r in candidate_dpt["table"]["rows"])>=2:
-            verified_dpt=candidate_dpt
-    verified_bawaslu=bawaslu_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) if statistical_turn and not attached and not web.foreign_jurisdiction(public_question) else None
-    monthly_scope=statistical_leads.monthly_request(cfg["question"]) if statistical_turn and not attached and not web.foreign_jurisdiction(public_question) else None
-    verified_violations=((monthly_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) if monthly_scope else provincial_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) or bawaslu_violation_series.recover(combined,cfg["question"],engine.general_response_language(cfg)))
-                         if statistical_turn and key and not attached and not web.foreign_jurisdiction(public_question) else None)
-    verified_series=bool(sentiment_turn or discourse_turn or verified_population or verified_dpt or verified_bawaslu or verified_violations)
+    verified_series=bool(sentiment_turn or discourse_turn)
     if sentiment_turn:
         language=engine.general_response_language(cfg)
         credentials=(key,model,base)
@@ -825,14 +780,6 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             LOG.warning("DANIA public discourse processing unavailable: %s",type(exc).__name__)
             discourse_diagnostics={"status":"CLASSIFIER_UNAVAILABLE","period":discourse_period,"groups":{},"requested_groups":[],"retrieval_status":public["status"],"readable_pages":sum(r.get("read_status")=="READ" for r in combined)}
         generated,discourse_charts,status=public_discourse.answer(discourse_diagnostics,language,cfg["question"])
-    elif verified_population:
-        generated,status=verified_population[0],"COMPLETE" if not verified_population[2] else "PARTIAL"
-    elif verified_bawaslu:
-        generated,status=verified_bawaslu[0],"COMPLETE" if len(verified_bawaslu[1]["points"])==7 and re.search(r"\b(?:prevention|pencegahan)\b",cfg["question"],re.I) else "PARTIAL"
-    elif verified_violations:
-        generated,status=verified_violations[0],"PARTIAL" if verified_violations[1].get("missing_periods") or verified_violations[1].get("partial_coverage") else "COMPLETE"
-    elif verified_dpt:
-        generated,status=verified_dpt,"COMPLETE" if all(r[2] for r in verified_dpt["table"]["rows"]) else "PARTIAL"
     elif recent_news_turn and not public.get("read_count"):
         generated,status=recent_news.fallback(public,engine.general_response_language(cfg)),"PARTIAL"
     elif use_tools and cfg["source_mode"]=="SMARTRADAR_ONLY" and not saved:
@@ -846,7 +793,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     # An independent completeness pass prevents the synthesis model from silently
     # abandoning individual parts of a broad user question.
     multi_part=len(cfg.get("research_dimensions") or [])>1 or bool(web.BROAD.search(cfg["question"]))
-    if not verified_series and use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>24):
+    if not verified_series and use_tools and key and multi_part and status=="COMPLETE":
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
         missing_evidence=answer_audit.get("missing_requests") or []
@@ -855,10 +802,10 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             cfg,generated,combined)
         missing=list(dict.fromkeys(
             missing_evidence+buried_findings+unused_observations))
-        if missing and (not statistical_turn or budget.request_remaining(cfg)>22):
+        if missing:
             # If the model already received the evidence but relegated useful
             # figures to caveats, rewrite first: no redundant paid search.
-            if cfg["source_mode"]=="WEB_ONLY" and missing_evidence and not statistical_turn:
+            if cfg["source_mode"]=="WEB_ONLY" and missing_evidence:
                 known={str(s.get("url") or "").split("#")[0] for s in combined}
                 # Worldwide scope is authorized for this Web Only turn.
                 # Do not change the shared KD/other-mode scope contract.
@@ -905,7 +852,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             if revision_status=="COMPLETE":
                 generated=revised
                 cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
-                if not statistical_turn or budget.request_remaining(cfg)>12:answer_audit=engine.review_scope(cfg,generated,key,model,base)
+                answer_audit=engine.review_scope(cfg,generated,key,model,base)
                 buried=(engine.main_answer_evidence_gaps(generated)+
                         engine.undiscussed_comparative_observations(
                             cfg,generated,combined))
@@ -936,7 +883,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     else:
         generated=engine.repair_answer_language(generated,cfg,key,model,base)
     # Completeness must describe the final version, not a pre-translation draft.
-    if generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>12):
+    if generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE":
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
     mixed_fallback=False
@@ -969,22 +916,9 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             if status=="COMPLETE":status="PARTIAL"
         if mixed_fallback:warnings.append("A verified saved-record summary was retained after incomplete AI synthesis.")
     grounded_fallback=verified_series
-    if statistical_turn and not isinstance(generated,dict):
-        generated=charts.recover_national_dpt(combined,cfg["question"],engine.general_response_language(cfg))
-        if generated:
-            grounded_fallback=True
-            status="PARTIAL"
-            warnings.append("AI synthesis was unavailable; only independently matched official national-register figures are presented.")
     answer=engine.sanitize(generated,combined,cfg,"NOT_SELECTED" if sentiment_turn or discourse_turn else public["status"])
     if recent_news_turn:
         answer,status=recent_news.finalize(answer,public,cfg,status)
-    if statistical_turn and not attached and not any(charts.eligible(row) for row in combined):
-        diagnostic=web.statistical_shortfall(public,engine.general_response_language(cfg))
-        if diagnostic:
-            answer["body"]=diagnostic
-            answer["table"]={"title":"","columns":[],"rows":[]}
-            answer["source_ids"]=[]
-            answer["follow_up_suggestions"]=[]
     mixed_status=None
     if mixed_mode:
         mixed_status=mixed_sources.status(answer,combined[:40],saved,radar_warnings,attempted=use_tools)
@@ -1016,95 +950,6 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         if not verified_series and not mixed_fallback and not (mixed_mode and status=="PARTIAL"):
             warnings.append("DANIA AI answer generation is unavailable ("+status+
                             "); no fabricated source-based reply was substituted.")
-    # Optional presentation metadata only; no retrieval, model call or new facts.
-    # Build from the FINAL answer and the same permission-filtered source set
-    # that will be persisted and delivered. A chart error cannot lose the answer.
-    if not sentiment_turn and not discourse_turn and (status=="COMPLETE" or grounded_fallback or ((statistical_turn or chart_intent or (cfg["mode"]=="GENERAL_RESEARCH" and not attached and statistics.evidence_comparison(cfg["question"]))) and status=="PARTIAL")) and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
-        visual=[]
-        candidate=generated.get("charts") if isinstance(generated,dict) else []
-        language=engine.general_response_language(cfg)
-        try:
-            if cfg["source_mode"]=="SMARTRADAR_ONLY":candidate=[]
-            visual=(statistical_series.chart_for_answer(answer,verified_population,cfg["question"],language) if verified_population
-                    else charts.build(answer,combined[:40],cfg["question"],language,candidate))
-            if verified_bawaslu and not charts.NO_CHART.search(cfg["question"]):visual=[verified_bawaslu[1]]
-            if verified_violations and not charts.NO_CHART.search(cfg["question"]):visual=[verified_violations[1]]
-            if not visual and statistical_turn and not verified_population and not verified_bawaslu and not verified_violations and not attached and not statistical_series._COMPLEX.search(cfg["question"]) and not charts.NO_CHART.search(cfg["question"]):
-                recovery=charts.recover_national_dpt(combined,cfg["question"],language)
-                if recovery:
-                    recovered=engine.sanitize(recovery,combined,cfg,public["status"])
-                    visual=charts.build(recovered,combined[:40],cfg["question"],language)
-                    if visual:
-                        answer["table"]=recovered["table"]
-                        answer["body"]=recovered["body"]
-                        answer["source_ids"]=recovered["source_ids"]
-        except Exception as exc:
-            LOG.info("DANIA original chart rejected: %s",type(exc).__name__)
-        # Independent public fallback: a rejected or malformed optional model
-        # proposal cannot suppress a valid alternative. Use the SAME retained
-        # source catalog that the browser and saved turn will display.
-        # Recovery may also be warranted by a genuinely analytical question
-        # whose answer contains a numeric table/proposal, even without a
-        # recognized statistical keyword. The same source-native validators
-        # still require exact cited observations. Never recover from saved
-        # records through a public validator or combine incompatible datasets.
-        evidence_driven=(cfg["mode"]=="GENERAL_RESEARCH" and not attached
-                         and statistics.evidence_comparison(cfg["question"])
-                         and bool((answer.get("table") or {}).get("rows") or candidate))
-        if (chart_first or evidence_driven) and cfg["source_mode"]!="SMARTRADAR_ONLY" and not monthly_scope and not verified_bawaslu and not verified_population and not verified_violations:
-            try:
-                public_rows=[r for r in combined[:40] if str(r.get("type","")).startswith("PUBLIC_")]
-                if mixed_mode:
-                    # Keep authorized saved aggregate visuals and public
-                    # visuals distinct. Never trade one source group for the other.
-                    saved_visual=[c for c in visual if c.get("monitoring")]
-                    public_visual=[c for c in visual if not c.get("monitoring")]
-                    if not public_visual:
-                        public_visual=public_chart_recovery.preferred_classification(answer,public_rows,cfg["question"],language)
-                        if not public_visual:
-                            public_visual=public_chart_recovery.recover(answer,public_rows,cfg["question"],language,candidate,evidence_driven=evidence_driven)
-                        if not public_visual:
-                            public_visual=charts.official_column_chart(answer,public_rows,cfg["question"],language)
-                    visual=([saved_visual[0],public_visual[0]] if saved_visual and public_visual else (saved_visual+public_visual)[:2])
-                else:
-                    # Preserve the proven Web-only precedence for conflicting
-                    # official classifications and explicit chart type requests.
-                    preferred=public_chart_recovery.preferred_classification(answer,public_rows,cfg["question"],language)
-                    if preferred:visual=preferred
-                    elif not visual:
-                        visual=public_chart_recovery.recover(answer,public_rows,cfg["question"],language,candidate,evidence_driven=evidence_driven)
-                        if not visual:visual=charts.official_column_chart(answer,public_rows,cfg["question"],language)
-                    elif charts.distribution_requested(cfg["question"]) and not any(c["type"]=="doughnut" for c in visual):
-                        distribution=public_chart_recovery.recover(answer,public_rows,cfg["question"],language,candidate,evidence_driven=evidence_driven)
-                        if distribution and distribution[0]["type"]=="doughnut":visual=distribution
-                    elif charts.LINE_REQUEST.search(cfg["question"]) and not any(c["type"]=="line" for c in visual):
-                        timeline=public_chart_recovery.recover(answer,public_rows,cfg["question"],language,candidate,evidence_driven=evidence_driven)
-                        if timeline and timeline[0]["type"]=="line":visual=timeline
-            except Exception as exc:
-                LOG.info("DANIA public chart recovery rejected: %s",type(exc).__name__)
-        try:
-            if monthly_scope and not verified_violations:visual=[]  # Never substitute annual or unrelated observations for monthly totals.
-            if cfg["mode"]=="GENERAL_RESEARCH" and not attached:visual=charts.prefer_type(visual,cfg["question"])
-            if visual:
-                charts.explain_annual(answer,visual,language)
-                answer["charts"]=visual
-        except Exception as exc:
-            LOG.info("DANIA chart presentation rejected: %s",type(exc).__name__)
-    # Presentation only for general answers with a validated chart, including
-    # preexisting SmartRadar charts. No changes to SmartRadar retrieval or scope.
-    chart_presentation=chart_intent or (cfg["mode"]=="GENERAL_RESEARCH" and not attached and bool(answer.get("charts")) and not charts.NO_CHART.search(cfg["question"]))
-    if chart_presentation and not answer.get("draft"):
-        if answer.get("charts"):
-            answer["visual_primary"]=True
-        # Keep raw numeric rows internally for verification and exports; do
-        # not render a duplicate table in the main chart-oriented answer.
-        if (answer.get("charts") or charts.visual_requested(cfg["question"])) and not charts.table_requested(cfg["question"]):
-            answer["hide_statistical_table"]=True
-        if chart_intent and charts.visual_requested(cfg["question"]) and not answer.get("charts"):
-            chart_note={"English":"No comparable chart dataset could be independently verified from the cited evidence; no unverified figures were plotted.",
-                        "Indonesian":"Data yang sebanding untuk grafik belum dapat diverifikasi dari sumber yang dikutip; angka yang tidak terverifikasi tidak ditampilkan.",
-                        "Malay":"Data setanding untuk carta belum dapat disahkan daripada sumber yang dipetik; angka yang tidak disahkan tidak dipaparkan."}.get(engine.general_response_language(cfg))
-            if chart_note and chart_note not in answer["open_questions"]:answer["open_questions"].append(chart_note)
     if sentiment_turn and sentiment_charts and not charts.NO_CHART.search(cfg["question"]):
         answer["charts"]=sentiment_charts
         answer["visual_primary"]=False
@@ -1113,8 +958,6 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         answer["charts"]=discourse_charts
         answer["visual_primary"]=False
         answer["hide_statistical_table"]=not charts.table_requested(cfg["question"])
-    if statistical_turn or any(s.get("basis")==statistical_archive.BASIS for s in combined):
-        statistical_archive.note(answer,combined,engine.general_response_language(cfg))
     if adaptive_turn:
         special="sentiment" if sentiment_turn else "discourse" if discourse_turn else None
         metrics=sentiment_diagnostics.get("public",{}) if sentiment_turn else discourse_diagnostics if discourse_turn else None
@@ -1153,7 +996,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             cfg["mode"]=="GENERAL_RESEARCH" and
             cfg["source_mode"]=="WEB_ONLY" and use_tools
             and public.get("source_reader_verified") is True
-            and not (statistical_turn or verified_series or grounded_fallback)):
+            and not (verified_series or grounded_fallback)):
         # Deterministically sourced statistical series already pass the
         # established numeric/denominator/chart validators. The generative
         # claim reviewer must not discard those verified outputs or any

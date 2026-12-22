@@ -258,6 +258,7 @@ def _legacy_finalize(answer,cfg,public,rows,status,credentials,*,special=None,me
     if (not special and status=="COMPLETE"
             and not cfg.get("_dania_bawaslu_web_required")
             and public.get("status")=="READ_SOURCES_AVAILABLE"
+            and not _needs_external_evidence(cfg)
             and not (statistics.requested(q) or cfg.get("recent"))):
         return answer,status,None
     evidence=contextual_findings(rows,q,language,credentials,cfg["today"],period=period,
@@ -521,7 +522,9 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
         # research methodology. No fabricated citations are introduced.
         original=(raw or {}).get("body") if isinstance(raw,dict) else ""
         if not original:original=answer.get("body") or ""
-        if not special and status=="COMPLETE" and len(str(original).split())>=75:
+        if (not special and status=="COMPLETE"
+                and not _needs_external_evidence(cfg)
+                and len(str(original).split())>=75):
             if not re.search(r"\b(?:research basis|dasar analisis|search failed|"
                  r"no verified source|tidak tersedia sumber|unavailable)\b",
                  str(original),re.I):

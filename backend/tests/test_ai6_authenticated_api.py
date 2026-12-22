@@ -145,3 +145,20 @@ def test_authentication_ready_but_database_not_provisioned(monkeypatch):
     finally:
         app.dependency_overrides.pop(get_db,None)
         engine.dispose()
+
+
+
+def test_showcase_preflight_requires_identity_and_model(fixture,monkeypatch):
+    client,engine,users=fixture
+    assert client.get("/api/ai-6/readiness").status_code==401
+    ready=client.get("/api/ai-6/readiness",headers=auth(users[0]))
+    assert ready.status_code==200
+    assert ready.json()=={"assistant":"AI-6","status":"READY","model_configured":True,
+       "persistence":"READY","research_scope":"PUBLIC_WEB_ONLY",
+       "internal_sources":False,"actions_executed":False}
+    monkeypatch.delenv("OPENAI_API_KEY",raising=False)
+    not_ready=client.get("/api/ai-6/readiness",headers=auth(users[0]))
+    assert not_ready.status_code==200
+    assert not_ready.json()["status"]=="MODEL_NOT_CONFIGURED"
+    monkeypatch.setenv("BAWASLU_AI6_ENABLED","false")
+    assert client.get("/api/ai-6/readiness",headers=auth(users[0])).status_code==404

@@ -114,3 +114,15 @@ def hybrid_saved_rename(saved_id: str, body: dict, user: User = Depends(current_
 def hybrid_saved_delete(saved_id: str, user: User = Depends(current_user),
                         db: Session = Depends(get_db)):
     return hybrid_history.delete_saved(db, user, require_ai6(db, user), saved_id)
+
+
+@router.get("/readiness")
+def hybrid_readiness(user: User = Depends(current_user),
+                     db: Session = Depends(get_db)):
+    """Authenticated, read-only showcase preflight. Never expose secrets."""
+    require_ai6(db, user)
+    ready = bool(os.getenv("OPENAI_API_KEY", "").strip())
+    return {"assistant": "AI-6", "status": "READY" if ready else "MODEL_NOT_CONFIGURED",
+            "model_configured": ready, "persistence": "READY",
+            "research_scope": "PUBLIC_WEB_ONLY", "internal_sources": False,
+            "actions_executed": False}

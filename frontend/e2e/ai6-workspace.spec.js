@@ -9,6 +9,7 @@ async function mock(page,calls){
  await page.route('**/api/ai-6/**',route=>{
   const p=new URL(route.request().url()).pathname,m=route.request().method();
   const reply=data=>route.fulfill({json:data});
+  if(p==='/api/ai-6/readiness'&&m==='GET')return reply({status:'READY',model_configured:true,persistence:'READY'});
   if(p==='/api/ai-6/saved'&&m==='GET')return reply({saved_chats:saved});
   if(p==='/api/ai-6/chat'&&m==='POST'){const b=route.request().postDataJSON();calls.push(b);saved=[first];return reply(answer(b));}
   if(p==='/api/ai-6/saved/saved-1'&&m==='GET')return reply({id:first.id,conversation_id:cid,title:first.title,messages:[{role:'user',text:'Original question'},{role:'assistant',data:answer({conversationId:cid,mode:'GENERAL_RESEARCH'})}]});
@@ -53,4 +54,29 @@ test('AI-6 shows unsupported knowledge modes honestly',async({page})=>{
  await expect(page.getByText('Public WWW only')).toBeVisible();
  await expect(page.getByText('Knowledge Depository and internal SmartRadar retrieval are not connected to AI-6 yet.')).toBeVisible();
  await expect(page.getByTestId('ai6-page').getByText('How can I help you today?')).toBeVisible();
+});
+
+test('AI-6 preflight prevents failed showcases when model setup is incomplete',async({page})=>{
+ await page.route('**/api/ai-6/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/ai-6/readiness')return route.fulfill({json:{status:'MODEL_NOT_CONFIGURED',model_configured:false}});
+  if(path==='/api/ai-6/saved')return route.fulfill({json:{saved_chats:[]}});
+  throw Error('Unexpected request while preflight disabled: '+path);
+ });
+ await page.goto(fixture);
+ await expect(page.getByTestId('ai6-readiness')).toContainText('model credentials are not configured');
+ await page.getByLabel('Ask AI-6',{exact:true}).fill('Explain public oversight');
+ await expect(page.getByTestId('ai6-send')).toBeDisabled();
+});
+test('AI-6 supports Enter-to-send and preserves Shift+Enter multiline input',async({page})=>{
+ const calls=[];await mock(page,calls);await page.goto(fixture);
+ await expect(page.getByTestId('ai6-readiness')).toContainText('Ready for public research');
+ const textarea=page.getByLabel('Ask AI-6',{exact:true});
+ await textarea.fill('Explain public oversight');
+ await textarea.press('Shift+Enter');
+ await textarea.type('with a public source');
+ await expect(textarea).toHaveValue('Explain public oversight\\nwith a public source');
+ await textarea.press('Enter');
+ await expect(page.getByTestId('ai6-answer')).toHaveCount(1);
+ expect(calls).toHaveLength(1);
 });

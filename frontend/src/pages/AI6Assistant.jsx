@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {useOutletContext} from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
-import {BookOpen,Check,ChevronDown,Globe2,History,Loader2,MessageSquare,Plus,Search,Send,ShieldCheck,Sparkles,Trash2,Pencil} from 'lucide-react';
+import {BookOpen,Check,ChevronDown,Globe2,History,Loader2,MessageSquare,Plus,Search,Send,ShieldCheck,Sparkles,Trash2,Pencil,Copy} from 'lucide-react';
 import '../components/dania/workspace.css';
 
 /* DANIA visual vocabulary; AI-6 has distinct API, chat state and persistence. */
@@ -43,8 +43,19 @@ function Markdown({value,sources}){
 }
 function Answer({result}){
  const a=result?.answer||{},sources=result?.sources||[];
+ const [copyState,setCopyState]=useState('');
+ async function copyAnswer(){
+  try{
+   if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');
+   await navigator.clipboard.writeText([a.title,a.body,a.draft].filter(Boolean).join('\\n\\n'));
+   setCopyState('Copied');
+  }catch{setCopyState('Copy unavailable')}
+ }
  return <article className="dania-response space-y-3 rounded-xl border border-slate-200 bg-white p-4 md:p-5" data-testid="ai6-answer">
-  <p className="flex items-center gap-2 text-sm font-semibold text-[#173950]"><Sparkles size={16}/> AI-6 · {result.mode==='BAWASLU_ACTION'?'BAWASLU Action':'General Research'}</p>
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <p className="flex items-center gap-2 text-sm font-semibold text-[#173950]"><Sparkles size={16}/> AI-6 · {result.mode==='BAWASLU_ACTION'?'BAWASLU Action':'General Research'}</p>
+   <button type="button" data-testid="ai6-copy-answer" onClick={copyAnswer} className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs text-[#173950] hover:bg-slate-50"><Copy size={13}/>{copyState||'Copy answer'}</button>
+  </div>
   {a.title&&<h3 className="text-lg font-semibold text-[#173950]">{a.title}</h3>}
   <div className="dania-rich-answer" data-testid="ai6-answer-body"><Markdown value={a.body} sources={sources}/></div>
   {!!a.draft&&<section className="rounded-lg bg-slate-50 p-3"><strong>Draft for human review</strong><div className="dania-rich-answer"><Markdown value={a.draft} sources={sources}/></div></section>}
@@ -68,6 +79,7 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
  const [question,setQuestion]=useState(''),[mode,setMode]=useState('GENERAL_RESEARCH'),[busy,setBusy]=useState(false);
  const [historyOpen,setHistoryOpen]=useState(true),[search,setSearch]=useState(''),[loading,setLoading]=useState(true);
  const [error,setError]=useState(''),[historyError,setHistoryError]=useState(''),[saveStatus,setSaveStatus]=useState('Ready');
+ const [readiness,setReadiness]=useState(null);
  const pending=useRef(null);
  const filtered=saved.filter(x=>String(x.title||'').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
  async function reload(){
@@ -76,6 +88,8 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
  }
  useEffect(()=>{
   let active=true;
+  request('/readiness').then(r=>{if(active)setReadiness(r)})
+   .catch(e=>{if(active)setReadiness({status:'UNAVAILABLE',detail:e.message})});
   request('/saved').then(r=>{if(active)setSaved(r.saved_chats||[]);})
    .catch(e=>{if(active)setHistoryError('Could not load AI-6 chat history: '+e.message)})
    .finally(()=>{if(active)setLoading(false)});
@@ -112,7 +126,7 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
  }
  async function send(e){
   e.preventDefault();
-  if(busy||!allowed||!question.trim())return;
+  if(busy||!allowed||readiness?.status!=='READY'||!question.trim())return;
   const text=question.trim();
   if(!pending.current||pending.current.question!==text||pending.current.cid!==cid)pending.current={id:makeId(),question:text,cid};
   setBusy(true);setError('');setSaveStatus('Saving…');
@@ -120,7 +134,16 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
    const r=await request('/chat',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({conversationId:cid,requestId:pending.current.id,question:text,mode,
      actionMode:workspace==='MANAGEMENT'?'MANAGEMENT':'OPERATIONAL',sourceMode:'WEB_ONLY'})});
-   if(!r.answer){setError('AI-6 answer unavailable ('+(r.synthesis_status||'unknown')+'); retry your question.');setSaveStatus('Ready');return;}
+   if(!r.answer){
+    const reason={
+     CURRENT_EVIDENCE_UNAVAILABLE:'No readable current sources were found. Try a broader question or verify the source directly.',
+     MODEL_TIMEOUT:'The answer model timed out. Please retry your question.',
+     MODEL_NOT_CONFIGURED:'The AI model is not configured. Ask the administrator to check the server credentials.',
+     MODEL_NETWORK_ERROR:'The answer service is temporarily unreachable. Retry after checking connectivity.'
+    };
+    setError(reason[r.synthesis_status]||'AI-6 could not complete this answer ('+(r.synthesis_status||'unavailable')+'). Your question is preserved for retry.');
+    setSaveStatus('Ready');return;
+   }
    setMessages(old=>[...old,{role:'user',text},{role:'assistant',data:r}]);
    setQuestion('');pending.current=null;
    if(r.save_status==='SAVED'&&r.saved_chat_id){setSavedId(r.saved_chat_id);setSaveStatus('Saved');await reload();}
@@ -139,6 +162,9 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
     <span data-testid="ai6-save-indicator" className="inline-flex items-center gap-1 text-xs"><Check size={14}/>{saveStatus==='Saved'?'Saved automatically':saveStatus==='Saving…'?'Saving…':saveStatus==='Could not save'?'Not saved':'Auto-save on'}</span>
    </div>
   </header>
+  {readiness&&<div data-testid="ai6-readiness" role="status" className={'rounded-lg border p-3 text-xs '+(readiness.status==='READY'?'border-emerald-200 bg-emerald-50 text-emerald-900':'border-amber-200 bg-amber-50 text-amber-900')}>
+   {readiness.status==='READY'?'Ready for public research · AI-5-powered answers · private AI-6 history':readiness.status==='MODEL_NOT_CONFIGURED'?'AI-6 is not ready: the model credentials are not configured.': 'AI-6 is not ready: '+(readiness.detail||'Please verify the private chat database.')}
+  </div>}
   {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
   <div data-testid="ai6-layout" className={'dania-workspace-grid '+(historyOpen?'dania-history-open':'')}>
    <aside className="dania-history-panel rounded-xl border bg-white p-3" hidden={!historyOpen} data-testid="ai6-history-panel">
@@ -176,9 +202,11 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
     <section className="dania-composer sticky bottom-2 rounded-xl border bg-white p-3 shadow-md">
      {!!messages.length&&<p data-testid="ai6-chat-save-banner" role="status" className="mb-2 flex items-center gap-1 text-xs text-slate-600"><ShieldCheck size={14}/>{saveStatus==='Saved'?'Conversation saved automatically':saveStatus==='Could not save'?'Warning: this answer is not fully saved':'Your AI-6 history is private'}</p>}
      <form onSubmit={send} className="space-y-2"><label htmlFor="ai6-question" className="text-xs font-semibold">Ask AI-6</label>
-      <textarea id="ai6-question" aria-label="Ask AI-6" maxLength={3200} rows={3} value={question} disabled={busy} onChange={e=>{setQuestion(e.target.value);if(pending.current?.question!==e.target.value.trim())pending.current=null}} placeholder="Ask anything about public information…" className="w-full rounded-lg border p-3 text-sm"/>
-      <div className="flex items-center justify-between"><span className="inline-flex items-center gap-1 text-xs text-slate-500"><BookOpen size={14}/> Public evidence only</span>
-       <button type="submit" data-testid="ai6-send" disabled={busy||!question.trim()} className="intel-button inline-flex items-center gap-2"><Send size={15}/> Send</button></div>
+      <textarea id="ai6-question" aria-label="Ask AI-6" maxLength={3200} rows={3} value={question} disabled={busy} onChange={e=>{setQuestion(e.target.value);if(pending.current?.question!==e.target.value.trim())pending.current=null}}
+       onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent?.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}}
+       placeholder="Ask anything about public information…" className="w-full rounded-lg border p-3 text-sm"/>
+      <div className="flex items-center justify-between"><span className="inline-flex items-center gap-1 text-xs text-slate-500"><BookOpen size={14}/> Public evidence only · Shift+Enter for a new line</span>
+       <button type="submit" data-testid="ai6-send" disabled={busy||readiness?.status!=='READY'||!question.trim()} className="intel-button inline-flex items-center gap-2"><Send size={15}/> Send</button></div>
      </form>
     </section>
    </section>

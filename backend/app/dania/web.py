@@ -12,7 +12,7 @@ import secrets
 from datetime import datetime,timezone
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import httpx
 from app.unified_ai.web import safe_url,read_page,official
 from app.unified_ai.contract import safe_for_public
@@ -802,9 +802,23 @@ def plan_dimensions(question,key,model,base):
     return dimensions or _fallback_dimensions(question)
 
 
+def _source_identity(url):
+    """Deduplicate analytics URL variants without changing meaningful queries.
+
+    Removes only tracking keys, not legal document IDs, language selectors,
+    page parameters, or other meaningful query values.
+    """
+    parts=urlsplit(str(url or "").split("#")[0])
+    query=urlencode([(k,v) for k,v in parse_qsl(parts.query,keep_blank_values=True)
+                     if not k.lower().startswith("utm_") and
+                     k.lower() not in ("fbclid","gclid","msclkid")])
+    return urlunsplit((parts.scheme.lower(),parts.netloc.lower(),
+                       parts.path.rstrip("/") or "/",query,""))
+
+
 def _select_candidates(buckets,already,limit,statistical_pages=False):
-    """Reserve page slots across dimensions before filling them with extra results."""
-    selected=[];seen=set(already)
+    """Reserve slots across distinct documents, not duplicate tracking URLs."""
+    selected=[];seen={_source_identity(url) for url in already}
     for i in range(max((len(rows) for _,rows in buckets),default=0)):
         for label,rows in buckets:
             if len(selected)>=limit:break
@@ -817,13 +831,14 @@ def _select_candidates(buckets,already,limit,statistical_pages=False):
             hint=re.search(r'#page=(\d{1,4})(?:$|&)',raw,re.I) if statistical_pages else None
             page=int(hint[1]) if hint and 1<=int(hint[1])<=5000 else None
             if not safe_url(url):continue
-            if url in seen:
+            identity=_source_identity(url)
+            if identity in seen:
                 if page:
                     for existing in selected:
-                        if existing["url"]==url:
+                        if _source_identity(existing["url"])==identity:
                             existing["page_hints"]=list(dict.fromkeys(existing.get("page_hints",[])+[page]))[:2]
                 continue
-            seen.add(url)
+            seen.add(identity)
             selected.append({**row,"url":url,"search_dimensions":[label],**({"page_hints":[page]} if page else {})})
         if len(selected)>=limit:break
     return selected

@@ -216,3 +216,27 @@ def test_bounded_semantic_review_tries_late_claims_not_only_early_paragraphs():
     assert any("Alpha14" in x for x in inspected),(
         "The final paragraphs must get an independent source check")
     assert trace["verified_attributions"]==0
+
+
+def test_attachment_followup_reuses_previously_read_public_pages_without_new_search():
+    from app.dania import api
+    question=("For the same uploaded document and the previously cited "
+              "BAWASLU public sources, explain how officers should handle "
+              "incomplete evidence while distinguishing training guidance "
+              "from official rules.")
+    cfg={**CFG,"question":question,"recent":False,"reference_turn_id":None}
+    old={"source_mode":"WEB_ONLY","mode":"GENERAL_RESEARCH",
+         "used_saved":False,"used_attachment":True,"used_public":True,
+         "sources":[PDF,WEB]}
+    # Reuse is permitted only because the document is still active and the
+    # cited public page is independently READ with an accessible URL.
+    assert api.NEW_EXTERNAL.search(question)
+    assert api._CITED_EXISTING_PUBLIC.search(question)
+    assert api.needs_tools(cfg,old,[PDF]) is False
+    assert api.adaptive_www.applies(cfg,[PDF],False) is False
+    requested=dict(cfg,question="Find new official public sources about the same uploaded document.")
+    assert api.needs_tools(requested,old,[PDF]) is True
+    unverifiable=dict(old,sources=[PDF,dict(WEB,read_status="SNIPPET_ONLY")])
+    assert api.needs_tools(cfg,unverifiable,[PDF]) is True
+    no_prior=dict(cfg,question="Based on uploaded PDF and official public BAWASLU sources, explain complaint handling.")
+    assert api.needs_tools(no_prior,None,[PDF]) is True

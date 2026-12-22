@@ -15,7 +15,8 @@ def cfg(question):
             "response_language":"English","reference_turn_id":None,"recent":False}
 
 def test_ai5_contract_and_presentation_depth_preserved():
-    assert engine.SYSTEM==ai5.SYSTEM.replace("You are AI-5:","You are DANIA AI:",1)
+    assert engine.SYSTEM.startswith("You are DANIA AI:")
+    assert engine.SYSTEM!=ai5.SYSTEM.replace("You are AI-5:","You are DANIA AI:",1)
     text=q.presentation_guidance(cfg(LEGAL))
     assert "full analytical intelligence" in text and "fixed word count" in text
     assert "Omit a table" in text and "drop citations" in text

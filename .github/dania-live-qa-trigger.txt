@@ -1,2 +1,3 @@
-DANIA Build 199.9 vs restored Dev3 live model comparison.
-QA-only execution; synthetic fixtures and public sources; no image publication or production deploy.
+DANIA original Build 199.9 vs restored Dev3 live comparison retry.
+QA fixture correction only: include required recent=False when sanitizing both historical and restored responses.
+Dedicated dania-live-qa credential; no production deployment or Docker publication.

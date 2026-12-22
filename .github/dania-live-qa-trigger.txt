@@ -1,0 +1,2 @@
+DANIA Build 199.9 vs restored Dev3 live model comparison.
+QA-only execution; synthetic fixtures and public sources; no image publication or production deploy.

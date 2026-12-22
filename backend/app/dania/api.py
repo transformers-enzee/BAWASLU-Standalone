@@ -73,9 +73,9 @@ EXPLICIT_REVERIFY=re.compile(
 # Referring to previously READ public sources is not a request to run WWW
 # discovery again. Unlike a new search, this keeps page-level provenance.
 _CITED_EXISTING_PUBLIC=re.compile(
-    r"\\b(?:previously|earlier|already|prior)\\s+"
-    r"(?:cited|read|verified)(?:\\s+[A-Za-z-]+){0,5}\\s+"
-    r"(?:public|official)\\s+sources?\\b",re.I)
+    r"\b(?:previously|earlier|already|prior)\s+"
+    r"(?:cited|read|verified)(?:\s+[A-Za-z-]+){0,5}\s+"
+    r"(?:public|official)\s+sources?\b",re.I)
 
 def _reusable_prior_public_evidence(prior):
     return bool(prior and any(

@@ -172,10 +172,10 @@ def test_long_article_digests_trigger_synthesis_even_when_word_count_is_high():
     article_style=(
         "**Source 1: First publication**\n\n"+
         ("The first publication notes that reports can be recorded and "
-         "supported with documents. [[WEB-A]] ")*7+
+         "supported with documents. [[WEB-A]] ")*12+
         "\n\n**Article 2: Second publication**\n\n"+
         ("The second publication describes coordination and possible "
-         "referrals to another office. [[WEB-B]] ")*7)
+         "referrals to another office. [[WEB-B]] ")*12)
     raw={**SHORT,"body":article_style,"source_ids":["WEB-A","WEB-B"]}
     assert len(article_style.split())>130
     assert explanation_quality.narrative_issues(raw,CFG,SOURCES)

@@ -298,8 +298,17 @@ def create_saved(db,user,grant,conversation_id,title,draft_revisions=None):
 def open_saved(db,user,grant,chat_id):
     row=_owned(db,user,chat_id)
     turns=_assert_current_scope(row,grant,db,user)
-    # Replace expired/in-process state; never replay extracted attachment text.
-    state.restore(user,row.conversation_id,grant,turns[-state.MAX_TURNS:])
+    # Reading a saved chat must not destroy an active, owner-scoped session:
+    # restore() clears uploaded file evidence, making a PDF follow-up turn
+    # unexpectedly fall into the fresh Web-only verification path.
+    # Only keep the live session if it already contains every persisted turn.
+    # Missing/expired sessions still restore the sanitized durable snapshot,
+    # never the original uploaded bytes or extracted attachment passages.
+    active_ids={t.get("turn_id") for t in state.history_turns(
+        user,row.conversation_id,grant)}
+    saved_ids={t.get("turn_id") for t in turns}
+    if not saved_ids or not saved_ids.issubset(active_ids):
+        state.restore(user,row.conversation_id,grant,turns[-state.MAX_TURNS:])
     return _view(row,True,grant,db,user)
 
 

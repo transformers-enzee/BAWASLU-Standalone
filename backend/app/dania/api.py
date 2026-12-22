@@ -70,6 +70,13 @@ EXPLICIT_REVERIFY=re.compile(
     r"find (?:new|more|additional) sources|search again|"
     r"periksa (?:lagi|sumber)|verifikasi ulang)\b",re.I)
 
+# Referring to previously READ public sources is not a request to run WWW
+# discovery again. Unlike a new search, this keeps page-level provenance.
+_CITED_EXISTING_PUBLIC=re.compile(
+    r"\\b(?:previously|earlier|already|prior)\\s+"
+    r"(?:cited|read|verified)(?:\\s+[A-Za-z-]+){0,5}\\s+"
+    r"(?:public|official)\\s+sources?\\b",re.I)
+
 def _reusable_prior_public_evidence(prior):
     return bool(prior and any(
         isinstance(row,dict)
@@ -231,6 +238,19 @@ def needs_tools(cfg,prior,attached):
                 or (cfg["source_mode"]=="WEB_SMARTRADAR" and MIXED_OPERATIONAL.search(q))
                 or (prior is None and re.match(r"^\s*ringkas(?:lah|kan)?\b", q, re.I))):
             return True
+        return False
+    if (attached and prior and cfg.get("source_mode")=="WEB_ONLY"
+            and cfg.get("mode")=="GENERAL_RESEARCH"
+            and _CITED_EXISTING_PUBLIC.search(q)
+            and not cfg.get("recent") and not cfg.get("reference_turn_id")
+            and not EXPLICIT_REVERIFY.search(q)
+            and not web.foreign_jurisdiction(q)
+            and any(claim_evidence._eligible(row)
+                    for row in prior.get("sources",[])
+                    if isinstance(row,dict))):
+        # Keep exactly the independently READ prior public pages and active
+        # PDF sections. This is not an exemption from citation verification:
+        # post-synthesis strict quote review still sees the same READ passages.
         return False
     if attached and ATTACHMENT_ONLY.search(q) and not NEW_EXTERNAL.search(q):
         return False

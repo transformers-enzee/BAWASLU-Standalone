@@ -1,1 +1,1 @@
-Phase 3 final QA retry. All real PDF HTTP stages passed; repaired stage-name summary; finish normal-user HTTP scenarios and baseline comparison. [qa-only] no Docker publication or deploy.
+Phase 3 single post-development live acceptance: ODIHR international WWW retrieval, saved PDF followups, strict paragraph review, grouped citation normalization, source-dependent no-evidence guard. Compare Build 199.9. [qa-only] No deployment or image publication.

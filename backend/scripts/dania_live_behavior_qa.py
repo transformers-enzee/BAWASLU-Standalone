@@ -116,11 +116,17 @@ def evaluate_variant(variant,backend_root):
                 sanitized=engine.sanitize(raw,sources,cfg,"READ_SOURCES_AVAILABLE" if sources else "NOT_NEEDED")
             else:sanitized={}
             citation_alignment=None
+            semantic_citation_audit=None
             if variant=="restored" and isinstance(sanitized,dict):
-                from app.dania import citation_consistency
+                from app.dania import citation_consistency,citation_semantics
                 sanitized,citation_alignment=citation_consistency.refine(sanitized,sources)
+                sanitized,semantic_citation_audit=citation_semantics.refine(
+                    sanitized,sources,cfg,
+                    (os.environ["OPENAI_API_KEY"],MODEL,URL),
+                    permitted_ids=set(engine.model_trace(cfg,sources)["source_ids"]))
         except Exception as exc:
             raw=None;sanitized={};status="QA_EXCEPTION_"+type(exc).__name__
+            citation_alignment=None;semantic_citation_audit=None
         body=str(sanitized.get("body") or "")
         draft=str(sanitized.get("draft") or "")
         citations=list(dict.fromkeys(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",body+" "+draft)))
@@ -131,7 +137,8 @@ def evaluate_variant(variant,backend_root):
           "citation_ids":citations,"citation_ids_valid":set(citations).issubset(eligible),
           "source_count":len(sources),"charts":len((sanitized.get("charts") or [])),
           "answer_has_chart_language":bool(re.search(r"\b(?:chart|graph|grafik|statistical analysis|statistical summary)\b",body,re.I)),
-          "citation_alignment":citation_alignment}
+          "citation_alignment":citation_alignment,
+          "semantic_citation_audit":semantic_citation_audit}
         results.append(entry)
         if cid=="05_pdf_plus_www":
             history=[{"question":question,"answer":body[:4000],
@@ -143,6 +150,7 @@ def evaluate_variant(variant,backend_root):
           "citation_ids_valid":entry["citation_ids_valid"],
           "charts":entry["charts"],
           "citation_alignment":citation_alignment,
+          "semantic_citation_audit":{k:v for k,v in (semantic_citation_audit or {}).items() if k!="attributions"},
           "answer_excerpt":body[:2600]
         },ensure_ascii=False))
     save(OUT/(variant+".json"),{"variant":variant,"model":MODEL,"results":results})

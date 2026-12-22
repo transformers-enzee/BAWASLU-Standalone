@@ -72,31 +72,32 @@ def test_scope_metric_and_read_status_mismatch_do_not_plot():
     assert charts.number('6,24')==6.24
 
 
-def test_year_targeted_retrieval_and_missing_year_followup(monkeypatch):
-    _,_,q=sample();queries=[]
-    monkeypatch.setattr(web,'plan_dimensions',lambda *_:[{'name':'Trend','query':q}])
-    def discover(query,*args):
+def test_general_www_retrieves_explicit_years_without_forcing_statistical_recovery(monkeypatch):
+    _,_,q=sample()
+    queries=[]
+    monkeypatch.setattr(web,'plan_dimensions',lambda *_:[{'name':'Requested comparison','query':q}])
+    rows=[{'url':'https://kpu.go.id/reports/'+year,'title':'Synthetic '+year,'indonesia_only':True}
+          for year in ('2014','2019','2024')]
+    def discover(query,*_):
         queries.append(query)
-        focus=next((y for y in ('2014','2019','2024') if 'focus only on '+y in query),None)
-        if not focus:return {'status':'FOUND','rows':[]}
-        if focus=='2014' and 'alternate official' not in query:return {'status':'FOUND','rows':[]}
-        return {'status':'FOUND','rows':[{'url':'https://kpu.go.id/reports/'+focus,'title':'Synthetic '+focus,'indonesia_only':True}]}
-    monkeypatch.setattr(web,'discover',discover)
-    def read(row,*_):
-        year=int(row['url'].rsplit('/',1)[-1])
-        return dict(row,**{k:v for k,v in source(year,'100.000.000','WEB-STAT-'+str(year)).items() if k not in ('url','title','id')})
-    monkeypatch.setattr(web,'read_statistical_page',read)
-    def coverage(dims,pages,*_):
-        return [{'name':d['name'],'status':'MISSING' if d['name'].endswith('2014') and not any(p['url'].endswith('2014') for p in pages) else 'COVERED','reason':'Synthetic evidence'} for d in dims]
-    monkeypatch.setattr(web,'evaluate_coverage',coverage)
+        return {'status':'FOUND','rows':rows}
+    monkeypatch.setattr(web,'scoped_discover',discover)
+    def read(item,*_):
+        year=int(item['url'].rsplit('/',1)[-1])
+        return {**item,**{k:v for k,v in source(year,'100.000.000','WEB-STAT-'+str(year)).items()
+                          if k not in ('url','title')}}
+    monkeypatch.setattr(web,'read_page',read)
+    monkeypatch.setattr(web,'evaluate_coverage',lambda dims,*_:[
+        {'name':d['name'],'status':'COVERED','reason':'Synthetic independently read pages'}
+        for d in dims])
     result=web.research(q,'synthetic','model','https://example.invalid','2026-12-17',recent=False)
-    assert len([d for d in result['dimensions'] if 'statistical observation' in d['name']])==3
-    assert any('focus only on 2014' in x and 'alternate official' in x for x in queries)
+    assert result['status']=='READ_SOURCES_AVAILABLE'
     assert {row['url'].rsplit('/',1)[-1] for row in result['sources']}=={'2014','2019','2024'}
     assert all(x['read_status']=='READ' for x in result['sources'])
-    assert all(x['status']=='COVERED' for x in result['coverage'])
+    assert all('focus only on ' not in query and 'alternate official statistical' not in query
+               for query in queries)
+    assert all('statistical observation' not in d['name'].lower() for d in result['dimensions'])
     assert statistics.year_dimensions('Explain procedures under regulations 2019 and 2024')==[]
-
 
 def test_reader_preserves_short_numeric_cells_and_spreadsheet_values():
     html=b'<html><title>Statistical data</title><table><tr><th>Year</th><th>Population</th></tr><tr><td>2019</td><td>1234567</td></tr><tr><td>2024</td><td>2345678</td></tr></table></html>'

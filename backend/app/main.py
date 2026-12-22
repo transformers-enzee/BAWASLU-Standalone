@@ -133,6 +133,11 @@ def start_dania_screening_recovery():
             threading.Event().wait(30)
     threading.Thread(target=cycle,name='dania-screening-recovery',daemon=True).start()
 
+def application_startup_tables():
+    """AI-6 requires an explicit, reviewed schema setup; no implicit DDL."""
+    return [table for table in Base.metadata.sorted_tables if table.name != 'ai6_saved_chats']
+
+
 @app.on_event('startup')
 def startup():
     import logging  # Keep module bound before the read-only early return.
@@ -140,19 +145,17 @@ def startup():
     if os.getenv('BAWASLU_STARTUP_READ_ONLY', '').strip().lower() in ('1', 'true', 'yes'):
         logging.getLogger(__name__).info('BAWASLU read-only startup: automatic DB writes and background workers skipped')
         return
-    Base.metadata.create_all(engine)
+    Base.metadata.create_all(engine, tables=application_startup_tables())
     # Publicly exposed Supabase database schemas must not expose the banner table
     # through the PostgREST Data API; all access is via authenticated FastAPI.
     if engine.dialect.name == 'postgresql':
         from sqlalchemy import text
         with engine.begin() as conn:
             conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
-            conn.execute(text('ALTER TABLE ai6_saved_chats ENABLE ROW LEVEL SECURITY'))
             # Ordinary PostgreSQL test databases need not define Supabase roles.
             for db_role in ('anon', 'authenticated'):
                 if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():
                     conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM ' + db_role))
-                    conn.execute(text('REVOKE ALL ON ai6_saved_chats FROM ' + db_role))
     from .db import SessionLocal
     db=SessionLocal()
     try:

@@ -1,0 +1,147 @@
+"""Authenticated AI-6 HTTP + private SQLite persistence regression.
+
+Real FastAPI auth and API dependencies; synthetic data and mocked model only.
+No Supabase, live web calls, or Render changes.
+"""
+import json
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.main import app
+from app.db import Base,get_db
+from app.models import User,SessionToken,AccessGrant
+from app.ai6 import chat,history
+from app.ai5.persistence import AI5SavedChat
+from app.dania.persistence import DANIASavedChat
+
+
+@pytest.fixture
+def fixture(monkeypatch):
+    monkeypatch.setenv("BAWASLU_AI6_ENABLED","true")
+    monkeypatch.setenv("BAWASLU_STARTUP_READ_ONLY","1")
+    monkeypatch.setenv("OPENAI_API_KEY","synthetic-only")
+    engine=create_engine("sqlite://",connect_args={"check_same_thread":False},poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    users=[]
+    with Session(engine) as session:
+        for i in (1,2):
+            user=User(email=f"ai6-http-{i}@example.invalid",full_name=f"Test officer {i}",password_hash="fixture")
+            session.add(user);session.flush()
+            session.add(AccessGrant(user_id=user.id,access_role="National Analyst",
+                geographic_scope="Nationwide",status="Active",
+                permissions_json=json.dumps({"view_intelligence":True})))
+            token=f"ai6-fixture-token-{i}"
+            session.add(SessionToken(token=token,user_id=user.id))
+            users.append({"id":user.id,"token":token})
+        session.commit()
+    def get_fixture_db():
+        with Session(engine) as session:yield session
+    def research(*args,**kwargs):
+        return {"status":"READ_SOURCES_AVAILABLE","sources":[{
+            "id":"WEB-FIXTURE-1","type":"PUBLIC_REPORT","read_status":"READ",
+            "title":"Fixture page","url":"https://example.org/fixture",
+            "excerpt":"Synthetic evidence solely for the offline test"}]}
+    def synthesize(cfg,sources,status,scope,key,model,base,*,history=()):
+        return {"title":"Synthetic public answer","body":"A fixture finding [[WEB-FIXTURE-1]].",
+            "draft":"","table":{"title":"","columns":[],"rows":[]},
+            "open_questions":[],"source_ids":["WEB-FIXTURE-1"]},"COMPLETE"
+    monkeypatch.setattr(chat.research,"collect_public",research)
+    monkeypatch.setattr(chat.reasoning,"synthesize",synthesize)
+    app.dependency_overrides[get_db]=get_fixture_db
+    try:
+        with TestClient(app) as client:yield client,engine,users
+    finally:
+        app.dependency_overrides.pop(get_db,None)
+        engine.dispose()
+
+
+def auth(user):return {"Authorization":"Bearer "+user["token"]}
+
+
+def question(cid=None,rid=None):
+    return {"conversationId":cid or str(uuid.uuid4()),
+            "requestId":rid or str(uuid.uuid4()),
+            "question":"Explain impartial election observation",
+            "sourceMode":"WEB_ONLY","mode":"GENERAL_RESEARCH"}
+
+
+def test_real_auth_and_isolated_saved_history(fixture):
+    client,engine,users=fixture
+    first,other=users
+    assert client.get("/api/ai-6/saved").status_code==401
+    req=question()
+    r=client.post("/api/ai-6/chat",headers=auth(first),json=req)
+    assert r.status_code==200,r.text
+    result=r.json()
+    assert result["assistant"]=="AI-6" and result["save_status"]=="SAVED"
+    sid=result["saved_chat_id"]
+    replay=client.post("/api/ai-6/chat",headers=auth(first),json=req)
+    assert replay.status_code==200 and replay.json()["saved_chat_id"]==sid
+    assert replay.json()["turn_id"]==result["turn_id"]
+    assert replay.json()["synthesis_status"]=="SAVED_SNAPSHOT"
+    assert client.get("/api/ai-6/saved",headers=auth(other)).json()["saved_chats"]==[]
+    assert client.get("/api/ai-6/saved/"+sid,headers=auth(other)).status_code==404
+    view=client.get("/api/ai-6/saved/"+sid,headers=auth(first))
+    assert view.status_code==200 and view.json()["message_count"]==2
+    assert view.json()["messages"][1]["data"]["saved_chat_id"]==sid
+    assert "Synthetic evidence solely" not in str(view.json())
+    with Session(engine) as session:
+        assert session.query(history.AI6SavedChat).count()==1
+        assert session.query(AI5SavedChat).count()==0
+        assert session.query(DANIASavedChat).count()==0
+    amended={**req,"mode":"BAWASLU_ACTION"}
+    assert client.post("/api/ai-6/chat",headers=auth(first),json=amended).status_code==409
+
+
+def test_rename_delete_access_revocation_and_flag(fixture,monkeypatch):
+    client,engine,users=fixture
+    first,other=users
+    r=client.post("/api/ai-6/chat",headers=auth(first),json=question())
+    assert r.status_code==200
+    sid=r.json()["saved_chat_id"]
+    path="/api/ai-6/saved/"+sid
+    assert client.patch(path,headers=auth(other),json={"title":"Other title"}).status_code==404
+    renamed=client.patch(path,headers=auth(first),json={"title":"  AI-6 revised title "})
+    assert renamed.status_code==200 and renamed.json()["title"]=="AI-6 revised title"
+    with Session(engine) as session:
+        session.query(AccessGrant).filter_by(user_id=first["id"]).update({"status":"Inactive"})
+        session.commit()
+    assert client.get(path,headers=auth(first)).status_code==403
+    with Session(engine) as session:
+        session.query(AccessGrant).filter_by(user_id=first["id"]).update({"status":"Active"})
+        session.commit()
+    monkeypatch.setenv("BAWASLU_AI6_ENABLED","false")
+    assert client.get(path,headers=auth(first)).status_code==404
+    assert client.get("/api/ai-5/saved",headers=auth(first)).status_code==200
+    monkeypatch.setenv("BAWASLU_AI6_ENABLED","true")
+    assert client.delete(path,headers=auth(first)).json()["ok"] is True
+    assert client.get(path,headers=auth(first)).status_code==404
+
+
+def test_authentication_ready_but_database_not_provisioned(monkeypatch):
+    monkeypatch.setenv("BAWASLU_AI6_ENABLED","true")
+    monkeypatch.setenv("BAWASLU_STARTUP_READ_ONLY","1")
+    engine=create_engine("sqlite://",connect_args={"check_same_thread":False},poolclass=StaticPool)
+    Base.metadata.create_all(engine,tables=[User.__table__,SessionToken.__table__,AccessGrant.__table__])
+    with Session(engine) as session:
+        user=User(email="ai6-missing@example.invalid",full_name="Fixture",password_hash="fixture")
+        session.add(user);session.flush()
+        session.add(AccessGrant(user_id=user.id,access_role="National Analyst",
+            geographic_scope="Nationwide",status="Active",permissions_json='{"view_intelligence":true}'))
+        session.add(SessionToken(token="ai6-missing-table-token",user_id=user.id))
+        session.commit()
+    def get_fixture_db():
+        with Session(engine) as session:yield session
+    app.dependency_overrides[get_db]=get_fixture_db
+    try:
+        with TestClient(app) as client:
+            r=client.get("/api/ai-6/saved",headers={"Authorization":"Bearer ai6-missing-table-token"})
+            assert r.status_code==503 and "not provisioned" in r.json()["detail"]
+    finally:
+        app.dependency_overrides.pop(get_db,None)
+        engine.dispose()

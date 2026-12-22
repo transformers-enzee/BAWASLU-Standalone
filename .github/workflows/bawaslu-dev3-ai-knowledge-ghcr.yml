@@ -123,6 +123,33 @@ jobs:
         run: |
           python3 -m compileall -q app/dania app/ai5
           python3 -m pytest -q tests/test_dania*.py tests/test_ai5*.py
+      - name: Validate AI-6 authenticated HTTP and SQLite persistence
+        working-directory: backend
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          BAWASLU_STARTUP_READ_ONLY: "1"
+          OPENAI_API_KEY: ""
+        run: python3 -m pytest -q tests/test_ai6_authenticated_api.py
+      - name: Test isolated AI-6 private schema
+        working-directory: backend
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          DANIA_KNOWLEDGE_QA_DATABASE_URL: "postgresql+psycopg://postgres:synthetic-ci-only@127.0.0.1:5432/dania_ci"
+          BAWASLU_AI6_DISPOSABLE_PG: "YES"
+          OPENAI_API_KEY: ""
+        run: python3 -m pytest -q tests/test_ai6_database_readiness.py
+      - name: Generate review-only AI-6 schema SQL
+        working-directory: backend
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          OPENAI_API_KEY: ""
+        run: python3 -m scripts.generate_ai6_private_schema ../ai6-private-schema.sql
+      - name: Upload AI-6 private schema artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai6-private-schema-review-only
+          path: ai6-private-schema.sql
+          if-no-files-found: error
       - name: Check DANIA frontend registration contract
         run: node frontend/scripts/test-dania-registration.mjs
       - name: Generate offline DANIA development schema

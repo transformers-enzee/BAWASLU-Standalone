@@ -369,9 +369,42 @@ def official_answer_gate(answer,cfg,rows,status):
         else "VERIFIED_PARTIAL"}
 
 
+def _needs_external_evidence(cfg):
+    """Only explicit source-dependent Web-only questions must fail closed.
+
+    Ordinary advice and writing requests still use Build 199.9 synthesis
+    without requiring an irrelevant WWW citation.
+    """
+    if (cfg.get("mode")!="GENERAL_RESEARCH"
+            or cfg.get("source_mode")!="WEB_ONLY"):
+        return False
+    q=str(cfg.get("question") or "")
+    return bool(
+        cfg.get("recent") or cfg.get("_dania_bawaslu_web_required")
+        or re.search(
+            r"\b(?:bawaslu|osce|odihr|international|worldwide|global|"
+            r"malaysia|indonesia|indonesian|official|cite|citation|citations|"
+            r"sources?|references?|verify|verification|legal|laws?|"
+            r"regulations?|statutes?|mandatory|deadline|data|statistics|"
+            r"reports?|research|studies|published|terbaru|"
+            r"sumber|rujukan|peraturan|undang|bukti)\b",
+            q,re.I))
+
+
 def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=None,period=None,raw=None):
     """Only WEB_ONLY General Research uses this quality recovery layer."""
     metrics=metrics or {}
+    if (special is None and not any(readable(row) for row in rows)
+            and _needs_external_evidence(cfg)
+            and public.get("status") not in ("NOT_NEEDED","NOT_SELECTED",
+                                            "PUBLIC_QUERY_BLOCKED","INVALID_PERIOD")):
+        # A drafted memo or table from the model is not evidence. Previously
+        # answer['draft'] bypassed the no-source gate and released unsupported
+        # international/legal claims as a COMPLETE answer. Remove only that
+        # bypass; do not alter the original synthesis or source reader.
+        return _legacy_finalize(
+            {**answer,"draft":"","charts":[]},cfg,public,rows,status,
+            credentials,special=special,metrics=metrics,period=period,raw=raw)
     if (special=="sentiment" or public.get("status") in
         ("NOT_NEEDED","NOT_SELECTED","PUBLIC_QUERY_BLOCKED","INVALID_PERIOD")
         or not web.safe_for_public(cfg.get("question","")) or answer.get("charts")

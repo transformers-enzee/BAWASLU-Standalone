@@ -1,0 +1,92 @@
+name: DANIA Original Brain Restoration QA (No Deploy)
+on:
+  push:
+    branches:
+      - fix/dania-restore-original-brain-20261222
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  restoration-and-regression:
+    name: Exact history and offline regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OPENAI_API_KEY: ""
+      SOCIALCRAWL_API_KEY: ""
+      DATABASE_URL: "sqlite:///:memory:"
+      PYTHONPATH: "."
+      CI: "true"
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Parse restored DANIA source
+        run: python -m compileall -q app/dania
+      - name: Verify exact historical brain and no Statistics prompt routing
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          base='67d03251f431186f2e9e5eadd26247ed2596ddbc'
+          def before(path):
+              return subprocess.check_output(['git','show',base+':'+path],text=True)
+          def now(path):
+              return (Path('..')/path).read_text()
+          def block(text,start,end):
+              return text[text.index(start):text.index(end,text.index(start))]
+          engine_path='backend/app/dania/engine.py'
+          old,new=before(engine_path),now(engine_path)
+          original=block(old,'# Shared by DANIA','def _text(payload):')
+          assert block(new,'# Shared by DANIA','def _text(payload):').startswith(original)
+          original_schema=block(old,'def _schema():','# Shared by DANIA').replace('def _schema():','def _schema(public_charts=False):')
+          assert block(new,'def _schema(public_charts=False):','# Shared by DANIA')==original_schema
+          assert 'CHART_GUIDANCE' not in new and 'chart_guidance' not in new
+          assert 'statistics.requested' not in new and '"charts":chart_schema' not in new
+          op='backend/app/dania/knowledge/orchestrator.py'
+          a,b=before(op),now(op)
+          for start,end in [
+              ('DOCUMENT_DEPTH_GUIDANCE=','AUDIT_SYSTEM='),
+              ('PASSAGE_ANSWER_SYSTEM=','PASSAGE_REVIEW_SYSTEM='),
+              ('MIXED_PASSAGE_ANSWER_SYSTEM=','MIXED_PASSAGE_REVIEW_SYSTEM='),
+              ('PRESENTATION_SYSTEM=','PRESENTATION_REVIEW_SYSTEM=')]:
+              assert block(b,start,end)==block(a,start,end),(start,end)
+          api=now('backend/app/dania/api.py')
+          web=now('backend/app/dania/web.py')
+          for removed in ('statistics.general_intent','statistical_turn','chart_first','chart_intent','statistical_series.population','bawaslu_series.recover'):
+              assert removed not in api,removed
+          for removed in ('statistics.requested(','statistical_leads.leads(','read_statistical_page('):
+              assert removed not in web,removed
+          assert 'claim_evidence.audit(' in api
+          assert 'saved_research(' in api
+          assert 'web.research(' in api
+          assert 'adaptive_www.recover(' in web
+          for protected in ('backend/app/ai5/engine.py','backend/app/dania/knowledge/chat.py','backend/app/dania/radar.py'):
+              current=now(protected)
+              old_sha=subprocess.check_output(['git','rev-parse','463cb0cb2477192a634a0d01b509560cb3a1c0ad:'+protected],text=True).strip()
+              new_sha=subprocess.check_output(['git','hash-object','../'+protected],text=True).strip()
+              assert old_sha==new_sha,protected
+          print('PASS: exact historical prompt/schema, no forced Statistics routing, protected modules unchanged')
+          PY
+      - name: Install backend requirements
+        run: python -m pip install -r requirements.txt
+      - name: Run relevant offline non-Statistics regressions
+        run: |
+          python -m pytest -q \
+            tests/test_dania_citations_1998.py \
+            tests/test_dania_auto_history_v1834.py \
+            tests/test_dania_knowledge_depository.py \
+            tests/test_dania_www_source_policy_v2031.py \
+            tests/test_dania_www_evidence_v2032.py \
+            tests/test_dania_www_provider_v2023.py \
+            tests/test_dania_official_www_v2025.py

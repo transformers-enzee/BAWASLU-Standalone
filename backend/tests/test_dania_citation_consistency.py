@@ -74,13 +74,16 @@ def test_model_written_inline_citations_and_reference_list_are_unchanged():
     assert trace["markers_added"]==0
 
 
-def test_numbered_official_rule_must_match_both_identifiers():
-    text="Peraturan Bawaslu Nomor 7 Tahun 2022 governs the handling of alleged election-violation reports."
-    out,_=citations.refine(body(text,[WWW["id"]]),[WWW])
+def test_only_verbatim_legal_title_is_attributed_not_an_inferred_procedure():
+    title="Peraturan Bawaslu Nomor 7 Tahun 2022 tentang Penanganan Temuan dan Laporan Pelanggaran Pemilu."
+    out,_=citations.refine(body(title,[WWW["id"]]),[WWW])
     assert "[[WEB-SYNTHETIC-1]]" in out["body"]
-    bad=text.replace("2022","2025")
-    out,_=citations.refine(body(bad,[WWW["id"]]),[WWW])
-    assert out["body"]==bad
+    unsupported="Peraturan Bawaslu Nomor 7 Tahun 2022 mandates immediate imprisonment of complaint authors."
+    out,_=citations.refine(body(unsupported,[WWW["id"]]),[WWW])
+    assert out["body"]==unsupported
+    wrong=title.replace("2022","2025")
+    out,_=citations.refine(body(wrong,[WWW["id"]]),[WWW])
+    assert out["body"]==wrong
 
 
 def test_explicit_citations_survive_followup_history_and_unchanged_generation_prompt():

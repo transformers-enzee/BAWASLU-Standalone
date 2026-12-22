@@ -41,7 +41,7 @@ def prepare():
         print("LIVEQA_STATUS=BLOCKED_MISSING_LLM_CREDENTIAL")
         return 3
     sys.path.insert(0,str(ROOT/"backend"))
-    from app.dania import web, attachments
+    from app.dania import web, attachments, adaptive_www
     from reportlab.pdfgen import canvas
     import io, uuid
     text=[
@@ -82,10 +82,14 @@ def prepare():
         for row in public_rows:row["excerpt"]=row["excerpt"][:3200]
     international={"status":"NOT_ATTEMPTED","sources":[],"attempts":[]}
     try:
-        international=web.research(
-            "OSCE ODIHR election observation handbook impartiality transparency "
-            "observation method international guidance",
-            os.environ["OPENAI_API_KEY"],MODEL,URL,"2026-12-22",False)
+        # This fixture must use the same Web-only worldwide routing context
+        # as /api/dania-ai/chat; the legacy direct reader otherwise excludes
+        # non-Indonesian publishers even for an explicitly OSCE/ODIHR query.
+        with adaptive_www.context():
+            international=web.research(
+                "OSCE ODIHR election observation handbook impartiality transparency "
+                "observation method international guidance",
+                os.environ["OPENAI_API_KEY"],MODEL,URL,"2026-12-22",False)
     except Exception as exc:
         international={"status":"PUBLIC_RESEARCH_EXCEPTION","sources":[],
                        "attempts":[],"error_type":type(exc).__name__}

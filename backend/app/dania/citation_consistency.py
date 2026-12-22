@@ -11,7 +11,7 @@ _NUM=re.compile(r"(?<!\w)\d[\d.,]*\d(?!\w)|(?<!\w)\d(?!\w)")
 _WORD=re.compile(r"[^\W_]+",re.UNICODE)
 _SPLIT=re.compile(r"(?<=[.!?])(\s+)(?=[A-Z])")
 _REFERENCES=re.compile(r"^\s*(?:#{1,6}\s*|\*\*|__)?(?:sources|references|sumber|rujukan)(?::|\s*)(?:\*\*|__)?\s*$",re.I)
-_HEADER=re.compile(r"^\s*(?:\*\*|#{1,6}\s*)(.+?)(?:\*\*)?:?\s*$")
+_HEADER=re.compile(r"^\s*(?:\*\*([^*\n]{5,110})\*\*|#{1,4}\s+([^\n]{5,110}))\s*:?\s*$")
 _ATTACHMENT_LABEL=re.compile(r"\b(?:attached|uploaded|synthetic|test document|test guidance|training note|internal test)\b",re.I)
 _STOP=set("""the a an and are as at be by for from has have if in into is it its
 law must not of on or our per should such that the their these this those to
@@ -35,28 +35,18 @@ def _literal_match(claim,excerpt):
     if len(words)<8 or len(reference)<10:return False
     important={w for w in words if len(w)>=3 and w not in _STOP}
     shared={w for w in reference if w in important}
-    if len(important)<5 or len(shared)<5 or len(shared)/len(important)<0.62:
+    if len(important)<5 or len(shared)<5 or len(shared)/len(important)<0.85:
         return False
     if not (_ngrams(words,5)&_ngrams(reference,5)):return False
     numbers=_NUM.findall(claim)
     return all(n in set(_NUM.findall(excerpt)) for n in numbers)
 
 
-def _numbered_law_match(claim,source):
-    """Only an explicitly named numbered instrument also present in a READ excerpt."""
-    if not re.search(r"\b(?:law|act|regulation|peraturan|perbawaslu|undang)\b",claim,re.I):
-        return False
-    numbers=set(_NUM.findall(claim))
-    if len(numbers)<2 or not numbers.issubset(set(_NUM.findall(source.get("excerpt") or ""))):
-        return False
-    return bool(re.search(r"\bbawaslu\b",claim,re.I)
-                and re.search(r"\bbawaslu\b",str(source.get("title") or "")+" "+str(source.get("excerpt") or ""),re.I))
-
 
 def _candidate_source(claim,eligible):
     if _TAG.search(claim):return None
     matches=[sid for sid,row in eligible.items()
-             if _literal_match(claim,row["excerpt"]) or _numbered_law_match(claim,row)]
+             if _literal_match(claim,row["excerpt"])]
     return matches[0] if matches else None
 
 
@@ -90,7 +80,7 @@ def refine(answer,sources):
             inlined+=1;blocks.append(raw);continue
         heading=_HEADER.match(line)
         if heading:
-            if len(attachments)==1 and _ATTACHMENT_LABEL.search(heading.group(1)):
+            if len(attachments)==1 and _ATTACHMENT_LABEL.search(next((g for g in heading.groups() if g), "")):
                 sid=attachments[0]
                 blocks.append(line+f" [[{sid}]]"+eol)
                 inserted.append(sid)
@@ -118,5 +108,5 @@ def refine(answer,sources):
         "sentences_unmatched":unmatched,
         "prior_inline_lines":inlined,
         "source_ids_alone_are_not_proof":True,
-        "method":"literal_excerpt_or_matching_numbered_law_only"
+        "method":"strict_verbatim_excerpt_only"
     }

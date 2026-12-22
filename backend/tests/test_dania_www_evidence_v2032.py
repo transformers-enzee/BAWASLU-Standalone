@@ -128,7 +128,7 @@ def test_other_source_modes_not_changed():
 def test_long_public_answer_uses_two_bounded_strict_claim_review_batches():
     reviewed=[]
     long_source={**SRC,"excerpt":SRC["excerpt"]+" Unrelated background text."*1200}
-    body="\\n\\n".join(
+    body="\n\n".join(
         "Election management bodies face limited funding. [[WEB-A]]"
         for _ in range(10))
     def reviewer(system,packet,schema,name,credentials):
@@ -151,7 +151,7 @@ def test_long_public_answer_uses_two_bounded_strict_claim_review_batches():
 
 
 def test_late_verified_claim_survives_unverified_early_claims():
-    body="\\n\\n".join(
+    body="\n\n".join(
         "Election management bodies face limited funding. [[WEB-A]]"
         for _ in range(10))
     def reviewer(system,packet,schema,name,credentials):
@@ -173,7 +173,7 @@ def test_late_verified_claim_survives_unverified_early_claims():
 
 
 def test_false_evidence_in_second_batch_stays_rejected():
-    body="\\n\\n".join(
+    body="\n\n".join(
         "Election management bodies face limited funding. [[WEB-A]]"
         for _ in range(10))
     def reviewer(system,packet,schema,name,credentials):

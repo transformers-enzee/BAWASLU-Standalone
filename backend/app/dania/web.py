@@ -174,6 +174,23 @@ _GLOBAL_HEALTH=re.compile(
 _GLOBAL_ECONOMY=re.compile(
     r"\b(?:world economy|global econom(?:y|ic)|economic growth|"
     r"global trade|international trade|ekonomi global|ekonomi dunia)\b",re.I)
+# ODIHR/OSCE observation methodology questions are international research
+# even without words such as 'major' or 'challenges'. These predicates only
+# select public research candidates and cannot authorize a factual citation.
+_INTERNATIONAL_OBSERVATION=re.compile(
+    r"\b(?:osce|odihr|international election observation|"
+    r"international election observers?|international electoral observation)\b",re.I)
+_OBSERVATION_TOPIC=re.compile(
+    r"\b(?:election|electoral|observation|observer|impartiality|"
+    r"neutrality|evidence collection|methodology)\b",re.I)
+_ODIHR_OBSERVATION_PAGES=(
+    ("OSCE ODIHR: Election observation methodology",
+     "https://odihr.osce.org/odihr/elections/methodology"),
+    ("OSCE ODIHR: About election observation",
+     "https://odihr.osce.org/odihr/elections/44207"),
+    ("OSCE ODIHR: Election Observation Handbook",
+     "https://odihr.osce.org/odihr/elections/68439"),
+)
 
 # Confirmed public publication URLs. Titles are retrieval hints, NOT facts.
 _WORLDWIDE_PUBLICATIONS=(
@@ -203,11 +220,13 @@ _WORLDWIDE_PUBLICATIONS=(
 
 
 def worldwide_research_question(question):
-    """Worldwide analysis, not a reason to inject BAWASLU-only sources."""
+    """Worldwide analysis and explicit international observation methodology."""
     q=str(question or "")
-    return bool(general_www_active() and _WORLDWIDE_TOPIC.search(q)
-                and _WORLDWIDE_ANALYSIS.search(q)
-                and not bawaslu_official_question(q))
+    return bool(general_www_active() and not bawaslu_official_question(q)
+                and ((_WORLDWIDE_TOPIC.search(q)
+                      and _WORLDWIDE_ANALYSIS.search(q))
+                     or (_INTERNATIONAL_OBSERVATION.search(q)
+                         and _OBSERVATION_TOPIC.search(q))))
 
 
 def worldwide_source_leads(question):
@@ -224,6 +243,12 @@ def worldwide_source_leads(question):
             or foreign_jurisdiction(q)):
         return []
     leads=[]
+    if (_INTERNATIONAL_OBSERVATION.search(q)
+            and _OBSERVATION_TOPIC.search(q)):
+        for title,url in _ODIHR_OBSERVATION_PAGES:
+            if safe_url(url):
+                leads.append({"title":title,"url":url,
+                              "snippet":"","indonesia_only":False})
     for pattern,pages in _WORLDWIDE_PUBLICATIONS:
         if not pattern.search(q):continue
         for title,url in pages:

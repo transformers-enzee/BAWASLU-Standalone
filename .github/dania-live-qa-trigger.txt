@@ -1,1 +1,1 @@
-DANIA citation QA final: explicit PDF + official WWW detection, strict verified only citations, real multipart PDF + saved followup, protected original brain. QA-only no publish or deploy.
+DANIA citation phase-2 live QA: original Build 199.9 vs Dev3 semantic quote verification; real PDF HTTP upload + exact file reattachment + persisted follow-up. [qa-only] no Docker image or deploy.

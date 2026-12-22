@@ -84,7 +84,7 @@ def setup(monkeypatch):
         calls.append(("saved",q,statistics.requested(q)))
         return [SAVE],[]
     def generate(cfg,history,sources,*a):
-        calls.append(("model",cfg["chart_first"],cfg["chart_intent"]))
+        calls.append(("model",cfg.get("chart_first"),cfg.get("chart_intent")))
         ids={r["id"] for r in sources}
         body="\n\n".join(b for sid,b in [(PUBLIC["id"],PUBLIC_BODY),(SAVE["id"],SAVED_BODY)] if sid in ids)
         return {"body":body,"source_ids":list(ids),"table":TABLE if PUBLIC["id"] in ids else {},"charts":[]},"COMPLETE"
@@ -99,24 +99,22 @@ def run(mode,q=RANK):
 @pytest.mark.parametrize("mode,expected",[("WEB_ONLY",{"WEB-2016-QA"}),
     ("WEB_SMARTRADAR",{"WEB-2016-QA","RADAR-SUMMARY-QA2016"}),
     ("SMARTRADAR_ONLY",{"RADAR-SUMMARY-QA2016"})])
-def test_api_implicit_chart_across_modes_without_source_leak(monkeypatch,mode,expected):
+def test_api_does_not_enable_implicit_statistics_across_source_modes(monkeypatch,mode,expected):
     calls=setup(monkeypatch)
     answer=run(mode,RANK if mode=="WEB_ONLY" else IMPLICIT)["answer"]
-    assert answer.get("charts"),answer
-    actual=[{p["source_id"] for p in c["points"]} for c in answer["charts"]]
-    assert all(len(owners)==1 for owners in actual)
-    assert set().union(*actual)==expected
+    assert answer["body"] and not answer.get("charts")
+    assert set(answer.get("source_ids") or [])==expected
     assert ("web" in [c[0] for c in calls])== (mode!="SMARTRADAR_ONLY")
     assert ("saved" in [c[0] for c in calls])== (mode!="WEB_ONLY")
-    assert answer["hide_statistical_table"] and answer["body"]
-    assert all(c[2] for c in calls if c[0] in ("web","saved"))
+    assert all(c[2] is False for c in calls if c[0] in ("web","saved"))
+    assert all(c[1:] == (None,None) for c in calls if c[0]=="model")
     assert not statistics.requested(IMPLICIT) # no leakage into next request/KD
 
-def test_api_weak_question_uses_actual_cited_evidence_but_not_for_incidental_numbers(monkeypatch):
+def test_api_weak_question_stays_qualitative_without_automatic_charts(monkeypatch):
     setup(monkeypatch)
-    assert run("WEB_ONLY",WEAK)["answer"].get("charts")
-    assert not run("WEB_ONLY","Explain the role of BAWASLU in election oversight.")["answer"].get("charts")
-    assert not run("WEB_ONLY",RANK+" Do not show a chart.")["answer"].get("charts")
+    for q in (WEAK,"Explain the role of BAWASLU in election oversight.",RANK+" Do not show a chart."):
+        answer=run("WEB_ONLY",q)["answer"]
+        assert answer["body"] and not answer.get("charts")
 
 def test_api_no_verified_source_has_no_chart(monkeypatch):
     setup(monkeypatch)

@@ -53,7 +53,8 @@ ATTACHMENT_ONLY=re.compile(r"(?:the uploaded|attached (?:document|file)|this fil
                             r"the PDF|this PDF|file terlampir|dokumen terlampir|berkas ini)",re.I)
 NEW_EXTERNAL=re.compile(r"\b(latest|current|recent|verify online|search the web|"
                         r"check official|terbaru|terkini|cek online|"
-                        r"cari di web|update|compare with news)\b",re.I)
+                        r"cari di web|update|compare with news|"
+                        r"(?:official|public) (?:[A-Za-z-]+ ){0,4}(?:sources?|references?|websites?))\b",re.I)
 
 # A challenge or clarification of the previous answer should reuse the
 # prior independently read PUBLIC passages when source permissions match.

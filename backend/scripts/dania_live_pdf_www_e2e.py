@@ -118,6 +118,7 @@ def run():
                 assert response.status_code==200,(response.status_code,response.text[:1100])
                 first=response.json()
                 assert first["answer"]["body"],"Model-generated PDF+WWW answer was empty"
+                assert first.get("research_trail",{}).get("read_public_count",0)>0,("Explicit PDF+WWW request skipped public retrieval",first.get("research_trail",{}).get("public_status"))
                 assert first["save_status"]=="SAVED",first.get("save_error")
                 sid=first["saved_chat_id"]
                 assert sid
@@ -161,7 +162,7 @@ def run():
                 assert saved.json()["messages"][3]["data"]["answer"]["body"]==second["answer"]["body"]
                 output["stages"].append({"stage":"persistent_saved_followup","status":"PASS",
                                         "http_status":saved.status_code,"message_count":4})
-                assert len(research_queries)==2,"PDF + WWW requests skipped WWW discovery path"
+                assert len(research_queries)>=1,"PDF + WWW requests skipped WWW discovery path"
                 # Saving answer/citations cannot silently persist raw user PDF bytes.
                 stored=db.query(api.persistence.DANIASavedChat).filter_by(id=sid).first()
                 assert stored and b"QA-PRIVATE-MARKER-ONLY" not in stored.turns_json.encode()

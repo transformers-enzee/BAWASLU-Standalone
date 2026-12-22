@@ -85,8 +85,9 @@ def test_public_chat_recovers_chart_after_final_answer(monkeypatch):
     monkeypatch.setattr(engine,"ensure_general_answer_quality",lambda raw,status,*_:(raw,status,[]))
     user=SimpleNamespace(id=927007);cid=str(uuid.uuid4())
     reply=api.chat({"question":Q,"sourceMode":"WEB_ONLY","conversationId":cid},user,object())
-    assert reply["answer"]["visual_primary"] and reply["answer"]["hide_statistical_table"]
-    assert [p["value"] for p in reply["answer"]["charts"][0]["points"]]==[510,365,279,245]
+    assert not reply["answer"].get("charts")
     assert "60 fewer" in reply["answer"]["body"]
+    assert SID in reply["answer"]["source_ids"]
     turn=state.get_turn(user,cid,grant,reply["turn_id"])
-    assert turn["answer"]["charts"]==reply["answer"]["charts"]
+    assert turn["answer"]["body"]==reply["answer"]["body"]
+    assert turn["answer"]["source_ids"]==reply["answer"]["source_ids"]

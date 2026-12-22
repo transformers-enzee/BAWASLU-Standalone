@@ -1,1 +1,1 @@
-DANIA citation phase-2 live QA: original Build 199.9 vs Dev3 semantic quote verification; real PDF HTTP upload + exact file reattachment + persisted follow-up. [qa-only] no Docker image or deploy.
+DANIA phase-two citation QA with bounded independent reviewer and verified reattached PDF priority over public history. Build 199.9 baseline unchanged. [qa-only] no image or deployment.

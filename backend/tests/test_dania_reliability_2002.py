@@ -28,7 +28,7 @@ def test_failed_reader_does_not_abort_other_official_results(monkeypatch):
     def read(item,*_):
         if item['url'].endswith('2019'):raise RuntimeError('synthetic corrupt publication')
         return {**item,'read_status':'READ','type':'PUBLIC_OFFICIAL','excerpt':'Synthetic official numerical observation.'}
-    monkeypatch.setattr(web,'read_statistical_page',read)
+    monkeypatch.setattr(web,'read_page',read)
     with budget.limit(1):out=web._read_batch(rows,'Bandingkan jumlah pemilih Pemilu 2019 dan 2024')
     assert out[0]['read_status']=='INACCESSIBLE' and not out[0]['excerpt']
     assert out[1]['read_status']=='READ'
@@ -85,12 +85,13 @@ def _request(monkeypatch,generated,*,research_failure=False,chart_failure=False)
     return api.chat({'question':q,'sourceMode':'WEB_ONLY','conversationId':str(uuid.uuid4())},SimpleNamespace(id=927004),object())
 
 
-def test_original_statistical_request_returns_text_and_chart_after_model_timeout(monkeypatch):
+def test_model_timeout_does_not_force_an_uncited_statistics_template(monkeypatch):
     reply=_request(monkeypatch,False)
     assert reply['synthesis_status']=='PARTIAL'
-    assert '192.100.000' in reply['answer']['body']
-    assert len(reply['answer']['charts'][0]['points'])==2
-    assert reply['answer']['charts'][0]['missing_periods']==['2014']
+    assert reply['answer']['body']
+    assert '192.100.000' not in reply['answer']['body']
+    assert not reply['answer'].get('charts')
+    assert not any(str(s).startswith('WEB-ARCHIVE-') for s in reply['answer'].get('source_ids',[]))
 
 
 def test_optional_chart_exception_retains_complete_answer(monkeypatch):

@@ -233,8 +233,10 @@ def test_odihr_observation_question_reaches_international_primary_sources_only_i
         assert web.worldwide_research_question(q)
         leads=web.worldwide_source_leads(q)
         assert len(leads)>=2
-        assert all(row["url"].startswith("https://odihr.osce.org/")
+        assert all((row["url"].split("/")[2].lower()=="osce.org"
+                    or row["url"].split("/")[2].lower().endswith(".osce.org"))
                    for row in leads)
+        assert len({row["url"].split("/")[2] for row in leads})>=2
         assert not any("bawaslu.go.id" in row["url"] for row in leads)
     # Leads are not evidence: they still require the public safe reader.
     assert not any("excerpt" in row or "read_status" in row for row in leads)

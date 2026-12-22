@@ -1,0 +1,58 @@
+name: DANIA Live Baseline Behaviour Comparison (Isolated, No Deploy)
+
+on:
+  push:
+    branches:
+      - fix/dania-restore-original-brain-20261222
+    paths:
+      - backend/scripts/dania_live_behavior_qa.py
+      - .github/workflows/dania-live-behaviour-qa.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dania-live-behaviour-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      DANIA_QA_MODEL: gpt-4.1-mini
+      DATABASE_URL: sqlite:///:memory:
+      CI: "true"
+    steps:
+      - name: Checkout isolated restoration only
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install application QA dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Check and prepare live comparison fixtures and WWW sources
+        run: python backend/scripts/dania_live_behavior_qa.py --prepare
+      - name: Check out exact original Build 199.9 without changing branch
+        run: git worktree add --detach "$RUNNER_TEMP/dania-baseline-1999" 67d03251f431186f2e9e5eadd26247ed2596ddbc
+      - name: Generate actual baseline LLM responses
+        run: python backend/scripts/dania_live_behavior_qa.py --variant baseline_199_9 --backend-root "$RUNNER_TEMP/dania-baseline-1999/backend"
+      - name: Generate actual restored LLM responses
+        run: python backend/scripts/dania_live_behavior_qa.py --variant restored --backend-root "$GITHUB_WORKSPACE/backend"
+      - name: Compare responses and validate live source coverage
+        run: python backend/scripts/dania_live_behavior_qa.py --summary
+      - name: Upload actual responses and provenance for human review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dania-build1999-versus-restored-live-answers
+          path: dania-live-qa-results/
+          if-no-files-found: warn
+          retention-days: 30

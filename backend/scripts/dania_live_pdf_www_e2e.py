@@ -132,6 +132,7 @@ def run():
                     "pdf_ids":pdf_ids,"citation_alignment":
                         first.get("research_trail",{}).get("citation_alignment",{}),
                     "read_public_sources":first.get("research_trail",{}).get("read_public_count",0),
+                    "semantic_citation_audit":first.get("research_trail",{}).get("semantic_citation_audit",{}),
                     "saved_chat_id":sid})
                 saved=client.get("/api/dania-ai/saved/"+sid)
                 assert saved.status_code==200 and saved.json()["message_count"]==2
@@ -156,7 +157,8 @@ def run():
                     "words":len(second["answer"]["body"].split()),"answer":second["answer"],
                     "citations_inline":evidence_ids(second["answer"]),
                     "selected_source_ids":second["answer"].get("source_ids",[]),
-                    "citation_alignment":second.get("research_trail",{}).get("citation_alignment",{})})
+                    "citation_alignment":second.get("research_trail",{}).get("citation_alignment",{}),
+                    "semantic_citation_audit":second.get("research_trail",{}).get("semantic_citation_audit",{})})
                 saved=client.get("/api/dania-ai/saved/"+sid)
                 assert saved.status_code==200 and saved.json()["message_count"]==4
                 assert saved.json()["messages"][3]["data"]["answer"]["body"]==second["answer"]["body"]
@@ -177,6 +179,60 @@ def run():
                 output["stages"].append({"stage":"reopen_persisted_chats_without_raw_attachment",
                                         "status":"PASS","message_count":4,
                                         "must_reattach_document":True})
+                # The original uploaded bytes were not persisted. Reattach
+                # exactly the same PDF and use its freshly READ text, never a
+                # saved model summary, to re-establish document provenance.
+                fresh=client.post("/api/dania-ai/upload",
+                    data={"conversation_id":cid},
+                    files={"file":(CASE_PDF,make_pdf(),"application/pdf")})
+                assert fresh.status_code==200,(fresh.status_code,fresh.text[:900])
+                new_attachment=fresh.json()["attachment"]
+                grant=api.grant_for(db,officer)
+                current=state.attachments_for(officer,cid,grant)
+                assert current and all(r.get("section_sha256") for r in current)
+                previous=state.turns(officer,cid,grant)
+                old_digests={r.get("section_sha256") for turn in previous
+                             for r in turn.get("sources",[])
+                             if r.get("type")=="ATTACHMENT_PDF"}
+                assert old_digests and old_digests=={r["section_sha256"] for r in current}
+                ctx=state.history_context(previous,"WEB_ONLY",
+                                          {r["id"] for r in current},current)
+                assert ctx and any(r["id"] in item.get("source_ids",[])
+                                   for item in ctx for r in current)
+                output["stages"].append({
+                    "stage":"verified_same_document_reattachment","status":"PASS",
+                    "sections":len(current),
+                    "new_attachment_id":new_attachment["id"],
+                    "old_citations_not_reused_as_live_file_ids":uploaded["id"]!=new_attachment["id"],
+                    "historical_context_restored_with_fresh_source_ids":True})
+                third_question=(
+                    "Using the PDF I have reattached and the public evidence "
+                    "cited in our previous exchange, explain how the case "
+                    "officer should handle incomplete evidence. Distinguish "
+                    "fictional training guidance from verified public law and "
+                    "cite each supported claim. Do not invent a legal rule.")
+                response=client.post("/api/dania-ai/chat",json={
+                    "conversationId":cid,"question":third_question,
+                    "mode":"GENERAL_RESEARCH","sourceMode":"WEB_ONLY"})
+                assert response.status_code==200,(response.status_code,response.text[:1100])
+                third=response.json()
+                assert third["answer"]["body"] and third["save_status"]=="SAVED"
+                assert third["saved_chat_id"]==sid
+                assert third.get("research_trail",{}).get("attachment_count",0)>0
+                output["stages"].append({
+                    "stage":"live_persisted_pdf_followup_after_reattach",
+                    "status":"GENERATED","synthesis":third["synthesis_status"],
+                    "words":len(third["answer"]["body"].split()),
+                    "answer":third["answer"],
+                    "citations_inline":evidence_ids(third["answer"]),
+                    "citation_alignment":third.get("research_trail",{}).get("citation_alignment",{}),
+                    "semantic_citation_audit":third.get("research_trail",{}).get("semantic_citation_audit",{}),
+                    "public_status":third.get("research_trail",{}).get("public_status")})
+                complete=client.get("/api/dania-ai/saved/"+sid)
+                assert complete.status_code==200 and complete.json()["message_count"]==6
+                assert complete.json()["messages"][5]["data"]["answer"]["body"]==third["answer"]["body"]
+                output["stages"].append({"stage":"persisted_pdf_followup_after_reattach",
+                                         "status":"PASS","message_count":6})
                 output["research_queries"]=research_queries
     finally:
         state.storage.STORES.clear()

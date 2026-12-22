@@ -1,1 +1,1 @@
-DANIA citation and real multipart PDF WWW QA rerun after Python import path fix. Isolated Dev3, no Docker, no deploy.
+DANIA citation QA final: explicit PDF + official WWW detection, strict verified only citations, real multipart PDF + saved followup, protected original brain. QA-only no publish or deploy.

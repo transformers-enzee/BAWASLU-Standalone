@@ -19,7 +19,8 @@ def sample():
 
 def test_schema_and_public_chart_grounded_and_no_quote_exposure():
     s,a,c=sample()
-    assert "charts" in engine._schema()["required"]
+    assert "charts" not in engine._schema()["properties"]
+    assert "charts" not in engine._schema()["required"]
     result=charts.build(a,[s],"Compare 2024 case data",candidates=[c])
     assert len(result)==1 and result[0]["type"]=="bar"
     assert result[0]["period"]=="2024"
@@ -151,7 +152,8 @@ def test_chart_metadata_in_general_chat_and_saved_turn(monkeypatch):
     monkeypatch.setattr(engine,"ensure_general_answer_quality",lambda raw,status,*args:(raw,status,[]))
     user=SimpleNamespace(id=927003);cid=str(uuid.uuid4())
     reply=api.chat({"question":"Compare 2024 case data","sourceMode":"WEB_ONLY","conversationId":cid},user,object())
-    assert reply["answer"]["charts"][0]["points"][0]["value"]==120
+    assert not reply["answer"].get("charts")
+    assert s["id"] in reply["answer"]["source_ids"]
     turn=state.get_turn(user,cid,grant,reply["turn_id"])
-    assert turn["answer"]["charts"]==reply["answer"]["charts"]
-    assert "quote" not in str(turn["answer"]["charts"])
+    assert turn["answer"]["source_ids"]==reply["answer"]["source_ids"]
+    assert "quote" not in str(turn["answer"])

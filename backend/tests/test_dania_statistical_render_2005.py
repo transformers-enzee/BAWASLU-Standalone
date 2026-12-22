@@ -86,27 +86,39 @@ def request(monkeypatch,question,rows=(),status='NO_READABLE_PAGES'):
         calls.append(args[0])
         return public(rows,status)
     monkeypatch.setattr(web,'research',research)
-    def fail_model(*_):raise AssertionError('Verified official observations should not depend on model chart synthesis')
-    monkeypatch.setattr(engine,'generate',fail_model)
+    def general_model(cfg,history,sources,*_):
+        public_read=[s for s in sources if s.get('read_status')=='READ' and s.get('id')]
+        ids=[s['id'] for s in public_read]
+        if ids:
+            body='The supplied 2019 KPU source records 192.770.611 registered voters. [['+ids[0]+']]'
+        else:
+            body='No independently read public observations were provided for this numerical request.'
+        return {'body':body,'source_ids':ids,'table':{}},'COMPLETE'
+    monkeypatch.setattr(engine,'generate',general_model)
+    monkeypatch.setattr(engine,'ensure_general_answer_quality',lambda raw,status,*_:(raw,status,[]))
+    monkeypatch.setattr(engine,'general_quality_issues',lambda *_:[])
+    monkeypatch.setattr(engine,'review_scope',lambda *_:{'status':'COVERED','items':[],'missing_requests':[]})
     reply=api.chat({'question':question,'sourceMode':'WEB_ONLY','conversationId':str(uuid.uuid4())},SimpleNamespace(id=927005),object())
     assert calls==[question]
     return reply
 
-def test_api_actual_bps_question_preserves_prose_and_chart(monkeypatch):
+def test_api_bps_question_does_not_invent_archived_statistics_without_read_sources(monkeypatch):
     reply=request(monkeypatch,POP)
     assert reply['synthesis_status']=='COMPLETE' and reply['source_mode']=='WEB_ONLY'
-    a=reply['answer'];c=a['charts'][0]
-    assert c['type']=='line' and [p['value'] for p in c['points']]==POP_VALUES
-    assert 'arsip publikasi resmi' in a['body'] and '14.234.900' in a['body']
+    a=reply['answer']
+    assert a['body'] and not a.get('charts')
+    assert not a.get('source_ids')
+    assert '14.234.900' not in a['body']
     assert reply['research_trail']['read_public_count']==0
-    assert set(a['source_ids'])=={p['source_id'] for p in c['points']}
 
-def test_api_actual_kpu_question_and_explicit_no_chart(monkeypatch):
+def test_api_kpu_question_preserves_read_source_without_forced_chart_or_missing_year(monkeypatch):
     reply=request(monkeypatch,DPT,[live_dpt()],'READ_SOURCES_AVAILABLE')
-    a=reply['answer'];c=a['charts'][0]
+    a=reply['answer']
     assert reply['synthesis_status']=='COMPLETE'
-    assert c['type']=='bar' and [p['value'] for p in c['points']]==DPT_VALUES
+    assert not a.get('charts')
     assert reply['research_trail']['read_public_count']==1
-    assert '14.499.524' in a['body']
+    assert '192.770.611' in a['body'] and '14.499.524' not in a['body']
+    assert 'WEB-LIVE-KPU-2019' in a['source_ids']
     reply=request(monkeypatch,DPT+' Tanpa grafik.',[live_dpt()],'READ_SOURCES_AVAILABLE')
-    assert not reply['answer'].get('charts') and '14.499.524' in reply['answer']['body']
+    assert not reply['answer'].get('charts')
+    assert '192.770.611' in reply['answer']['body']

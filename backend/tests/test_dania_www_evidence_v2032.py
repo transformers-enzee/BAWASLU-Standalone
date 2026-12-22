@@ -247,3 +247,26 @@ def test_odihr_primary_leads_do_not_change_bawaslu_or_domestic_scope():
                   "How does Malaysia supervise elections?"):
             assert not any("odihr.osce.org" in s["url"]
                            for s in web.worldwide_source_leads(q))
+
+
+def test_grouped_model_citation_ids_normalize_to_individually_clickable_sources():
+    from app.dania import engine
+    cfg={**CFG,"recent":False,"evidence_intent":"GENERAL"}
+    second={**SRC,"id":"WEB-B",
+            "url":"https://www.idea.int/publications/catalogue/electoral-management"}
+    answer=engine.sanitize({
+        "body":"Read the two named public sources. [[WEB-A], [WEB-B]]",
+        "source_ids":[]},[SRC,second],cfg,"READ_SOURCES_AVAILABLE")
+    assert "[[WEB-A]] [[WEB-B]]" in answer["body"]
+    assert answer["source_ids"]==["WEB-A","WEB-B"]
+
+
+def test_grouped_citation_with_unread_unknown_id_does_not_promote_sources():
+    from app.dania import engine
+    cfg={**CFG,"recent":False,"evidence_intent":"GENERAL"}
+    answer=engine.sanitize({
+        "body":"Unsupported finding. [[WEB-A], [WEB-IMAGINARY]]",
+        "source_ids":[]},[SRC],cfg,"READ_SOURCES_AVAILABLE")
+    assert "WEB-IMAGINARY" not in answer["body"]
+    assert "[[WEB-A]]" not in answer["body"]
+    assert answer["source_ids"]==[]

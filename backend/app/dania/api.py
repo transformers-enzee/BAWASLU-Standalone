@@ -983,6 +983,20 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         answer["charts"]=discourse_charts
         answer["visual_primary"]=False
         answer["hide_statistical_table"]=not charts.table_requested(cfg["question"])
+    # Citation-only attribution must run BEFORE the official WWW depth gate:
+    # otherwise one uncited but supportable Build 199.9 answer is discarded
+    # before the existing strict quote verifier can inspect its real sources.
+    # This does not alter synthesis prompts, retrieved evidence or claim checks.
+    citation_alignment=None
+    semantic_citation_audit=None
+    if (cfg["mode"]=="GENERAL_RESEARCH" and cfg["source_mode"]=="WEB_ONLY"
+            and not sentiment_turn and not discourse_turn and not verified_series):
+        answer,citation_alignment=citation_consistency.refine(answer,combined)
+        if (key and status in ("COMPLETE","PARTIAL")
+                and len(str(answer.get("body") or "").split())>=50):
+            answer,semantic_citation_audit=citation_semantics.refine(
+                answer,combined,cfg,(key,model,base),
+                permitted_ids=set(evidence_trace["source_ids"]))
     if adaptive_turn:
         special="sentiment" if sentiment_turn else "discourse" if discourse_turn else None
         metrics=sentiment_diagnostics.get("public",{}) if sentiment_turn else discourse_diagnostics if discourse_turn else None
@@ -1000,19 +1014,6 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                     answer.update(sanitized)
                     answer["follow_up_suggestions"]=[]
         except Exception as exc:LOG.warning("DANIA adaptive presentation unavailable: %s",type(exc).__name__)
-    # Citation presentation only: the historical answer engine and its prompts
-    # remain untouched. Never manufacture source support from metadata IDs.
-    citation_alignment=None
-    semantic_citation_audit=None
-    if (cfg["mode"]=="GENERAL_RESEARCH" and cfg["source_mode"]=="WEB_ONLY"
-            and not sentiment_turn and not discourse_turn and not verified_series):
-        answer,citation_alignment=citation_consistency.refine(answer,combined)
-        if key and status=="COMPLETE":
-            # Reuse the independent EXISTING quote-level verifier. This pass
-            # cannot alter claims or inject instructions into Build 199.9.
-            answer,semantic_citation_audit=citation_semantics.refine(
-                answer,combined,cfg,(key,model,base),
-                permitted_ids=set(evidence_trace["source_ids"]))
     official_answer_gate=None
     if cfg.get("_dania_bawaslu_web_required"):
         answer,status,official_answer_gate=adaptive_www.official_answer_gate(

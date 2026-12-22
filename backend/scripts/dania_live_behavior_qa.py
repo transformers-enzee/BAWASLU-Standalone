@@ -80,6 +80,27 @@ def prepare():
     if public_rows:
         # Same externally read evidence packet is replayed to both exact code revisions.
         for row in public_rows:row["excerpt"]=row["excerpt"][:3200]
+    # Phase 3 normal-user HTTP questions must use their own independently
+    # retrieved evidence. Replaying a general BAWASLU duties packet for an
+    # allegation-vs-finding question creates false retrieval and citation
+    # failures unrelated to how the actual Web-only endpoint searches.
+    phase3_question=("Explain the difference between a reported election "
+        "violation and a verified finding in BAWASLU oversight. Cite relevant "
+        "independently readable official pages.")
+    phase3_public={"status":"NOT_ATTEMPTED","sources":[],"attempts":[]}
+    try:
+        with adaptive_www.context():
+            phase3_public=web.research(
+                phase3_question,os.environ["OPENAI_API_KEY"],MODEL,URL,
+                "2026-12-22",False)
+    except Exception as exc:
+        phase3_public={"status":"PUBLIC_RESEARCH_EXCEPTION","sources":[],
+                       "attempts":[],"error_type":type(exc).__name__}
+    phase3_rows=[r for r in phase3_public.get("sources",[])
+                 if r.get("read_status")=="READ" and r.get("excerpt")
+                 and r.get("id") and not r.get("duplicate_of")][:12]
+    for row in phase3_rows:
+        row["excerpt"]=row["excerpt"][:3200]
     international={"status":"NOT_ATTEMPTED","sources":[],"attempts":[]}
     try:
         # This fixture must use the same Web-only worldwide routing context
@@ -103,13 +124,23 @@ def prepare():
        "public_research":{"status":public.get("status"),"readable_sources":len(public_rows),
           "sources":[{"id":r["id"],"title":r.get("title"),"url":r.get("url"),"read_status":r.get("read_status")} for r in public_rows],
           "attempt_count":len(public.get("attempts",[]))},
+       "phase3_bawaslu_research":{"status":phase3_public.get("status"),
+          "readable_sources":len(phase3_rows),
+          "read_page_diagnostics":[{"url":r.get("url"),"status":r.get("read_status"),
+                                    "reason":str(r.get("reason") or "")[:160]}
+              for r in phase3_public.get("sources",[])[:16]],
+          "attempt_count":len(phase3_public.get("attempts",[]))},
        "international_research":{"status":international.get("status"),
          "readable_sources":len(international_rows),
-         "titles":[r.get("title") for r in international_rows[:8]]},
+         "titles":[r.get("title") for r in international_rows[:8]],
+         "read_page_diagnostics":[{"url":r.get("url"),"status":r.get("read_status"),
+                                   "reason":str(r.get("reason") or "")[:160]}
+              for r in international.get("sources",[])[:16]]},
        "pdf_parse":{"file":parsed,"sections":len(sections),"text_extracted":True},
        "sources":{
            "01_natural_reasoning":[],"02_no_statistics":[],"03_qualitative_comparison":[],
            "04_live_www":public_rows,
+           "phase3_bawaslu_www":phase3_rows,
            "05_pdf_plus_www":synthetic_sources+public_rows,
            "06_followup_context":synthetic_sources+public_rows,
            "07_explicit_numerical":numeric,

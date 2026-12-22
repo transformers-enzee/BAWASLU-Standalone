@@ -53,6 +53,8 @@ jobs:
         run: python backend/scripts/dania_live_behavior_qa.py --summary
       - name: Real authenticated HTTP multipart PDF, WWW and persisted follow-up
         run: python backend/scripts/dania_live_pdf_www_e2e.py
+      - name: Real general, BAWASLU, international, difficult WWW and saved follow-up HTTP QA
+        run: python backend/scripts/dania_phase3_normal_user_e2e.py
       - name: Upload actual responses and provenance for human review
         if: always()
         uses: actions/upload-artifact@v4

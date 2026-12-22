@@ -749,9 +749,9 @@ def sanitize(raw,sources,cfg,web_status):
                   and cfg.get("evidence_intent")=="GENERAL"
                   and not cfg.get("recent")
                   and not re.search(
-                      r"\\b(?:cite|citations?|sources?|official|bawaslu|kpu|"
+                      r"\b(?:cite|citations?|sources?|official|bawaslu|kpu|"
                       r"mandatory|regulations?|statutes?|laws?|legal|deadline|"
-                      r"according to|based on|verify online|research|studies)\\b",
+                      r"according to|based on|verify online|research|studies)\b",
                       q,re.I))
         if not guidance and not result["body"].startswith(messages[2]):
             result["body"]=messages[2]+result["body"]

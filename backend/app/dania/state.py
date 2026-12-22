@@ -6,6 +6,7 @@ evaluation store, not durable or multi-worker safe; no history migration.
 """
 import copy
 import json
+import re
 from fastapi import HTTPException
 from app.dania import attachments as storage
 
@@ -145,7 +146,51 @@ def filter_evidence(rows,source_mode,current_att_ids):
     return out
 
 
-def history_context(prior,source_mode,valid_attachment_ids):
+def attachment_lineage(old_sources,valid_attachment_ids,current_sources=None):
+    """Only freshly reattached identical sections can restore PDF provenance.
+
+    Old saved file text is never reused as evidence; the currently parsed
+    attachment is required, under the same owner/session and permission scope.
+    """
+    active=[r for r in (current_sources or []) if isinstance(r,dict)
+            and r.get("read_status")=="READ"
+            and str(r.get("type") or "").startswith("ATTACHMENT_")]
+    by_fingerprint={(r.get("section_sha256"),r.get("title")):r["id"]
+                    for r in active if r.get("section_sha256") and r.get("title")}
+    current_ids={r["id"] for r in active}
+    mapped={}
+    for row in old_sources or []:
+        if not isinstance(row,dict):continue
+        sid=row.get("id")
+        if not sid or not str(row.get("type") or "").startswith("ATTACHMENT_"):continue
+        if sid in valid_attachment_ids and sid in current_ids:
+            mapped[sid]=sid
+        else:
+            key=(row.get("section_sha256"),row.get("title"))
+            if key[0] and key in by_fingerprint:mapped[sid]=by_fingerprint[key]
+    return mapped
+
+
+def attachments_current(old_sources,valid_attachment_ids,current_sources=None):
+    mapping=attachment_lineage(old_sources,valid_attachment_ids,current_sources)
+    # Legacy direct callers provide IDs only and must retain the prior behavior.
+    if current_sources is None:
+        return all(not str(row.get("type") or "").startswith("ATTACHMENT_")
+                   or row.get("id") in valid_attachment_ids for row in (old_sources or [])
+                   if isinstance(row,dict))
+    return all(not str(row.get("type") or "").startswith("ATTACHMENT_")
+               or row.get("id") in mapping for row in (old_sources or [])
+               if isinstance(row,dict))
+
+
+def _remap_answer_citations(value,mapping):
+    if not mapping:return str(value or "")
+    return re.sub(r"\[\[([A-Z0-9:_-]{3,80})\]\]",
+        lambda match:"[["+mapping.get(match.group(1),match.group(1))+"]]",
+        str(value or ""))
+
+
+def history_context(prior,source_mode,valid_attachment_ids,current_sources=None):
     """Never launder old internal AI answers into Web-only synthesis."""
     summaries=[]
     remaining=MAX_HISTORY_CHARS
@@ -153,28 +198,29 @@ def history_context(prior,source_mode,valid_attachment_ids):
         # Saved private sources must be re-retrieved under current permissions
         # before they can support new synthesis.
         if t.get("restored_from_saved") and (
-            t.get("used_saved") or
-            any(str(x.get("type","")).startswith("ATTACHMENT_")
-                for x in t.get("sources",[]))):
+            t.get("used_saved") or not attachments_current(
+                t.get("sources",[]),valid_attachment_ids,current_sources)):
             continue
         if source_mode=="WEB_ONLY" and t.get("used_saved"):
             continue
         if source_mode=="SMARTRADAR_ONLY" and t.get("used_public"):
             continue
         old_sources=filter_evidence(t.get("sources",[]),source_mode,valid_attachment_ids)
-        if any(x.get("type","").startswith("ATTACHMENT_")
-               and x["id"] not in valid_attachment_ids for x in t.get("sources",[])):
+        if not attachments_current(t.get("sources",[]),
+                                   valid_attachment_ids,current_sources):
             # A removed file must not survive as an AI-written paraphrase.
             continue
+        mapping=attachment_lineage(t.get("sources",[]),
+                                   valid_attachment_ids,current_sources)
         answer=t.get("answer") or {}
-        excerpt=str(answer.get("body") or "")[:2500]
+        excerpt=_remap_answer_citations(str(answer.get("body") or "")[:2500],mapping)
         detail={"question":str(t.get("question") or "")[:1000],
                 "answer":excerpt,
                 "draft":str(answer.get("draft") or "")[:2300],
                 "open_questions":[str(x)[:220] for x in (answer.get("open_questions") or [])[:4]],
                 "comparison":(answer.get("table") or {}).get("rows",[])[:6],
                 "mode":t.get("mode"),
-                "source_ids":[r["id"] for r in old_sources][:12]}
+                "source_ids":list(dict.fromkeys([r["id"] for r in old_sources]+list(mapping.values())))[:12]}
         size=len(json.dumps(detail,ensure_ascii=False))
         if size>remaining:break
         remaining-=size
@@ -182,20 +228,19 @@ def history_context(prior,source_mode,valid_attachment_ids):
     return list(reversed(summaries))
 
 
-def latest_relevant(prior,source_mode,valid_attachment_ids):
+def latest_relevant(prior,source_mode,valid_attachment_ids,current_sources=None):
     for t in reversed(prior):
         if t.get("restored_from_saved") and (
-            t.get("used_saved") or
-            any(str(x.get("type","")).startswith("ATTACHMENT_")
-                for x in t.get("sources",[]))):
+            t.get("used_saved") or not attachments_current(
+                t.get("sources",[]),valid_attachment_ids,current_sources)):
             continue
         if source_mode=="WEB_ONLY" and t.get("used_saved"):continue
         if source_mode=="SMARTRADAR_ONLY" and t.get("used_public"):
             # A transform may use earlier original words, but cannot treat
             # public findings as SmartRadar-only sourced evidence.
             continue
-        if any(x.get("type","").startswith("ATTACHMENT_")
-               and x["id"] not in valid_attachment_ids for x in t.get("sources",[])):
+        if not attachments_current(t.get("sources",[]),
+                                   valid_attachment_ids,current_sources):
             continue
         return t
     return None

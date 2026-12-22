@@ -1041,7 +1041,9 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         # claim reviewer must not discard those verified outputs or any
         # synthetic older API fixtures that never executed a public reader.
         answer,status,claim_source_audit=claim_evidence.audit(
-            answer,cfg,combined,status,(key,model,base))
+            answer,cfg,combined,status,(key,model,base),
+            verified_attributions=(
+                (semantic_citation_audit or {}).get("attributions") or []))
         if claim_source_audit["result"]!="PASSED":
             warnings.append("Public claim-to-source review: "+
                             claim_source_audit["result"])

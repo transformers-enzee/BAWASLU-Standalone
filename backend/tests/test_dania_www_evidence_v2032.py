@@ -221,3 +221,29 @@ def test_blocked_legal_claim_explains_limitation_without_inventing_deadline():
     assert "48 hours" not in out["body"]
     assert "not proof" in out["body"]
     assert "primary regulation" in out["body"]
+
+
+def test_odihr_observation_question_reaches_international_primary_sources_only_in_www():
+    q=("Explain OSCE/ODIHR international election observation impartiality "
+       "and verifiable evidence collection, with official source citations.")
+    assert not web.worldwide_research_question(q)
+    assert web.worldwide_source_leads(q)==[]
+    with adaptive.context():
+        assert web.web_only_source_policy(q)["kind"]=="WORLDWIDE"
+        assert web.worldwide_research_question(q)
+        leads=web.worldwide_source_leads(q)
+        assert len(leads)>=2
+        assert all(row["url"].startswith("https://odihr.osce.org/")
+                   for row in leads)
+        assert not any("bawaslu.go.id" in row["url"] for row in leads)
+    # Leads are not evidence: they still require the public safe reader.
+    assert not any("excerpt" in row or "read_status" in row for row in leads)
+
+
+def test_odihr_primary_leads_do_not_change_bawaslu_or_domestic_scope():
+    with adaptive.context():
+        for q in ("How does BAWASLU investigate complaints in Indonesia?",
+                  "What are the statutory BAWASLU duties?",
+                  "How does Malaysia supervise elections?"):
+            assert not any("odihr.osce.org" in s["url"]
+                           for s in web.worldwide_source_leads(q))

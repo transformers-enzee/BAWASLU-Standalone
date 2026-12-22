@@ -224,7 +224,7 @@ def history_context(prior,source_mode,valid_attachment_ids,current_sources=None)
                 "open_questions":[str(x)[:220] for x in (answer.get("open_questions") or [])[:4]],
                 "comparison":(answer.get("table") or {}).get("rows",[])[:6],
                 "mode":t.get("mode"),
-                "source_ids":list(dict.fromkeys([r["id"] for r in old_sources]+list(mapping.values())))[:12]}
+                "source_ids":list(dict.fromkeys([*mapping.values(),*[r["id"] for r in old_sources]]))[:12]}
         size=len(json.dumps(detail,ensure_ascii=False))
         if size>remaining:break
         remaining-=size

@@ -1,1 +1,1 @@
-Phase 3: diagnose persisted followup claim gate, run nine baseline/restored live questions including international and difficult retrieval, plus real multipart PDF WWW sessions. QA-only no image publication or deployment.
+Phase 3 QA after saved-open active attachment preservation and citation breadth changes. Recheck actual first and persisted PDF follow-up, public general/BAWASLU/international/difficult retrieval. [qa-only] no Docker publication or deployment.

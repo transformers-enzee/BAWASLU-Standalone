@@ -461,9 +461,16 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
         incomplete_original=bool(
             decision_issues or not cited or status!="COMPLETE" or
             (strict_official and words<target_words))
-        if (incomplete_original and resolves_decision and
-                (not cited or len(text.split())>=30 or
-                 len(result.get("findings") or [])>=2)):
+        # A fallback list of article findings must not replace a coherent,
+        # already cited explanation just because it is a few words longer.
+        # Only a genuinely developed cross-source narrative improves such
+        # an answer. Missing citations may still use quote-checked recovery.
+        developed=bool(len(result.get("sections") or [])>=2
+                       and len(text.split())>=max(words,target_words))
+        preserve_explanation=bool(cited and words>=70 and not developed)
+        if (incomplete_original and resolves_decision
+                and not preserve_explanation and
+                (not cited or developed or len(text.split())>=30)):
             rewritten={**answer,"body":text,"source_ids":ids,
                 "table":{"title":"","columns":[],"rows":[]},"open_questions":[],
                 "charts":[],"follow_up_suggestions":[]}

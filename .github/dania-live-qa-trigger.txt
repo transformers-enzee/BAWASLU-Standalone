@@ -1,1 +1,1 @@
-DANIA citation-focused follow-up validation. Synthetic PDF multipart upload, live WWW packet, authenticated TestClient conversation persistence, and actual LLM responses. QA-only, no deployment.
+DANIA citation and real multipart PDF WWW QA rerun after Python import path fix. Isolated Dev3, no Docker, no deploy.

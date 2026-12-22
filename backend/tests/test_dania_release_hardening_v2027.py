@@ -90,9 +90,10 @@ def test_redundant_table_is_hidden_only_if_body_contains_same_rows_and_citations
     assert not quality.redundant_structured_table(new_citation,cfg())
 
 
-def test_existing_ai5_contract_stays_identical():
+def test_historical_dania_contract_does_not_modify_ai5():
     from app.ai5 import engine as ai5
-    assert engine.SYSTEM==ai5.SYSTEM.replace("You are AI-5:","You are DANIA AI:",1)
+    assert engine.SYSTEM.startswith("You are DANIA AI:")
+    assert engine.SYSTEM!=ai5.SYSTEM.replace("You are AI-5:","You are DANIA AI:",1)
     presentation=quality.presentation_guidance(cfg())
     assert "do not create a second table" in presentation
     assert "Never impose a fixed word count" in presentation

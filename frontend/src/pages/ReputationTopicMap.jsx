@@ -28,7 +28,7 @@ export default function ReputationTopicMap({landscape,selected,choose,language,a
  const detailTitle=focus?topicLabel(focus,language):T('All topics','Semua topik');
  const multiYear=!!(landscape?.period?.from&&landscape?.period?.to&&landscape.period.from.slice(0,4)!==landscape.period.to.slice(0,4));
  const hasEng=b?.engagement_known>0,count=classifiedSentimentCount(b),net=count?Math.round(((b.sentiments.POSITIVE||0)-(b.sentiments.NEGATIVE||0))/count*100):null;
- const {rects,compact,total,plotted}=adaptiveTopicLayout(rows,canvasSize.width,canvasSize.height);
+ const {rects,compact,total,plotted,adjusted}=adaptiveTopicLayout(rows,canvasSize.width,canvasSize.height);
  const displayShare=n=>new Intl.NumberFormat(language==='id'?'id-ID':'en',{style:'percent',maximumFractionDigits:1}).format(total?n/total:0);
  const modeName=metric==='posts'?T('Posts','Unggahan'):T('Engagement','Interaksi');
  const values=bars.map(t=>metric==='posts'?t.records:t.known>0?t.engagement:t.records===0?0:null);
@@ -44,14 +44,14 @@ export default function ReputationTopicMap({landscape,selected,choose,language,a
   </div>
   <div className="rep-visual-grid">
    <div className="rep-landscape">
-    <div className="rep-map-label"><span>{T('Select a topic','Pilih topik')}</span><span title={metric==='posts'?T('Size represents collected campaign-source records, each assigned one primary topic.','Ukuran mewakili catatan kampanye-sumber, masing-masing dengan satu topik utama.'):T('Size represents recorded interactions, not people or risk.','Ukuran mewakili interaksi tercatat, bukan jumlah orang atau risiko.')}>{modeName}</span></div>
+    <div className="rep-map-label"><span>{T('Select a topic','Pilih topik')}</span><span data-testid="reputation-treemap-scale" title={adjusted?T('Tile areas are adjusted for readability. Values and percentages use the actual recorded metric, not tile area.','Luas kotak disesuaikan agar terbaca. Nilai dan persentase menggunakan metrik tercatat sebenarnya, bukan luas kotak.'):metric==='posts'?T('Size represents collected campaign-source records, each assigned one primary topic.','Ukuran mewakili catatan kampanye-sumber, masing-masing dengan satu topik utama.'):T('Size represents recorded interactions, not people or risk.','Ukuran mewakili interaksi tercatat, bukan jumlah orang atau risiko.')}>{modeName}{adjusted?' · '+T('Size adjusted','Ukuran disesuaikan'):''}</span></div>
     <div className="rep-treemap-frame">
     <div className="rep-treemap" aria-label={T('Interactive reputation treemap','Peta pohon reputasi interaktif')} data-metric={metric}>
      <div className="rep-treemap-canvas" ref={canvasRef}>
       {rects.length?rects.map(r=>{
        const current=!!focus&&focus===r.key,n=metric==='posts'?r.b.records:r.b.engagement,small=r.h<105||r.w<145;
        return <div key={r.key} className="rep-tile-position" style={{left:r.x/canvasSize.width*100+'%',top:r.y/canvasSize.height*100+'%',width:r.w/canvasSize.width*100+'%',height:r.h/canvasSize.height*100+'%'}}>
-        <button type="button" className={'rep-tile '+(current?'rep-tile-current':'')+(small?' rep-tile-small':'')} style={{background:TILE_COLORS[dominant(r.b)]||'#f0f1f3'}} data-topic={r.key} aria-pressed={selected===r.key} aria-label={topicLabel(r.key,language)+': '+fmt(n,language)+' '+modeName} title={topicLabel(r.key,language)+' · '+fmt(n,language)+' '+modeName} onClick={()=>sel(r)}>
+        <button type="button" className={'rep-tile '+(current?'rep-tile-current':'')+(small?' rep-tile-small':'')} style={{background:TILE_COLORS[dominant(r.b)]||'#f0f1f3'}} data-topic={r.key} aria-pressed={selected===r.key} aria-label={topicLabel(r.key,language)+': '+fmt(n,language)+' '+modeName} title={topicLabel(r.key,language)+' · '+fmt(n,language)+' '+modeName+' · '+displayShare(r.area)} onClick={()=>sel(r)}>
          <span className="rep-tile-name">{shortLabels[r.key]?.[language==='id'?1:0]||topicLabel(r.key,language)}</span><strong>{numberShort(n,language)}</strong>{current&&<CheckCircle2 size={14} className="rep-selected-mark" aria-hidden="true"/>}
         </button>
        </div>

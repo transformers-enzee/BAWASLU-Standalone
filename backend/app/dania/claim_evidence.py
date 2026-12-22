@@ -181,6 +181,40 @@ def _fallback(language):
     }.get(language,"I could not verify the answer against its cited sources.")
 
 
+def _inspected_sources_note(eligible,cfg):
+    """Identify pages actually read, never assert they prove a disputed rule."""
+    q=str(cfg.get("question") or "")
+    if not (re.search(r"\b(?:bawaslu)\b",q,re.I)
+            and re.search(r"\b(?:deadline|mandatory|legal|law|"
+                          r"regulation|provision|batas waktu|pasal|"
+                          r"peraturan|ketentuan)\b",q,re.I)):
+        return "",[]
+    rows=[]
+    for sid,source in eligible.items():
+        host=(urlsplit(str(source.get("resolved_url") or source.get("url") or "")).hostname or "").lower()
+        if host!="bawaslu.go.id" and not host.endswith(".bawaslu.go.id"):
+            continue
+        title=re.sub(r"[^\w\s.,:()/-]"," ",
+                     str(source.get("title") or "").strip())
+        title=" ".join(title.split())[:110]
+        if not title:continue
+        relevant=bool(re.search(
+            r"\b(?:pelanggaran|lapor|penanganan|complaint|violation|"
+            r"peraturan|prosedur|regulasi)\b",title,re.I))
+        rows.append((int(relevant),sid,title))
+    rows.sort(key=lambda item:item[0],reverse=True)
+    chosen=rows[:2]
+    if not chosen:return "",[]
+    details="; ".join(f"{title} [[{sid}]]" for _,sid,title in chosen)
+    prefix={
+        "English":"Official pages inspected (citations show what was read, not proof of the proposed rule): ",
+        "Indonesian":"Halaman resmi yang telah dibaca (sitasi menunjukkan halaman yang diperiksa, bukan bukti adanya ketentuan tersebut): ",
+        "Malay":"Halaman rasmi yang telah dibaca (sitasi menunjukkan halaman yang diperiksa, bukan bukti peraturan yang didakwa): "
+    }.get(cfg.get("response_language","English"),
+          "Official pages inspected (not proof of the disputed rule): ")
+    return prefix+details+".",[sid for _,sid,_ in chosen]
+
+
 def audit(answer,cfg,sources,status,credentials,reviewer=None):
     """Fail-closed public claim review; preserve other DANIA source modes."""
     if (cfg.get("mode")!="GENERAL_RESEARCH"
@@ -282,10 +316,14 @@ def audit(answer,cfg,sources,status,credentials,reviewer=None):
     # If all substantive findings fail, remove isolated headings as well.
     if not accepted:
         kept=[_fallback(cfg.get("response_language","English"))]
-        cited=set()
+        note,inspected_ids=_inspected_sources_note(eligible,cfg)
+        if note:kept.append(note)
+        cited=set(inspected_ids)
     revised={**answer,"body":"\n\n".join(kept),
-             "source_ids":[sid for sid in (answer.get("source_ids") or [])
-                           if sid in cited],
+             "source_ids":[sid for sid in dict.fromkeys([
+                 *_CITE.findall("\n\n".join(kept)),
+                 *(answer.get("source_ids") or [])])
+                 if sid in cited and sid in eligible][:18],
              "follow_up_suggestions":[],
              "charts":[],
              "table":{"title":"","columns":[],"rows":[]}}

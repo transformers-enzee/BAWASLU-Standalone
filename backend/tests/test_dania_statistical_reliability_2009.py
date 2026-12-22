@@ -12,11 +12,13 @@ BAD="What percentage of reported electoral violations were registered, investiga
 def public(rows=(),status="NO_READABLE_PAGES"):
     return {"status":status,"sources":list(rows),"as_of":TODAY,"attempts":[{"phase":"initial","status":"TIMEOUT","discovered":0}]}
 
-def test_general_www_recency_follows_explicit_latest_request_not_statistical_routing():
-    assert not web.needs_recent(Q)
-    assert not web.needs_recent(TREND)
+def test_general_www_recency_is_unaffected_by_implicit_statistics_context():
+    from app.dania import statistics
+    for question in (Q,TREND,"Explain BAWASLU regulation number 2 of 2024"):
+        normal=web.needs_recent(question)
+        with statistics.general_intent():
+            assert web.needs_recent(question) is normal
     assert web.needs_recent(Q+" latest revision")
-    assert not web.needs_recent("Explain BAWASLU regulation number 2 of 2024")
 
 def test_direct_official_xlsx_pdf_and_catalogue_not_search_only(monkeypatch):
     items=leads.leads(Q)

@@ -270,3 +270,39 @@ def test_grouped_citation_with_unread_unknown_id_does_not_promote_sources():
     assert "WEB-IMAGINARY" not in answer["body"]
     assert "[[WEB-A]]" not in answer["body"]
     assert answer["source_ids"]==[]
+
+
+def test_unverified_bawaslu_deadline_shows_only_inspected_official_sources():
+    q="Does BAWASLU law impose a mandatory 48-hour deadline for all complaints?"
+    official={**SRC,"id":"WEB-BAWASLU",
+              "url":"https://berau.bawaslu.go.id/tata-cara-pelaporan",
+              "title":"Tata Cara Lapor Penanganan Pelanggaran Pemilu",
+              "excerpt":"Laporan dugaan pelanggaran pemilu diterima dan diperiksa oleh pengawas."}
+    answer={"body":"BAWASLU must resolve all complaints in 48 hours. [[WEB-BAWASLU]]",
+            "source_ids":["WEB-BAWASLU"]}
+    out,status,report=evidence.audit(
+        answer,{**CFG,"question":q},[official],"COMPLETE",
+        ("key","model","base"),accept)
+    assert status=="PARTIAL" and report["result"]=="BLOCKED_UNVERIFIED_CLAIMS"
+    assert "must resolve all complaints in 48 hours" not in out["body"]
+    assert "Official pages inspected" in out["body"]
+    assert "Tata Cara Lapor Penanganan Pelanggaran Pemilu [[WEB-BAWASLU]]" in out["body"]
+    assert out["source_ids"]==["WEB-BAWASLU"]
+    assert "not proof of the proposed rule" in out["body"]
+
+
+def test_unsupported_legal_claim_never_lists_unread_or_lookalike_sources():
+    q="Does BAWASLU law impose a mandatory 48-hour deadline?"
+    base={**SRC,"id":"WEB-BAWASLU",
+          "title":"Tata Cara Lapor Penanganan Pelanggaran Pemilu",
+          "url":"https://berau.bawaslu.go.id/tata-cara-pelaporan"}
+    answer={"body":"Unverified mandatory 48-hour deadline. [[WEB-BAWASLU]]",
+            "source_ids":["WEB-BAWASLU"]}
+    for source in ({**base,"read_status":"INACCESSIBLE"},
+                   {**base,"url":"https://bawaslu.go.id.malicious.example/x"}):
+        out,status,report=evidence.audit(
+            answer,{**CFG,"question":q},[source],"COMPLETE",
+            ("key","model","base"),accept)
+        assert status=="PARTIAL"
+        assert "Official pages inspected" not in out["body"]
+        assert out["source_ids"]==[]

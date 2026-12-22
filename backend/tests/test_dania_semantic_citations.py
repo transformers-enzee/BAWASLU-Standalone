@@ -214,8 +214,8 @@ def test_bounded_semantic_review_tries_late_claims_not_only_early_paragraphs():
     output,trace=s.refine(answer(body),passages,CFG,CRED,reviewer=capture)
     assert output["body"]==body
     assert trace["candidates_tested"]<=16
-    assert trace["review_batches_requested"]<=2
-    assert batch_sizes and max(batch_sizes)<=8
+    assert trace["review_batches_requested"]==1
+    assert len(batch_sizes)==1 and max(batch_sizes)<=8
     assert any("Alpha14" in x for x in inspected),(
         "The final paragraphs must get an independent source check")
     assert trace["verified_attributions"]==0

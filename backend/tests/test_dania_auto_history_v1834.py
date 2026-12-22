@@ -240,3 +240,55 @@ def test_response_actions_keep_original_and_persist_owner_private_versions(db,pe
         with pytest.raises(Exception) as exc:api.response_action(chat_id,payload,actor,db)
         assert exc.value.status_code==code
     assert calls==["summarize"]
+
+
+def test_open_saved_preserves_live_pdf_attachment_and_followup_lineage(db,people):
+    """Opening active saved history cannot evict evidence needed by PDF followups."""
+    owner=people[0];grant=profile(db,owner);cid=str(uuid.uuid4())
+    uploaded=state.add_file(owner,cid,grant,"phase3.pdf",
+                            _phase3_synthetic_pdf_bytes())
+    current=state.attachments_for(owner,cid,grant)
+    assert uploaded["kind"]=="DOCUMENT" and current
+    first=sample("Explain the uploaded document and official web findings")
+    first["sources"]=current
+    first["used_attachment"]=True
+    first["answer"]["source_ids"]=[current[0]["id"]]
+    first["answer"]["body"]="The synthetic training note is not official law."
+    state.add_turn(owner,cid,grant,first)
+    created=p.auto_append(db,owner,grant,cid,first)
+    assert created["status"]=="SAVED"
+    # This is the normal UI action after receiving and saving the answer.
+    opened=p.open_saved(db,owner,grant,created["saved_chat_id"])
+    assert opened["message_count"]==2
+    assert state.attachments_for(owner,cid,grant)==current
+    assert state.history_turns(owner,cid,grant)[-1]["turn_id"]==first["turn_id"]
+    assert state.latest_relevant(state.turns(owner,cid,grant),"WEB_ONLY",
+                                 {row["id"] for row in current},current) is not None
+
+
+def test_open_saved_after_cache_expiry_never_recovers_old_pdf_bytes(db,people):
+    owner=people[0];grant=profile(db,owner);cid=str(uuid.uuid4())
+    state.add_file(owner,cid,grant,"phase3.pdf",_phase3_synthetic_pdf_bytes())
+    first=sample("Summarize the synthetic uploaded report")
+    first["sources"]=state.attachments_for(owner,cid,grant)
+    first["used_attachment"]=True
+    state.add_turn(owner,cid,grant,first)
+    created=p.auto_append(db,owner,grant,cid,first)
+    state.storage.STORES.clear()
+    reopened=p.open_saved(db,owner,grant,created["saved_chat_id"])
+    assert reopened["message_count"]==2
+    assert state.attachments_for(owner,cid,grant)==[]
+    assert not state.history_turns(owner,cid,grant)[0].get("sources", [{}])[0].get("excerpt")
+    # Reattaching the actual source remains mandatory after an expired cache.
+    assert state.latest_relevant(state.turns(owner,cid,grant),"WEB_ONLY",
+                                 set(),[]) is None
+
+
+def _phase3_synthetic_pdf_bytes():
+    from io import BytesIO
+    from reportlab.pdfgen import canvas
+    buffer=BytesIO()
+    pdf=canvas.Canvas(buffer)
+    pdf.drawString(72,740,"Synthetic complaint procedures are training examples only.")
+    pdf.save()
+    return buffer.getvalue()

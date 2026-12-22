@@ -106,7 +106,10 @@ def test_time_limited_depth_retry_keeps_original_not_fallback(monkeypatch):
 
 
 def test_recovery_does_not_replace_explanation_with_article_list(monkeypatch):
-    cfg={**CFG,"_dania_bawaslu_web_required":False}
+    # Compare raises the depth requirement; the source fallback must still
+    # preserve the substantive answer, not swap it for short article blurbs.
+    cfg={**CFG,"question":"Compare how processes, roles and impacts work in this institution.",
+         "_dania_bawaslu_web_required":False}
     detailed={**SHORT,"body":(
         "A review first records the allegation and preserves evidence. [[WEB-A]] "
         +"Different offices can coordinate documented responsibilities while "

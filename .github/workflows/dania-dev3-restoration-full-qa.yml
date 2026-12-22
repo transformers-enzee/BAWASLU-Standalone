@@ -6,9 +6,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: dania-dev3-restoration-full-qa-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   full-backend-regression:
     runs-on: ubuntu-24.04

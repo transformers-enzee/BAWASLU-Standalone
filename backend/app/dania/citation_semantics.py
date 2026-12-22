@@ -127,7 +127,7 @@ def _rank(claim,context,eligible,model_selected):
     return [(sid,row) for _,sid,row in scored[:3]]
 
 
-def _relevant_read_window(excerpt,claim,limit=1900):
+def _relevant_read_window(excerpt,claim,limit=1500):
     """Send an unmodified bounded window of a READ passage to the reviewer."""
     excerpt=str(excerpt or "")
     if len(excerpt)<=limit:return excerpt
@@ -183,11 +183,11 @@ def refine(answer,sources,cfg,credentials,*,reviewer=None,permitted_ids=None):
     candidates=[]
     for depth in range(3):
         for index,claim,ranked in ranked_claims:
-            if len(candidates)>=24:break
+            if len(candidates)>=16:break
             if depth>=len(ranked):continue
             sid,source=ranked[depth]
             candidates.append((index,claim,sid,source))
-        if len(candidates)>=24:break
+        if len(candidates)>=16:break
     if not candidates:
         info["claims_unattributed"]=info["claims_considered"]
         return output,info
@@ -200,12 +200,15 @@ def refine(answer,sources,cfg,credentials,*,reviewer=None,permitted_ids=None):
     if reviewer is None:
         from .knowledge import orchestrator
         reviewer=orchestrator._call
-    # At most two SMALL parallel structured checks. The prior 36-pair
-    # request exceeded the reviewer's output/latency budget and returned
-    # incomplete. No new prompt or answer regeneration is introduced.
+    # At most two compact, independently checked batches. Live QA proved
+    # 12 claims x ~1900 excerpt characters frequently exceeded the
+    # strict reviewer's response deadline; 8 x 1500 stays bounded while
+    # still giving late answer paragraphs a chance of verification.
+    # This changes capacity only, never source eligibility or the
+    # existing strict reviewer's instructions.
     packets=[{"question":cfg.get("question",""),
               "language":cfg.get("response_language","English"),
-              "claims":entries[i:i+12]} for i in range(0,len(entries),12)]
+              "claims":entries[i:i+8]} for i in range(0,len(entries),8)]
     limit=max(0,min(28,budget.request_remaining(cfg,32)-3))
     if limit<1:
         info["result"]="REVIEW_BUDGET_EXHAUSTED"

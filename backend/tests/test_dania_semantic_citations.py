@@ -206,13 +206,16 @@ def test_bounded_semantic_review_tries_late_claims_not_only_early_paragraphs():
                     "information is sufficiently documented.")
     body="\n".join(rows)
     inspected=[]
+    batch_sizes=[]
     def capture(system,packet,schema,name,credentials):
+        batch_sizes.append(len(packet["claims"]))
         inspected.extend(x["text"] for x in packet["claims"])
         return {"checks":[]}
     output,trace=s.refine(answer(body),passages,CFG,CRED,reviewer=capture)
     assert output["body"]==body
-    assert trace["candidates_tested"]<=24
+    assert trace["candidates_tested"]<=16
     assert trace["review_batches_requested"]<=2
+    assert batch_sizes and max(batch_sizes)<=8
     assert any("Alpha14" in x for x in inspected),(
         "The final paragraphs must get an independent source check")
     assert trace["verified_attributions"]==0

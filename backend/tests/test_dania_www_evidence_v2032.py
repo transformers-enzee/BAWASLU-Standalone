@@ -436,3 +436,28 @@ def test_old_verification_cannot_support_changed_claim_or_source_excerpt():
         assert status=="PARTIAL" and audit["accepted"]==0
         assert audit["same_request_verified"]==0
         assert out["source_ids"]==[]
+
+
+def test_source_selector_deduplicates_tracking_variants_but_keeps_regulation_ids():
+    url="https://jdih.bawaslu.go.id/peraturan/view/1721158934"
+    buckets=[
+        ("direct",[{"url":url,"title":"Official regulation"}]),
+        ("tracked",[{"url":url+"?utm_source=openai","title":"Duplicate official link"}]),
+        ("another",[{"url":url+"?id=2","title":"Separate original query"}]),
+    ]
+    selected=web._select_candidates(buckets,set(),8)
+    assert len(selected)==2
+    assert selected[0]["url"]==url
+    assert selected[1]["url"]==url+"?id=2"
+
+
+def test_source_selector_preserves_distinct_full_text_pages():
+    one="https://www.bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban"
+    two="https://www.bawaslu.go.id/id/berita/penanganan-dugaan-pelanggaran"
+    rows=web._select_candidates([
+        ("first",[{"url":one+"?utm_campaign=test","title":"Mandate"},
+                  {"url":two,"title":"Complaint handling"}]),
+        ("second",[{"url":one,"title":"Duplicate mandate"}])
+    ],set(),8)
+    assert len(rows)==2
+    assert rows[1]["url"]==two

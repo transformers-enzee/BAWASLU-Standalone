@@ -83,6 +83,7 @@ jobs:
       - name: Run relevant offline non-Statistics regressions
         run: |
           python -m pytest -q \
+            tests/test_dania_original_brain_restoration.py \
             tests/test_dania_citations_1998.py \
             tests/test_dania_auto_history_v1834.py \
             tests/test_dania_knowledge_depository.py \

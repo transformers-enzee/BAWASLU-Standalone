@@ -30,7 +30,10 @@ def depth_issues(answer,cfg,sources):
     if re.search(r"\b(?:briefly|short answer|in one sentence|secara singkat)\b",q,re.I):
         return []
     aspects=dimensions(q)
-    if not aspects and not re.search(r"\b(?:in.depth|comprehensive|detailed|terperinci|secara rinci)\b",q,re.I):
+    if not aspects and not re.search(
+        r"\b(?:in.depth|comprehensive|detailed|terperinci|secara rinci|"
+        r"differences?|comparison|compare|comparative|perbedaan|"
+        r"perbandingan|bandingkan)\b",q,re.I):
         return []
     eligible=[s for s in sources if isinstance(s,dict) and s.get("id")
               and s.get("read_status")=="READ" and not s.get("duplicate_of")

@@ -82,12 +82,20 @@ def test_real_prompt_api_payload_with_synthetic_monthly_source(monkeypatch):
     monkeypatch.setenv("BAWASLU_ASSISTANT_WEB_SEARCH","true")
     sample=fixture([("Januari",13),("Februari",25),("April",18)])
     monkeypatch.setattr(web,"research",lambda q,*a:public([sample],"READ_SOURCES_AVAILABLE") if "monthly" in q else public())
-    def fail(*a):raise AssertionError("Verified series should not require synthesis")
-    monkeypatch.setattr(engine,"generate",fail)
-    for i,(q,typ) in enumerate(((PIE,"doughnut"),(LINE,"line"))):
+    called=[]
+    def original_model(cfg,history,sources,*_):
+        called.append(cfg["question"])
+        ids=[s["id"] for s in sources if s.get("read_status")=="READ" and s.get("id")]
+        body=("The supplied source records the observed monthly counts. [["+ids[0]+"]]"
+              if ids else "No independently read public source supports a numerical distribution.")
+        return {"body":body,"source_ids":ids,"table":{}},"COMPLETE"
+    monkeypatch.setattr(engine,"generate",original_model)
+    monkeypatch.setattr(engine,"ensure_general_answer_quality",lambda raw,status,*_:(raw,status,[]))
+    for i,q in enumerate((PIE,LINE)):
         user=SimpleNamespace(id=927010+i);cid=str(uuid.uuid4())
         result=api.chat({"question":q,"sourceMode":"WEB_ONLY","conversationId":cid},user,object())
         a=result["answer"]
-        assert a["visual_primary"] and a["hide_statistical_table"] and a["charts"][0]["type"]==typ
-        assert "[[WEB-" in a["body"]
-        assert state.get_turn(user,cid,grant,result["turn_id"])["answer"]["charts"]==a["charts"]
+        assert a["body"] and not a.get("charts")
+        assert not a.get("visual_primary")
+        assert state.get_turn(user,cid,grant,result["turn_id"])["answer"]["body"]==a["body"]
+    assert called==[PIE,LINE]

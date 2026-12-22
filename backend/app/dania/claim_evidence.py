@@ -172,7 +172,12 @@ def _fallback(language):
            "Saya tidak akan menyatakannya sebagai fakta yang disahkan."),
         "English":("I could not verify the answer's claims against the "
            "actual readable public-source passages. I will not present "
-           "those claims as verified facts.")
+           "those claims as verified facts. This is an evidence limitation, "
+           "not proof that the proposed rule or allegation is false. "
+           "To resolve it, check the relevant current primary regulation, "
+           "its exact article, applicability, and any exceptions or timing "
+           "conditions. I cannot assert a mandatory requirement or cite "
+           "an unrelated page in its place.")
     }.get(language,"I could not verify the answer against its cited sources.")
 
 

@@ -5,6 +5,7 @@ SmartRadar's global knowledge database. Cache is process-local, short-lived:
 an intentional pilot limitation documented in the UI and review brief.
 """
 import io
+import hashlib
 import os
 import re
 import threading
@@ -147,6 +148,7 @@ def add_file(user_id,conversation_id,grant,name,raw):
     name,sections,truncated=file_sections(name,raw)
     state=session(user_id,conversation_id,grant,True)
     aid=uuid.uuid4().hex
+    file_sha256=hashlib.sha256(raw).hexdigest()
     ext=os.path.splitext(name.lower())[1]
     typ={".pdf":"ATTACHMENT_PDF",".docx":"ATTACHMENT_DOCX",".txt":"ATTACHMENT_TXT"}[ext]
     entries=[{"id":f"FILE-{aid[:12].upper()}-{i}","type":typ,
@@ -155,7 +157,10 @@ def add_file(user_id,conversation_id,grant,name,raw):
               "basis":"OFFICER_UPLOADED_UNVERIFIED",
               "excerpt":part["text"],"duplicate_of":"","location_verified":False,
               "reason":"Officer-supplied document section; not independently authenticated",
-              "section":part["section"]} for i,part in enumerate(sections,1)]
+              "section":part["section"],
+              "file_sha256":file_sha256,
+              "section_sha256":hashlib.sha256(part["text"].encode("utf-8")).hexdigest()}
+             for i,part in enumerate(sections,1)]
     return _insert(state,{"id":aid,"title":name,"kind":"DOCUMENT","status":"READY",
                           "url":"","sections_count":len(entries),"truncated":truncated,
                           "source_basis":"OFFICER_UPLOADED_UNVERIFIED","sources":entries})

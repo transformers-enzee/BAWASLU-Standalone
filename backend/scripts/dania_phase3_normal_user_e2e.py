@@ -62,11 +62,11 @@ def classify(response):
 def run():
     assert os.getenv("OPENAI_API_KEY",""),"Authorized QA LLM credential missing"
     inputs=json.loads((OUT/"inputs.json").read_text())
-    public=[dict(x) for x in inputs["sources"]["04_live_www"]
+    public=[dict(x) for x in inputs["sources"].get("phase3_bawaslu_www",[])
             if x.get("read_status")=="READ" and x.get("excerpt") and x.get("id")]
     international=[dict(x) for x in inputs["sources"].get("08_international_www",[])
                    if x.get("read_status")=="READ" and x.get("excerpt") and x.get("id")]
-    assert public,"No independently READ BAWASLU public WWW packet"
+    assert public,"No independently READ question-matched BAWASLU public WWW packet"
     os.environ["BAWASLU_DANIA_ENABLED"]="true"
     os.environ["BAWASLU_DANIA_KNOWLEDGE_ENABLED"]="false"
     os.environ["OPENAI_DANIA_MODEL"]=inputs["model"]

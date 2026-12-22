@@ -187,3 +187,37 @@ def test_false_evidence_in_second_batch_stays_rejected():
         CFG,[SRC],"COMPLETE",("key","model","base"),reviewer)
     assert status=="PARTIAL" and audit["result"]=="BLOCKED_UNVERIFIED_CLAIMS"
     assert "Election management bodies face limited funding" not in out["body"]
+
+
+def test_unsourced_general_advice_does_not_get_unnecessary_www_disclaimer():
+    from app.dania import engine
+    cfg={**CFG,"question":"How can I respond constructively to a neighbor?",
+         "recent":False,"evidence_intent":"GENERAL"}
+    reply=engine.sanitize(
+        {"body":"Respond respectfully and be clear about what you can do."},
+        [],cfg,"NO_READABLE_SOURCES")
+    assert reply["body"].startswith("Respond respectfully")
+    assert "could not confirm this from current public sources" not in reply["body"]
+
+
+def test_explicit_citation_request_still_discloses_missing_www_evidence():
+    from app.dania import engine
+    cfg={**CFG,"question":"Cite official BAWASLU sources for the reported finding.",
+         "recent":False,"evidence_intent":"GENERAL"}
+    reply=engine.sanitize(
+        {"body":"The alleged finding needs independent verification."},
+        [],cfg,"NO_READABLE_SOURCES")
+    assert reply["body"].startswith(
+        "I could not confirm this from current public sources.")
+
+
+def test_blocked_legal_claim_explains_limitation_without_inventing_deadline():
+    answer={"body":"All reports must be resolved within 48 hours. [[WEB-A]]",
+            "source_ids":["WEB-A"]}
+    out,status,audit=evidence.audit(
+        answer,{**CFG,"question":"Does the material establish a mandatory 48-hour deadline?"},
+        [SRC],"COMPLETE",("key","model","base"),accept)
+    assert status=="PARTIAL" and audit["result"]=="BLOCKED_UNVERIFIED_CLAIMS"
+    assert "48 hours" not in out["body"]
+    assert "not proof" in out["body"]
+    assert "primary regulation" in out["body"]

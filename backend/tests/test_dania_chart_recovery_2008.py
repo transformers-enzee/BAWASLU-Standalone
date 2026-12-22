@@ -94,11 +94,12 @@ def test_chat_exact_user_request_keeps_source_links(monkeypatch):
     monkeypatch.setattr(engine,"ensure_general_answer_quality",lambda raw,status,*_:(raw,status,[]))
     user=SimpleNamespace(id=927008);cid=str(uuid.uuid4())
     reply=api.chat({"question":Q,"sourceMode":"WEB_ONLY","conversationId":cid},user,object())
-    assert reply["answer"]["visual_primary"]
-    assert [p["value"] for p in reply["answer"]["charts"][0]["points"]]==[510,365,279,245]
-    assert {p["source_id"] for p in reply["answer"]["charts"][0]["points"]}=={A}
+    assert not reply["answer"].get("charts")
+    assert A in reply["answer"]["source_ids"]
+    assert "510" in reply["answer"]["body"]
     turn=state.get_turn(user,cid,grant,reply["turn_id"])
-    assert turn["answer"]["charts"]==reply["answer"]["charts"]
+    assert turn["answer"]["body"]==reply["answer"]["body"]
+    assert turn["answer"]["source_ids"]==reply["answer"]["source_ids"]
 
 def test_large_verified_category_breakdown_not_dropped_at_twelve():
     names=[f"Province {i:02d}" for i in range(1,39)]

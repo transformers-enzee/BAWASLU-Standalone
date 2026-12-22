@@ -105,3 +105,28 @@ assert.deepEqual([SENTIMENT_COLORS.POSITIVE,SENTIMENT_COLORS.NEUTRAL,SENTIMENT_C
 assert.equal(TILE_COLORS.NEUTRAL,'#f0dea3');
 assert.ok(detailSource.includes('reputationActivitySegments(r,metric)')&&detailSource.includes('data-sentiment={p.key}')&&!detailSource.includes('fill={barColor}'));
 console.log('Reputation sentiment stacks: scoped daily counts, actual engagement, neutral palette, zero and unavailable data passed');
+
+const {adaptiveTopicLayout,reputationActivityTopicRank,reputationActivityEvidenceParams}=await import('../src/lib/reputationTreemap.mjs');
+const skew=[{key:'supervision',area:13800},{key:'credibility',area:893},{key:'integrity',area:218},{key:'education',area:0}];
+const adaptive=adaptiveTopicLayout(skew,750,400);
+assert.equal(adaptive.rects[0].key,'supervision');
+assert.deepEqual(new Set([...adaptive.rects,...adaptive.compact].map(r=>r.key)),new Set(skew.map(r=>r.key)));
+assert.equal(adaptive.plotted+adaptive.compact.reduce((n,r)=>n+r.area,0),adaptive.total);
+assert.ok(adaptive.rects.every(r=>r.w>=118&&r.h>=83));
+assert.ok(adaptive.rects.every(r=>Math.abs(r.w*r.h/(750*400)-r.area/adaptive.plotted)<1e-8));
+assert.deepEqual(adaptiveTopicLayout([{key:'a',area:1},{key:'b',area:1}],650,400).compact,[]);
+assert.equal(adaptiveTopicLayout(skew,80,240).compact.length,4);
+const bucket={from:'2026-12-01',to:'2026-12-02'};
+assert.deepEqual(reputationActivityTopicRank(sentimentLandscape,bucket,'NEGATIVE','posts'),[{key:'integrity',posts:2,engagement:30,value:2}]);
+assert.deepEqual(reputationActivityTopicRank(sentimentLandscape,bucket,'POSITIVE','engagement').map(r=>[r.key,r.value]),[['integrity',100],['education',3]]);
+assert.deepEqual(reputationActivityTopicRank(sentimentLandscape,bucket,'UNAVAILABLE','posts'),[]);
+assert.deepEqual(reputationActivityTopicRank(sentimentLandscape,{from:'2026-12-03',to:'2026-12-04'},'POSITIVE','posts'),[]);
+const params=reputationActivityEvidenceParams({bawaslu_workspace:true,region:'Jawa Barat'},'integrity',bucket,'NEGATIVE');
+assert.deepEqual(params,{bawaslu_workspace:true,region:'Jawa Barat',date_from:'2026-12-01',date_to:'2026-12-02',topic:'integrity',detail_view:'reputation',detail_kind:'all',detail_offset:0,feedback_sentiment:'NEGATIVE',feedback_sort:'engagement'});
+assert.equal(reputationActivityEvidenceParams(params,'integrity',bucket,'NEGATIVE','12:1').detail_key,'12:1');
+assert.equal(reputationActivityEvidenceParams(params,'integrity',bucket,'UNAVAILABLE'),null);
+const popupSource=readFileSync(new URL('../src/pages/ReputationActivityPopover.jsx',import.meta.url),'utf8');
+assert.ok(detailSource.includes('adaptiveTopicLayout')&&detailSource.includes('reputation-compact-topics')&&detailSource.includes('ReputationActivityPopover'));
+assert.ok(popupSource.includes('PopoverAnchor asChild')&&popupSource.includes('onPointerEnter={hoverIn}')&&popupSource.includes('onInteractOutside')&&popupSource.includes('onKeyDown=')&&popupSource.includes('reputationActivityTopicRank')&&popupSource.includes('reputationActivityEvidenceParams')&&popupSource.includes('useLiveSummary'));
+assert.ok(overviewSource.includes("detail_kind:drawer.caseKey?'case':'all'")&&overviewSource.includes('activitySentiment:sentiment'));
+console.log('Adaptive proportional treemap, exact sentiment topic ranks, scoped evidence popovers and linked detail passed');

@@ -499,19 +499,21 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     if briefing_input is not None and not (electoral_workspace and electoral_compact and not detail_view and not audit):
         raise HTTPException(422, "Invalid briefing input selection")
     if ((bawaslu_workspace and (electoral_workspace or electoral_compact or audit or semantic_input is not None
-                                or detail_view not in ("", "reputation") or detail_kind not in ("", "all")
+                                or detail_view not in ("", "reputation") or detail_kind not in ("", "all", "case")
                                 or (topic and topic not in bawaslu.TOPIC_KEYS)
                                 or (region and not province_code_for(region))))
             or (not bawaslu_workspace and any((feedback_subtopic,feedback_office,feedback_status,feedback_platform,feedback_sentiment,feedback_search)))
             or feedback_status not in ("", "reviewed", "monitoring")
             or feedback_sentiment not in ("", *bawaslu.SENTIMENTS)
-            or feedback_sort not in ("new","old")
+            or feedback_sort not in ("new","old","engagement")
+            or (feedback_sort == "engagement" and not (bawaslu_workspace and detail_view == "reputation"))
             or any(len(v)>160 for v in (feedback_subtopic,feedback_office,feedback_platform,feedback_search))
             or (electoral_compact and (not electoral_workspace or detail_view not in ('', 'operations')))
             or len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
             or detail_view not in ("", "operations", "reputation")
             or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group", "review_alert", "additional_violation", "case")
-            or (detail_kind in ("review_alert", "additional_violation", "case") and (not electoral_workspace or detail_view != "operations"))
+            or (detail_kind in ("review_alert", "additional_violation") and (not electoral_workspace or detail_view != "operations"))
+            or (detail_kind == "case" and not ((electoral_workspace and detail_view == "operations") or (bawaslu_workspace and detail_view == "reputation")))
             or (detail_kind == "additional_violation" and detail_key not in ("", "incident_jurisdiction", "involved_parties"))
             or (detail_kind == "case" and (len(detail_key.split(":")) != 2 or not all(v.isascii() and v.isdigit() and len(v) <= 20 for v in detail_key.split(":"))))
             or (electoral_workspace and (audit or semantic_input is not None))
@@ -580,7 +582,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     EvidenceAssessment.topic_labels_json.contains('"BAWASLU Reputation"')))
             query = query.filter(CampaignEvidence.match_method != "WATCHLIST_ACCOUNT",
                          or_(AuditEvent.id.isnot(None), and_(relevant, model_allowed)))
-        if electoral_compact and detail_kind == "case":
+        if (electoral_compact or bawaslu_workspace) and detail_kind == "case":
             # A source link carries the exact campaign/result identity. No
             # nationwide scan is required to authorize and route this one pair.
             # PostgreSQL integer columns cannot accept unbounded Python ints.
@@ -1031,6 +1033,11 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     classification_status="AI_CLASSIFIED" if label else "AWAITING_CLASSIFICATION",
                     classification_quote=label["quote"] if label else None)
             if detail_only:
+                # Exact evidence navigation is checked after the same authorized
+                # campaign, period, sentiment and cached topic filters as the list.
+                if detail_kind == "case" and candidate["input"]["id"] != detail_key:
+                    continue
+                evidence["engagement"] = feedback.get("engagement")
                 feedback_details.append(evidence)
             else:
                 if bawaslu_snapshot is not None:
@@ -1095,8 +1102,13 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     return (value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc))
                 except (ValueError, TypeError):
                     return None
-            feedback_details.sort(key=lambda row:timestamp(row) or datetime.min.replace(tzinfo=timezone.utc),reverse=feedback_sort=="new")
+            feedback_details.sort(key=lambda row:timestamp(row) or datetime.min.replace(tzinfo=timezone.utc),reverse=feedback_sort!="old")
             feedback_details.sort(key=lambda row:timestamp(row) is None)
+            if feedback_sort == "engagement":
+                # Known interactions (including zero) precede unavailable values;
+                # ties retain the existing date and campaign/source ordering.
+                feedback_details.sort(key=lambda row: (row["engagement"] is None,
+                    -(row["engagement"] if row["engagement"] is not None else 0)))
             detail_total = len(feedback_details)
             details = feedback_details[detail_offset:detail_offset+10]
     result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",

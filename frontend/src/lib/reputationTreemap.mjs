@@ -77,3 +77,40 @@ export function reputationActivitySegments(bucket,metric='posts'){
  const remaining=total-classified;
  return [...segments.filter(segment=>segment.value>0),...(remaining>0?[{key:'UNAVAILABLE',value:remaining}]:[])];
 }
+
+// Keep every topic available. Unreadable rectangles move to a labelled list;
+// area is proportional among plotted topics, never padded artificially.
+export function adaptiveTopicLayout(items,width,height){
+ const ordered=items.filter(r=>Number.isFinite(r.area)&&r.area>0).sort((a,b)=>b.area-a.area||a.key.localeCompare(b.key));
+ const unavailable=items.filter(r=>!Number.isFinite(r.area)||r.area<=0);
+ const visible=[...ordered],compact=[];
+ let rects=[];
+ while(visible.length){
+  rects=squarifyTopics(visible,width,height);
+  if(!rects.length){compact.push(...visible);rects=[];break}
+  const unreadable=rects.filter(r=>r.w<118||r.h<83).sort((a,b)=>a.area-b.area||a.key.localeCompare(b.key));
+  if(!unreadable.length)break;
+  const key=unreadable[0].key,index=visible.findIndex(r=>r.key===key);
+  compact.push(...visible.splice(index,1));rects=[];
+ }
+ compact.sort((a,b)=>b.area-a.area||a.key.localeCompare(b.key));
+ const total=ordered.reduce((n,r)=>n+r.area,0),plotted=rects.reduce((n,r)=>n+r.area,0);
+ return {rects,compact:[...compact,...unavailable],total,plotted};
+}
+
+// Use exactly the same saved per-topic buckets as the activity bars.
+export function reputationActivityTopicRank(landscape,bucket,sentiment,metric='posts'){
+ if(!REPUTATION_ACTIVITY_SENTIMENTS.includes(sentiment)||!bucket?.from||!bucket?.to)return [];
+ return Object.entries(landscape?.activity||{}).map(([key,days])=>{
+  const rows=Object.entries(days||{}).filter(([d])=>d>=bucket.from&&d<=bucket.to).map(([,r])=>r);
+  const posts=sum(rows.map(r=>r.sentiments),sentiment),engagement=sum(rows.map(r=>r.engagement_by_sentiment),sentiment);
+  return {key,posts,engagement,value:metric==='engagement'?engagement:posts};
+ }).filter(r=>r.value>0).sort((a,b)=>b.value-a.value||a.key.localeCompare(b.key)).slice(0,3);
+}
+
+export function reputationActivityEvidenceParams(scope,topic,bucket,sentiment,caseKey){
+ if(!scope||!topic||!bucket?.from||!bucket?.to||bucket.from>bucket.to||!REPUTATION_ACTIVITY_SENTIMENTS.includes(sentiment))return null;
+ return {...scope,date_from:bucket.from,date_to:bucket.to,topic,detail_view:'reputation',
+  detail_kind:caseKey?'case':'all',...(caseKey?{detail_key:caseKey}:{}),detail_offset:0,
+  feedback_sentiment:sentiment,feedback_sort:'engagement'};
+}

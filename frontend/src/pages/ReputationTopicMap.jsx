@@ -1,6 +1,7 @@
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
-import {squarifyTopics,reputationDetailBucket,reputationActivityTimeline,reputationActivitySegments,REPUTATION_ACTIVITY_SENTIMENTS} from '@/lib/reputationTreemap.mjs';
+import {adaptiveTopicLayout,reputationDetailBucket,reputationActivityTimeline,reputationActivitySegments,REPUTATION_ACTIVITY_SENTIMENTS} from '@/lib/reputationTreemap.mjs';
 import {CheckCircle2} from 'lucide-react';
+import ReputationActivityPopover from './ReputationActivityPopover';
 import {topicLabel,fmt,dominant,TILE_COLORS,SENTIMENT_COLORS,SENTIMENT_LABELS,local,classifiedSentimentCount} from '@/lib/bawasluFeedback.mjs';
 import './reputation-topic-preview.css';
 
@@ -9,9 +10,10 @@ const shortDay=(s,lang,year=false)=>new Date(s+'T00:00:00Z').toLocaleDateString(
 const axisDay=(s,lang,multiYear)=>multiYear?new Date(s+'T00:00:00Z').toLocaleDateString(lang==='id'?'id-ID':'en-GB',{month:'short',year:'2-digit',timeZone:'UTC'}):shortDay(s,lang);
 const shortLabels={supervision:['Supervision','Pengawasan'],access:['Public Services','Pelayanan Publik'],education:['Public Education','Edukasi Publik'],transparency:['Transparency & Accountability','Transparansi dan Akuntabilitas']};
 const numberShort=(n,l)=>n>=1000?new Intl.NumberFormat(l==='id'?'id-ID':'en',{notation:'compact',maximumFractionDigits:1}).format(n):fmt(n,l);
-export default function ReputationTopicMap({landscape,selected,choose,language}){
+export default function ReputationTopicMap({landscape,selected,choose,language,access,scopeParams,reload,onEvidence}){
  const T=(en,id)=>language==='id'?id:en;
- const [metric,setMetric]=useState('posts');
+ const [metric,setMetric]=useState('posts'),[active,setActive]=useState(null);
+ useEffect(()=>setActive(null),[metric,selected,landscape,access?.id]);
  const canvasRef=useRef(null),[canvasSize,setCanvasSize]=useState({width:540,height:375});
  useEffect(()=>{
   const el=canvasRef.current;if(!el)return;
@@ -26,8 +28,8 @@ export default function ReputationTopicMap({landscape,selected,choose,language})
  const detailTitle=focus?topicLabel(focus,language):T('All topics','Semua topik');
  const multiYear=!!(landscape?.period?.from&&landscape?.period?.to&&landscape.period.from.slice(0,4)!==landscape.period.to.slice(0,4));
  const hasEng=b?.engagement_known>0,count=classifiedSentimentCount(b),net=count?Math.round(((b.sentiments.POSITIVE||0)-(b.sentiments.NEGATIVE||0))/count*100):null;
- const visible=rows.filter(r=>r.area>0),empty=rows.filter(r=>!(r.area>0));
- const rects=squarifyTopics(visible,canvasSize.width,canvasSize.height);
+ const {rects,compact,total,plotted}=adaptiveTopicLayout(rows,canvasSize.width,canvasSize.height);
+ const displayShare=n=>new Intl.NumberFormat(language==='id'?'id-ID':'en',{style:'percent',maximumFractionDigits:1}).format(total?n/total:0);
  const modeName=metric==='posts'?T('Posts','Unggahan'):T('Engagement','Interaksi');
  const values=bars.map(t=>metric==='posts'?t.records:t.known>0?t.engagement:t.records===0?0:null);
  const max=Math.max(1,...values.filter(v=>v!=null));const plotH=111,plotY=23,w=330,step=w/Math.max(1,bars.length),barWidth=Math.min(31,step*0.59);
@@ -43,19 +45,21 @@ export default function ReputationTopicMap({landscape,selected,choose,language})
   <div className="rep-visual-grid">
    <div className="rep-landscape">
     <div className="rep-map-label"><span>{T('Select a topic','Pilih topik')}</span><span title={metric==='posts'?T('Size represents collected campaign-source records, each assigned one primary topic.','Ukuran mewakili catatan kampanye-sumber, masing-masing dengan satu topik utama.'):T('Size represents recorded interactions, not people or risk.','Ukuran mewakili interaksi tercatat, bukan jumlah orang atau risiko.')}>{modeName}</span></div>
+    <div className="rep-treemap-frame">
     <div className="rep-treemap" aria-label={T('Interactive reputation treemap','Peta pohon reputasi interaktif')} data-metric={metric}>
      <div className="rep-treemap-canvas" ref={canvasRef}>
       {rects.length?rects.map(r=>{
-       const current=!!focus&&focus===r.key,n=metric==='posts'?r.b.records:r.b.engagement,small=r.h<65||r.w<112,tiny=r.h<39||r.w<58;
+       const current=!!focus&&focus===r.key,n=metric==='posts'?r.b.records:r.b.engagement,small=r.h<105||r.w<145;
        return <div key={r.key} className="rep-tile-position" style={{left:r.x/canvasSize.width*100+'%',top:r.y/canvasSize.height*100+'%',width:r.w/canvasSize.width*100+'%',height:r.h/canvasSize.height*100+'%'}}>
-        <button type="button" className={'rep-tile '+(current?'rep-tile-current':'')+(small?' rep-tile-small':'')+(tiny?' rep-tile-tiny':'')} style={{background:TILE_COLORS[dominant(r.b)]||'#f0f1f3'}} data-topic={r.key} aria-pressed={selected===r.key} aria-label={topicLabel(r.key,language)+': '+fmt(n,language)+' '+modeName} title={topicLabel(r.key,language)+' · '+fmt(n,language)+' '+modeName} onClick={()=>sel(r)}>
-         <span className="rep-tile-name">{shortLabels[r.key]?.[language==='id'?1:0]||topicLabel(r.key,language)}</span><strong>{numberShort(n,language)}</strong>{current&&!tiny&&<CheckCircle2 size={14} className="rep-selected-mark" aria-hidden="true"/>}
+        <button type="button" className={'rep-tile '+(current?'rep-tile-current':'')+(small?' rep-tile-small':'')} style={{background:TILE_COLORS[dominant(r.b)]||'#f0f1f3'}} data-topic={r.key} aria-pressed={selected===r.key} aria-label={topicLabel(r.key,language)+': '+fmt(n,language)+' '+modeName} title={topicLabel(r.key,language)+' · '+fmt(n,language)+' '+modeName} onClick={()=>sel(r)}>
+         <span className="rep-tile-name">{shortLabels[r.key]?.[language==='id'?1:0]||topicLabel(r.key,language)}</span><strong>{numberShort(n,language)}</strong>{current&&<CheckCircle2 size={14} className="rep-selected-mark" aria-hidden="true"/>}
         </button>
        </div>
       }):<div className="rep-empty">{landscape?T('No matching values.','Tidak ada nilai sesuai.'):T('Waiting for authorized feedback…','Menunggu masukan yang diizinkan…')}</div>}
      </div>
     </div>
-    {empty.length>0&&<div className="rep-zero-items">{empty.map(r=><button type="button" key={r.key} onClick={()=>sel(r)}>{topicLabel(r.key,language)} · {r.b.engagement_known>0?'0':'N/A'}</button>)}</div>}
+    {compact.length>0&&<div className="rep-compact-list" data-testid="reputation-compact-topics"><div className="rep-compact-head"><strong>{T('Lower-volume / unavailable topics','Topik bervolume rendah / tidak tersedia')}</strong>{total>0&&<span>{T('Treemap','Peta pohon')}: {displayShare(plotted)} · {T('Listed','Daftar')}: {displayShare(total-plotted)}</span>}</div>{compact.map(r=>{const n=metric==='posts'?r.b.records:r.b.engagement_known>0?r.b.engagement:null;return <button type="button" key={r.key} data-topic={r.key} aria-pressed={focus===r.key} onClick={()=>sel(r)} className="rep-compact-topic"><i style={{background:TILE_COLORS[dominant(r.b)]||'#f0f1f3'}}/><span>{topicLabel(r.key,language)}</span><strong>{n==null?'N/A':fmt(n,language)}</strong>{focus===r.key&&<CheckCircle2 size={13} aria-hidden="true"/>}</button>})}</div>}
+    </div>
     <div className="rep-legend" title={T('Dominant saved sentiment, not institutional risk.','Sentimen tersimpan dominan, bukan risiko institusi.')}>{[['POSITIVE',T('Positive','Positif')],['NEUTRAL',T('Neutral','Netral')],['NEGATIVE',T('Negative','Negatif')],['MIXED',T('Mixed / tied','Campuran')]].map(([k,label])=><span key={k}><i style={{background:TILE_COLORS[k]}}/>{label}</span>)}</div>
    </div>
    <section className="rep-selected" aria-label={focus?T('Selected topic details','Rincian topik terpilih'):T('Overall reputation details','Rincian reputasi keseluruhan')} data-detail-scope={focus||'overall'}>
@@ -67,12 +71,12 @@ export default function ReputationTopicMap({landscape,selected,choose,language})
      </div>
      <div className="rep-chart">
       <div className="rep-chart-heading"><h4>{metric==='posts'?T('Post activity','Aktivitas unggahan'):T('Engagement activity','Aktivitas interaksi')}</h4><span>{bars.length&&bars[0].from!==bars[0].to?T('By date range','Menurut rentang tanggal'):T('By publication date','Menurut tanggal publikasi')}</span></div>
-      {b.dated_records>0&&bars.length?<svg viewBox="0 0 354 164" role="img" aria-label={detailTitle+' '+modeName+' '+T('timeline by publication date','linimasa tanggal publikasi')}>
+      {b.dated_records>0&&bars.length?<svg viewBox="0 0 354 164" role="group" aria-label={detailTitle+' '+modeName+' '+T('timeline by publication date','linimasa tanggal publikasi')}>
        <defs><pattern id={patternId} width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="#fff"/><path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" stroke="#a8b3bf" strokeWidth=".8"/></pattern></defs>
        {[0,.5,1].map(f=><line key={f} x1="11" x2="342" y1={plotY+plotH*(1-f)} y2={plotY+plotH*(1-f)} stroke="#dce3e8" strokeDasharray="3 4"/>)}
        {bars.map((r,i)=>{const v=values[i],h=v==null?0:v/max*plotH,x=12+step*(i+.5);let base=plotY+plotH;return <g key={r.from}>
-        <title>{shortDay(r.from,language,true)+(r.to!==r.from?' – '+shortDay(r.to,language,true):'')+' · '+(v==null?'N/A':fmt(v,language))+' '+modeName+(metric==='engagement'&&r.known!==r.records?' · '+r.known+'/'+r.records+' '+T('records with recorded engagement','catatan dengan interaksi tercatat'):'')+segments[i].map(p=>'\n'+segmentLabel(p.key)+': '+fmt(p.value,language)).join('')}</title>
-        {v==null?<text x={x} y={plotY+plotH-4} textAnchor="middle" fontSize="10" fill="#657581">N/A</text>:v>0?<>{segments[i].map(p=>{const partHeight=p.value/max*plotH;base-=partHeight;return <rect key={p.key} data-sentiment={p.key} x={x-barWidth/2} y={base} width={barWidth} height={partHeight} fill={p.key==='UNAVAILABLE'?'url(#'+patternId+')':SENTIMENT_COLORS[p.key]}/>})}<text x={x} y={plotY+plotH-h-6} fontSize="10.5" fontWeight="600" textAnchor="middle" fill="#354351">{numberShort(v,language)}</text></>:<text x={x} y={plotY+plotH-4} fontSize="10" textAnchor="middle" fill="#8c99a6">0</text>}
+
+        {v==null?<text x={x} y={plotY+plotH-4} textAnchor="middle" fontSize="10" fill="#657581">N/A</text>:v>0?<>{segments[i].map(p=>{const partHeight=p.value/max*plotH;base-=partHeight;const rect={x:x-barWidth/2,y:base,width:barWidth,height:partHeight,fill:p.key==='UNAVAILABLE'?'url(#'+patternId+')':SENTIMENT_COLORS[p.key]};const bucketLabel=shortDay(r.from,language,true)+(r.to!==r.from?' – '+shortDay(r.to,language,true):'');return p.key==='UNAVAILABLE'?<rect key={p.key} {...rect} data-sentiment={p.key}><title>{bucketLabel+' · '+segmentLabel(p.key)+': '+fmt(p.value,language)}</title></rect>:<ReputationActivityPopover key={p.key} id={r.from+':'+p.key} active={active} setActive={setActive} rect={rect} segment={p} bucket={r} bucketLabel={bucketLabel} label={segmentLabel(p.key)} metric={metric} landscape={landscape} focus={focus} language={language} access={access} scopeParams={scopeParams} reload={reload} choose={choose} onEvidence={onEvidence}/>})}<text x={x} y={plotY+plotH-h-6} fontSize="10.5" fontWeight="600" textAnchor="middle" fill="#354351">{numberShort(v,language)}</text></>:<text x={x} y={plotY+plotH-4} fontSize="10" textAnchor="middle" fill="#8c99a6">0</text>}
         <text x={x} y="151" fontSize="9.6" textAnchor="middle" fill="#667581">{axisDay(r.from,language,multiYear)}</text>
        </g>})}
       </svg>:<div className="rep-empty">{b.records===0?T('No activity in this period','Tidak ada aktivitas pada periode ini'):T('Publication dates unavailable','Tanggal publikasi tidak tersedia')}</div>}

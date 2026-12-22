@@ -910,7 +910,8 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             for i in range(1,6):
                 body=("Bawaslu Provinsi Jawa Barat menjelaskan cara melapor dan status laporan." if i!=3 else "Information about a public meeting in Jawa Barat.")
                 source=SocialListeningResult(id=i,run_id=2 if i==5 else 1,provider="SOCIALCRAWL",provider_result_id="feedback-"+str(i),
-                    platform="youtube",published_at="2026-12-0"+str(i)+("T17:00:00Z" if i==1 else "T12:00:00Z"),text_content=body)
+                    platform="youtube",published_at="2026-12-0"+str(i)+("T17:00:00Z" if i==1 else "T12:00:00Z"),text_content=body,
+                    engagement_json=json.dumps({"engagement_total":{1:80,2:15,3:999,4:999,5:999}[i]}))
                 sources[i]=source;db.add(source);db.add(CampaignEvidence(campaign_id=12,result_id=i,match_method="KEYWORD"))
                 db.add(EvidenceAssessment(campaign_id=12,result_id=i,assessment_version=1,model_version="SAVED",
                     relevance_label="RELEVANT",relevance_confidence="0.9",topic_labels_json=json.dumps(["Public Information"] if i==3 else ["BAWASLU Reputation"]),
@@ -992,6 +993,18 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual([r["result_id"] for r in detail(feedback_status="reviewed",feedback_sentiment="NEGATIVE",feedback_office="province:32",feedback_platform="YouTube",feedback_search="status laporan")["items"]],["2"])
         self.assertEqual(detail(feedback_search="not present")["total"],0)
         self.assertEqual(detail(feedback_sort="old")["items"][0]["result_id"],"1")
+        ranked=detail(feedback_sort="engagement",topic="complaints",
+                      date_from="2026-12-02",date_to="2026-12-02")["items"]
+        self.assertEqual([(r["result_id"],r["engagement"]) for r in ranked],[("1",80),("2",15)])
+        self.assertEqual([r["result_id"] for r in detail(feedback_sort="engagement",feedback_sentiment="NEGATIVE")["items"]],["2"])
+        def exact(key,**kw):
+            return read(detail_view="reputation",detail_kind="case",detail_key=key,**kw)["evidence"]
+        self.assertEqual([r["result_id"] for r in exact("12:1",topic="complaints",region="Jawa Barat")["items"]],["1"])
+        self.assertEqual(exact("12:1",date_from="2026-12-01",date_to="2026-12-01")["total"],0)
+        self.assertEqual(exact("12:1",feedback_sentiment="NEGATIVE")["total"],0)
+        self.assertEqual(exact("12:5")["total"],0)
+        self.assertEqual(exact("12:3")["total"],0)
+
 
 
     def test_bawaslu_capture_legacy_topic_classifier_without_operational_promotion(self):

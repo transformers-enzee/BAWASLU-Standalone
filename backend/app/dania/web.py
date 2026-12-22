@@ -777,7 +777,7 @@ def plan_dimensions(question,key,model,base):
     return dimensions or _fallback_dimensions(question)
 
 
-def _select_candidates(buckets,already,limit):
+def _select_candidates(buckets,already,limit,statistical_pages=False):
     """Reserve page slots across dimensions before filling them with extra results."""
     selected=[];seen=set(already)
     for i in range(max((len(rows) for _,rows in buckets),default=0)):
@@ -787,7 +787,9 @@ def _select_candidates(buckets,already,limit):
             row=rows[i]
             raw=str(row.get("url") or "")
             url=raw.split("#")[0]
-            hint=None
+            # Existing optional page hints are for a caller-requested deep
+            # source read only; ordinary search is not statistically routed.
+            hint=re.search(r'#page=(\d{1,4})(?:$|&)',raw,re.I) if statistical_pages else None
             page=int(hint[1]) if hint and 1<=int(hint[1])<=5000 else None
             if not safe_url(url):continue
             if url in seen:

@@ -123,3 +123,67 @@ def test_other_source_modes_not_changed():
             answer,{**CFG,"source_mode":mode},[],"COMPLETE",("", "", ""),accept)
         assert unchanged is answer
         assert status=="COMPLETE" and audit["result"]=="NOT_APPLICABLE"
+
+
+def test_long_public_answer_uses_two_bounded_strict_claim_review_batches():
+    reviewed=[]
+    long_source={**SRC,"excerpt":SRC["excerpt"]+" Unrelated background text."*1200}
+    body="\\n\\n".join(
+        "Election management bodies face limited funding. [[WEB-A]]"
+        for _ in range(10))
+    def reviewer(system,packet,schema,name,credentials):
+        assert name=="dania_www_claim_source_review"
+        reviewed.append(packet)
+        assert all(len(row["passage"])<=2200
+                   for item in packet["claims"]
+                   for row in item["cited_sources"])
+        return {"checks":[{"index":item["index"],"supported":True,
+                           "evidence":[{"source_id":"WEB-A",
+                             "quote":"Election management bodies face limited funding"}]}
+                          for item in packet["claims"]]}
+    answer={"body":body,"source_ids":["WEB-A"],"table":{}}
+    out,status,audit=evidence.audit(
+        answer,CFG,[long_source],"COMPLETE",("key","model","base"),reviewer)
+    assert len(reviewed)==2
+    assert [len(packet["claims"]) for packet in reviewed]==[8,2]
+    assert status=="COMPLETE" and audit["result"]=="PASSED"
+    assert out["body"]==body
+
+
+def test_late_verified_claim_survives_unverified_early_claims():
+    body="\\n\\n".join(
+        "Election management bodies face limited funding. [[WEB-A]]"
+        for _ in range(10))
+    def reviewer(system,packet,schema,name,credentials):
+        # A stalled or empty first packet must not starve independently
+        # verifiable later paragraphs. The first eight still fail closed.
+        if packet["claims"][0]["index"]==0:
+            return None
+        return {"checks":[{"index":item["index"],"supported":True,
+                           "evidence":[{"source_id":"WEB-A",
+                             "quote":"Election management bodies face limited funding"}]}
+                          for item in packet["claims"]]}
+    answer={"body":body,"source_ids":["WEB-A"],"table":{}}
+    out,status,audit=evidence.audit(
+        answer,CFG,[SRC],"COMPLETE",("key","model","base"),reviewer)
+    assert status=="PARTIAL"
+    assert audit["result"]=="PARTIAL_VERIFIED_CLAIMS"
+    assert audit["accepted"]==2 and audit["rejected"]==8
+    assert out["body"].count("Election management bodies")==2
+
+
+def test_false_evidence_in_second_batch_stays_rejected():
+    body="\\n\\n".join(
+        "Election management bodies face limited funding. [[WEB-A]]"
+        for _ in range(10))
+    def reviewer(system,packet,schema,name,credentials):
+        if packet["claims"][0]["index"]==0:return None
+        return {"checks":[{"index":item["index"],"supported":True,
+                           "evidence":[{"source_id":"WEB-A",
+                                       "quote":"This is an invented quotation."}]}
+                          for item in packet["claims"]]}
+    out,status,audit=evidence.audit(
+        {"body":body,"source_ids":["WEB-A"],"table":{}},
+        CFG,[SRC],"COMPLETE",("key","model","base"),reviewer)
+    assert status=="PARTIAL" and audit["result"]=="BLOCKED_UNVERIFIED_CLAIMS"
+    assert "Election management bodies face limited funding" not in out["body"]

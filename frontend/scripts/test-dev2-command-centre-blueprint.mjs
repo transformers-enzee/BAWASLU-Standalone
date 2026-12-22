@@ -409,7 +409,7 @@ console.log('PASS staging intelligence panel outlines with retained map and over
 
 const periodGeneration=readFileSync(new URL('../src/lib/electoralPeriodGeneration.mjs',import.meta.url),'utf8');
 assert.ok(electoralWorkspace.includes('generateElectoralBriefing')&&periodGeneration.includes('signature:ai.signature')&&electoralWorkspace.includes('generated.output.overview.paragraph1'));
-assert.ok(electoralWorkspace.includes('generatedDrawer')&&electoralWorkspace.includes('Prepare Case Management handoff'));
+assert.ok(electoralWorkspace.includes('generatedDrawer')&&electoralWorkspace.includes('Continue to Prepare Assignment')&&electoralWorkspace.includes('caseDeskDraft:makeDeskHandoff'));
 console.log('PASS bilingual manual generation, two-by-two grid, recommendation popover and evidence handoff');
 assert.ok(electoralWorkspace.includes("ai?.status==='BUSY'")&&electoralWorkspace.includes("ai?.status==='COOLDOWN'")&&electoralWorkspace.includes("ai?.status==='DAILY_LIMIT'"));
 assert.ok(periodGeneration.includes('error?.data?.detail?.code')&&electoralWorkspace.includes('PROVIDER_LIMIT:')&&electoralWorkspace.includes('OUTPUT_VALIDATION:'));
@@ -417,7 +417,7 @@ assert.ok(electoralWorkspace.includes("['BUSY','COOLDOWN'].includes(availability
 assert.ok(!electoralWorkspace.includes('Reopen this view to check availability before retrying.'));
 assert.ok(electoralWorkspace.includes("ai?.test_refresh?.status==='READY'")&&periodGeneration.includes("test_refresh:!!refresh")&&electoralWorkspace.includes("Update Intelligence (Test)"));
 assert.ok(generatedPriority.includes("AI_PRIORITY_REVIEW_REQUIRED")&&generatedPriority.includes("Human Review required"));
-assert.ok(electoralWorkspace.includes("r.source_stage!=='AI_PRIORITY_REVIEW_REQUIRED'")&&electoralWorkspace.includes("Human Review required before case preparation"));
+assert.ok(electoralWorkspace.includes("r.source_stage==='OFFICER_REVIEWED'")&&electoralWorkspace.includes("Human Review required before case preparation"));
 console.log('PASS distinct generation availability, one-time test refresh, safe failure messages, read-only refresh');
 const {generateElectoralPeriods,electoralGenerationSelections}=await import('../src/lib/electoralPeriodGeneration.mjs');
 const batchNow=new Date('2026-12-17T18:00:00Z');
@@ -520,9 +520,9 @@ for(const change of [{visible:false},{ready:false},{active:true},{access:{}},{at
 assert.notEqual(autoClassificationKey({...autoContext,attempted:new Set([autoKey]),classification:{...autoStatus,signature:'b'.repeat(64),pending_records:5}}),null);
 assert.notEqual(topicClassificationKey({id:'admin-2'},autoStatus),autoKey);
 assert.ok(feedbackPage.includes('Public Feedback Landscape')&&feedbackPage.includes('Priority intelligence & actions')&&feedbackPage.includes('leading-relaxed text-left text-slate-800')&&feedbackPage.includes('rep-overview-prose'));
-assert.ok(!feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('no case, assignment or status is saved'));
+assert.ok(!feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('caseDeskDraft:deskDraft')&&feedbackPage.includes('Choose reviewed evidence, then continue to Case Management.'));
 assert.ok(feedbackPage.includes('retainOnRefresh:true')&&feedbackPage.includes('shouldRefreshOnReturn')&&feedbackPage.includes('main.settledReload??reload'));
-console.log('PASS authorized BAWASLU feedback projection UI, treemap, sentiment, bilingual briefing and read-only evidence workflow');
+console.log('PASS authorized BAWASLU feedback projection UI, treemap, sentiment, bilingual briefing and evidence selection and Case Management handoff');
 
 // BAWASLU overview keeps the briefing and scoped sentiment together; evidence remains accessible from priorities and offices.
 const feedbackOverview=feedbackPage.slice(feedbackPage.indexOf('<aside className='),feedbackPage.indexOf('</aside>'));
@@ -548,3 +548,5 @@ console.log('PASS compact BAWASLU overview, actual WIB conversion, classified-on
 
 // Run the reputation landscape checks in the existing DEV2 CI regression suite.
 await import('./test-reputation-landscape-dev2.mjs');
+
+await import('./test-case-desk.mjs');

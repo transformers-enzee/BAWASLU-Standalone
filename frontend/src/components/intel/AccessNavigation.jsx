@@ -1,6 +1,6 @@
 import {NavLink,useLocation} from 'react-router-dom';
 import {useEffect,useState} from 'react';
-import {LayoutDashboard,Inbox,Database,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch,MessageSquareText} from 'lucide-react';
+import {LayoutDashboard,Inbox,Database,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch,MessageSquareText,BriefcaseBusiness} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
 import {useAuth} from '@/lib/AuthContext';
 
@@ -34,6 +34,7 @@ export default function AccessNavigation({access,user,build,collapsed=false}){
   ];
   const operations=[
     ['/inbox?gate1=1',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
+    ['/case-management',language==='id'?'Manajemen Kasus':'Case Management',BriefcaseBusiness,'view_intelligence'],
   ];
   const resources=[
     ...(daniaEnabled?[[leadership?'/management/smartr-ai':'/smartr-ai','SMARTR AI',Sparkles,'view_intelligence']]:[]),

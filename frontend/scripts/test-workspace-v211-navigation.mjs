@@ -40,7 +40,7 @@ for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist
 for(const label of ["'Command Centre'",'SMARTR AI','Human Review','Candidate Listening']){
  assert.ok(navigation.includes(label),'Missing V2.11 navigation label '+label);
 }
-for(const hiddenPath of ['/case-management','/ai-5','/dania-knowledge']){
+for(const hiddenPath of ['/ai-5','/dania-knowledge']){
  assert.ok(!navigation.includes("['"+hiddenPath+"'"),'Hidden sidebar destination must not be listed: '+hiddenPath);
 }
 // DEV2 restores only the original permission-controlled Administration navigation.
@@ -75,3 +75,7 @@ for(const path of ['path="/command-centre-old"','path="/command-center"','path="
  assert.ok(routes.includes(path),'Existing module route removed: '+path);
 }
 console.log('PASS V2.11 sidebar, monitoring guide, and existing module destinations');
+
+const operationsBlock=navigation.split('const operations=[')[1].split('];')[0];
+assert.ok(operationsBlock.indexOf("'/inbox?gate1=1'")>=0&&operationsBlock.indexOf("'/case-management'")>operationsBlock.indexOf("'/inbox?gate1=1'"));
+assert.ok(routes.includes('path="/case-management" element={<CaseManagement/>}'));

@@ -1,1 +1,1 @@
-DANIA phase-two citation QA with bounded independent reviewer and verified reattached PDF priority over public history. Build 199.9 baseline unchanged. [qa-only] no image or deployment.
+Phase 3: diagnose persisted followup claim gate, run nine baseline/restored live questions including international and difficult retrieval, plus real multipart PDF WWW sessions. QA-only no image publication or deployment.

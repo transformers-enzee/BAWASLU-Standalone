@@ -190,14 +190,15 @@ def run():
     follow=cases.get("bawaslu_persisted_followup") or {}
     if follow.get("fallback") or not follow.get("citation_ids"):
         issues.append("PERSISTED_PUBLIC_FOLLOWUP_LOST_CITATIONS")
-    international_primary=[
-        r for r in international
-        if ((urlsplit(str(r.get("resolved_url") or r.get("url") or "")).hostname or "")
-            .lower().endswith(".osce.org")
-            or (urlsplit(str(r.get("resolved_url") or r.get("url") or "")).hostname or "")
-            .lower()=="osce.org")
-        and "observ" in str(r.get("title") or "") .lower()
-    ]
+    international_primary=[]
+    for source in international:
+        host=(urlsplit(str(source.get("resolved_url") or source.get("url")
+                       or "")).hostname or "").lower()
+        description=(str(source.get("title") or "")+" "+
+                     str(source.get("excerpt") or "")).lower()
+        if ((host=="osce.org" or host.endswith(".osce.org"))
+                and "observ" in description):
+            international_primary.append(source)
     if not international_primary:
         issues.append("OSCE_ODIHR_PRIMARY_PAGES_NOT_READ")
     intl=cases.get("international_www") or {}

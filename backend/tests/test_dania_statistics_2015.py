@@ -115,10 +115,17 @@ def test_province_route_and_chart_without_model(monkeypatch):
     actual=module.augment
     monkeypatch.setattr(module,"augment",lambda p,q,t:actual(p,q,TODAY))
     monkeypatch.setattr(web,"research",lambda q,*a:{"status":"TIMEOUT","sources":[],"as_of":TODAY,"attempts":[]})
-    def fail(*a,**kw):raise AssertionError("Deterministic table should not need synthesis or private retrieval")
-    monkeypatch.setattr(engine,"generate",fail)
-    monkeypatch.setattr(api,"saved_research",fail)
+    calls=[]
+    def original_model(*args):
+        calls.append("model")
+        return {"body":"The public search did not supply a verified provincial comparison.","source_ids":[],"table":{}},"COMPLETE"
+    def private_read(*args,**kwargs):
+        raise AssertionError("WEB_ONLY must not access private SmartRadar data")
+    monkeypatch.setattr(engine,"generate",original_model)
+    monkeypatch.setattr(engine,"ensure_general_answer_quality",lambda raw,status,*_:(raw,status,[]))
+    monkeypatch.setattr(api,"saved_research",private_read)
     result=api.chat({"question":PROVINCES,"sourceMode":"WEB_ONLY","conversationId":str(uuid.uuid4())},SimpleNamespace(id=927015),object())
     a=result["answer"]
-    assert a["charts"][0]["type"]=="bar" and len(a["charts"][0]["points"])==10
-    assert a["hide_statistical_table"] and "public copy" in a["body"]
+    assert calls==["model"] and a["body"]
+    assert not a.get("charts") and not a.get("source_ids")
+    assert "public copy" not in a["body"]

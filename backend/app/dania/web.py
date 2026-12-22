@@ -323,6 +323,73 @@ def comparative_observation_queries(question,requirement):
         "reactions enforcement responses independent investigations")[:500],
     ]
 
+def needs_recent(question):
+    value=question or ""
+    if RECENT.search(value):return True
+    if re.search(r"\b(situation|state of|situasi|kondisi|keadaan)\b",value,re.I):
+        return not bool(re.search(r"\b(?:19\d\d|20[01]\d|202[0-4])\b",value))
+    return False
+
+
+def _source_rows(payload):
+    out={}
+    calls=[]
+    for item in payload.get("output",[]):
+        if not isinstance(item,dict):continue
+        if item.get("type")=="web_search_call" and item.get("status")=="completed":
+            calls.append(item)
+            for row in (item.get("action") or {}).get("sources") or []:
+                if isinstance(row,dict) and safe_url(row.get("url")):
+                    out.setdefault(row["url"],{"url":row["url"],
+                        "title":str(row.get("title") or "")[:180],
+                        "snippet":str(row.get("snippet") or "")[:450],
+                        "published_at":str(row.get("published_at") or row.get("date") or "")[:30]})
+        if item.get("type")=="message":
+            for part in item.get("content",[]):
+                if not isinstance(part,dict):continue
+                for note in part.get("annotations",[]):
+                    if note.get("type")=="url_citation" and safe_url(note.get("url")):
+                        out.setdefault(note["url"],{"url":note["url"],
+                            "title":str(note.get("title") or "")[:180],
+                            "snippet":"","published_at":""})
+    return calls,list(out.values())
+
+
+# Public publisher selection, independent of the topic or the user's identity.
+_SOURCE_SCOPE=ContextVar("dania_public_source_scope",default=None)
+_ID_PUBLISHERS=("kompas.com","detik.com","tempo.co","antaranews.com",
+    "cnnindonesia.com","cnbcindonesia.com","liputan6.com","tribunnews.com",
+    "republika.co.id","thejakartapost.com","hukumonline.com","tirto.id",
+    "kumparan.com","katadata.co.id","mediaindonesia.com","bisnis.com",
+    "kontan.co.id","beritasatu.com","mkri.id","kompas.id","tempo.id","jakartaglobe.id","setneg.go.id")
+_OTHER_COUNTRIES=r"(?:malaysia|singapore|singapura|thailand|vietnam|philippines|filipina|brunei|australia|japan|jepang|china|tiongkok|india|usa|united states|amerika serikat|uk|united kingdom|inggris|france|prancis|germany|jerman|canada|kanada|another country|other countries|negara lain)"
+_OTHER_SOURCES=re.compile(
+    r"\b(?:international|foreign|overseas|non[- ]indonesian)\s+(?:sources?|references?|publications?)\b|"
+    r"\b(?:sumber|referensi|publikasi)\s+(?:internasional|asing|luar negeri)\b|"
+    r"\b(?:sources?|references?|publications?|sumber|referensi|publikasi)\s+(?:from|dari)\s+"+_OTHER_COUNTRIES+r"\b|"
+    r"\b(?:malaysian|singaporean|thai|filipino|australian|japanese|american|british|chinese|indian)\s+(?:sources?|references?|publications?)\b",re.I)
+
+_DENY_OTHER_SOURCES=re.compile(
+    r"\b(?:avoid|exclude|without|no|do not use|don't use|not using|jangan gunakan|tanpa|hindari|tidak menggunakan)\s+(?:any\s+)?(?:international|foreign|overseas|non[- ]indonesian|sumber internasional|sumber asing|sumber luar negeri)\b|"
+    r"\b(?:indonesian sources only|only indonesian sources|hanya sumber indonesia|sumber indonesia saja)\b",re.I)
+
+def international_source_request(question):
+    text=str(question or "")
+    if _DENY_OTHER_SOURCES.search(text):return ""
+    match=_OTHER_SOURCES.search(text)
+    return match.group(0).lower() if match else ""
+
+# A foreign legal/government question already identifies the appropriate
+# jurisdiction even if the user never asks for "international sources".
+_COUNTRY_MENTION=re.compile(r"\b(?:"+_OTHER_COUNTRIES[3:-1]+r"|malaysian|singaporean|thai|filipino|australian|japanese|american|british|chinese|indian|canadian|french|german|south korea|korea selatan|new zealand|selandia baru|taiwan|hong kong|south africa|afrika selatan|netherlands|belanda|spain|spanyol|italy|italia|brazil|brasil|mexico|meksiko|pakistan|bangladesh|sri lanka|cambodia|kamboja|myanmar|laos|timor.leste|turkey|turki|saudi arabia|arab saudi|united arab emirates|uae|united states of america)\b",re.I)
+_JURISDICTION_TOPIC=re.compile(r"\b(?:laws?|legal|legislation|regulations?|constitution|statutes?|acts?|election|electoral|voting|government|public administration|immigration|tax|court|procedures?|undang.undang|hukum|peraturan|regulasi|perlembagaan|konstitusi|akta|pilihan raya|pemilu|pemilihan|pengundian|pemerintah(?:an)?|kerajaan|mahkamah|prosedur|tata cara|imigresen|imigrasi|cukai|pajak)\b",re.I)
+
+def foreign_jurisdiction(question):
+    text=str(question or "")
+    if not _JURISDICTION_TOPIC.search(text):return ""
+    match=_COUNTRY_MENTION.search(text)
+    return match.group(0).lower() if match else ""
+
 def international_sources_requested(question):
     """Legacy scoped publisher request used by KD and existing integrations.
 

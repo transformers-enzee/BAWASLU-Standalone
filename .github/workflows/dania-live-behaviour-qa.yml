@@ -1,12 +1,6 @@
 name: DANIA Live Baseline Behaviour Comparison (Isolated, No Deploy)
 
 on:
-  push:
-    branches:
-      - fix/dania-restore-original-brain-20261222
-    paths:
-      - backend/scripts/dania_live_behavior_qa.py
-      - .github/workflows/dania-live-behaviour-qa.yml
   workflow_dispatch:
 
 permissions:
@@ -19,9 +13,10 @@ concurrency:
 jobs:
   compare:
     runs-on: ubuntu-24.04
+    environment: dania-live-qa
     timeout-minutes: 35
     env:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.DANIA_LIVE_QA_OPENAI_API_KEY }}
       DANIA_QA_MODEL: gpt-4.1-mini
       DATABASE_URL: "sqlite:///:memory:"
       CI: "true"

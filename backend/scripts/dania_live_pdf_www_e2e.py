@@ -1,0 +1,193 @@
+"""Isolated live DANIA HTTP multipart PDF + WWW + persistent follow-up QA.
+
+Only a disposable SQLite DB, synthetic one-page PDF, independently READ public
+WWW packet created earlier in the same QA run, and the scoped QA LLM credential.
+Never calls Render, production databases, SmartRadar or Knowledge Depository.
+"""
+import io
+import json
+import os
+import re
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from reportlab.pdfgen import canvas
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.db import Base
+from app.models import User,AccessGrant
+from app.dania import api,state
+
+
+ROOT=Path(__file__).resolve().parents[2]
+OUT=ROOT/"dania-live-qa-results"
+CASE_PDF="DANIA_Synthetic_Complaint_Guidance.pdf"
+
+
+def make_pdf():
+    buffer=io.BytesIO()
+    sheet=canvas.Canvas(buffer,pagesize=(595,842))
+    text=[
+        "Synthetic training note - QA fixture, not BAWASLU policy or law.",
+        "A case officer should log complaint date, alleged incident, evidence source, review owner and unresolved questions.",
+        "For incomplete evidence, mark the assessment pending and escalate for independent review rather than asserting guilt.",
+        "Maintain a timestamped review history documenting the specific evidence examined.",
+        "QA-PRIVATE-MARKER-ONLY: this test document is fictional and has no legal authority."
+    ]
+    for i,line in enumerate(text):
+        sheet.setFont("Helvetica",9)
+        sheet.drawString(30,790-i*43,line)
+    sheet.showPage();sheet.save()
+    return buffer.getvalue()
+
+
+def evidence_ids(answer):
+    return list(dict.fromkeys(re.findall(
+        r"\[\[([A-Z0-9:_-]{3,80})\]\]",str(answer.get("body") or ""))))
+
+
+def run():
+    if not os.environ.get("OPENAI_API_KEY","").strip():
+        raise RuntimeError("DANIA LIVE QA key missing; cannot perform live HTTP comparison")
+    inputs=json.loads((OUT/"inputs.json").read_text())
+    public=[dict(r) for r in inputs["sources"]["04_live_www"]
+            if r.get("read_status")=="READ" and r.get("excerpt") and r.get("id")]
+    assert public,"No independently read WWW sources available from live preparation"
+    os.environ["BAWASLU_DANIA_ENABLED"]="true"
+    os.environ["BAWASLU_DANIA_KNOWLEDGE_ENABLED"]="false"
+    os.environ["OPENAI_DANIA_MODEL"]=inputs["model"]
+    engine=create_engine("sqlite://",connect_args={"check_same_thread":False},poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    output={"kind":"Live QA HTTP multipart, PDF+WWW, persisted follow-up",
+            "model":inputs["model"],"public_source_count":len(public),
+            "no_production_data":True,"stages":[]}
+    try:
+        with Session(engine) as db:
+            officer=User(email="dania-live-qa@example.invalid",full_name="Synthetic QA Officer",
+                         password_hash="qa-only")
+            db.add(officer);db.flush()
+            db.add(AccessGrant(user_id=officer.id,access_role="National Analyst",
+                geographic_scope="Nationwide",province="",
+                permissions_json=json.dumps({"view_intelligence":True}),status="Active"))
+            db.commit();db.refresh(officer)
+            app=FastAPI()
+            app.include_router(api.router)
+            app.dependency_overrides[api.current_user]=lambda:officer
+            app.dependency_overrides[api.get_db]=lambda:db
+            research_queries=[]
+            def available_public(question,*args,**kwargs):
+                research_queries.append(str(question))
+                assert "QA-PRIVATE-MARKER-ONLY" not in str(question)
+                return {
+                    "status":"READ_SOURCES_AVAILABLE","sources":[dict(r) for r in public],
+                    "read_count":len(public),"source_reader_verified":True,
+                    "attempts":[{"phase":"replayed independently READ WWW QA sources",
+                                 "status":"READ_SOURCES_AVAILABLE"}],
+                    "as_of":"2026-12-22T00:00:00Z","dimensions":[],"coverage":[],
+                    "evidence_intent":"GENERAL"
+                }
+            cid=str(uuid.uuid4())
+            with TestClient(app) as client,patch.object(api.web,"research",available_public):
+                response=client.post("/api/dania-ai/upload",
+                    data={"conversation_id":cid},
+                    files={"file":(CASE_PDF,make_pdf(),"application/pdf")})
+                assert response.status_code==200,(response.status_code,response.text[:900])
+                uploaded=response.json()["attachment"]
+                assert uploaded["kind"]=="DOCUMENT" and uploaded["sections_count"]>=1
+                attachments=client.get("/api/dania-ai/attachments/"+cid)
+                assert attachments.status_code==200
+                assert attachments.json()["attachments"][0]["id"]==uploaded["id"]
+                output["stages"].append({"stage":"multipart_pdf_upload","status":"PASS",
+                    "http_status":response.status_code,"extracted_sections":uploaded["sections_count"],
+                    "attachment_id":uploaded["id"]})
+                first_question=(
+                  "Based on the uploaded synthetic complaint PDF and official public "
+                  "BAWASLU sources, explain how an officer should document an alleged "
+                  "election violation. Clearly distinguish the fictional PDF training "
+                  "recommendations from publicly verifiable legal procedures and cite "
+                  "the actual sources of specific claims.")
+                req={"conversationId":cid,"question":first_question,
+                     "mode":"GENERAL_RESEARCH","sourceMode":"WEB_ONLY"}
+                response=client.post("/api/dania-ai/chat",json=req)
+                assert response.status_code==200,(response.status_code,response.text[:1100])
+                first=response.json()
+                assert first["answer"]["body"],"Model-generated PDF+WWW answer was empty"
+                assert first["save_status"]=="SAVED",first.get("save_error")
+                sid=first["saved_chat_id"]
+                assert sid
+                refs=evidence_ids(first["answer"])
+                pdf_ids=[r["id"] for r in state.attachments_for(officer,cid,api.grant_for(db,officer))]
+                assert pdf_ids,"PDF excerpt absent from authenticated conversation"
+                output["stages"].append({
+                    "stage":"live_pdf_www_answer","status":"GENERATED","synthesis":first["synthesis_status"],
+                    "words":len(first["answer"]["body"].split()),"answer":first["answer"],
+                    "citations_inline":refs,"selected_source_ids":first["answer"].get("source_ids",[]),
+                    "pdf_ids":pdf_ids,"citation_alignment":
+                        first.get("research_trail",{}).get("citation_alignment",{}),
+                    "read_public_sources":first.get("research_trail",{}).get("read_public_count",0),
+                    "saved_chat_id":sid})
+                saved=client.get("/api/dania-ai/saved/"+sid)
+                assert saved.status_code==200 and saved.json()["message_count"]==2
+                assert saved.json()["messages"][1]["data"]["answer"]["body"]==first["answer"]["body"]
+                output["stages"].append({"stage":"persistent_saved_first_turn","status":"PASS",
+                                        "http_status":saved.status_code,"message_count":2})
+                follow=(
+                    "For the same uploaded document and the previously cited BAWASLU "
+                    "public sources, how should officers handle incomplete evidence "
+                    "without making an unsupported violation finding? Preserve "
+                    "the distinction between fictional training guidance and official "
+                    "legal rules; cite the relevant evidence.")
+                response=client.post("/api/dania-ai/chat",json={
+                    "conversationId":cid,"question":follow,
+                    "mode":"GENERAL_RESEARCH","sourceMode":"WEB_ONLY"})
+                assert response.status_code==200,(response.status_code,response.text[:1100])
+                second=response.json()
+                assert second["answer"]["body"],"Follow-up model answer was empty"
+                assert second["save_status"]=="SAVED" and second["saved_chat_id"]==sid
+                output["stages"].append({
+                    "stage":"live_persisted_followup","status":"GENERATED","synthesis":second["synthesis_status"],
+                    "words":len(second["answer"]["body"].split()),"answer":second["answer"],
+                    "citations_inline":evidence_ids(second["answer"]),
+                    "selected_source_ids":second["answer"].get("source_ids",[]),
+                    "citation_alignment":second.get("research_trail",{}).get("citation_alignment",{})})
+                saved=client.get("/api/dania-ai/saved/"+sid)
+                assert saved.status_code==200 and saved.json()["message_count"]==4
+                assert saved.json()["messages"][3]["data"]["answer"]["body"]==second["answer"]["body"]
+                output["stages"].append({"stage":"persistent_saved_followup","status":"PASS",
+                                        "http_status":saved.status_code,"message_count":4})
+                assert len(research_queries)==2,"PDF + WWW requests skipped WWW discovery path"
+                # Saving answer/citations cannot silently persist raw user PDF bytes.
+                stored=db.query(api.persistence.DANIASavedChat).filter_by(id=sid).first()
+                assert stored and b"QA-PRIVATE-MARKER-ONLY" not in stored.turns_json.encode()
+                output["stages"].append({"stage":"private_pdf_bytes_excluded_from_saved_chat",
+                                        "status":"PASS"})
+                state.storage.STORES.clear()
+                reopened=client.get("/api/dania-ai/saved/"+sid)
+                assert reopened.status_code==200 and reopened.json()["message_count"]==4
+                assert reopened.json()["messages"][3]["data"]["answer"]["body"]==second["answer"]["body"]
+                att=client.get("/api/dania-ai/attachments/"+cid)
+                assert att.status_code==200 and not att.json()["attachments"]
+                output["stages"].append({"stage":"reopen_persisted_chats_without_raw_attachment",
+                                        "status":"PASS","message_count":4,
+                                        "must_reattach_document":True})
+                output["research_queries"]=research_queries
+    finally:
+        state.storage.STORES.clear()
+        engine.dispose()
+        OUT.mkdir(parents=True,exist_ok=True)
+        (OUT/"e2e_pdf_www.json").write_text(json.dumps(output,ensure_ascii=False,indent=2))
+    print("DANIA_E2E_SUMMARY="+json.dumps({
+        "stages":[{"stage":x["stage"],"status":x["status"]} for x in output["stages"]],
+        "public_source_count":len(public),
+        "first_inline":len(output["stages"][1]["citations_inline"]) if len(output["stages"])>1 else 0,
+        "follow_inline":len(output["stages"][3]["citations_inline"]) if len(output["stages"])>3 else 0,
+    },ensure_ascii=False))
+
+
+if __name__=="__main__":run()

@@ -31,9 +31,12 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     prior = history.current_turns(db, user, grant, cid)
     for turn in prior:
         if turn.get("request_id") == rid:
-            if turn.get("question") != cfg["question"]:
-                raise HTTPException(409, "Request ID was already used for a different question")
-            return history._reply(turn, cid)
+            if (turn.get("question") != cfg["question"] or
+                    turn.get("mode") != cfg["mode"] or
+                    turn.get("action_mode") != cfg["action_mode"]):
+                raise HTTPException(409, "Request ID was already used for a different question or mode")
+            saved = history._by_conversation(db, user, cid)
+            return history._reply(turn, cid, saved.id if saved else None)
 
     # The prior context is retrieved from an owner- and grant-checked AI-6 table.
     # Client-supplied conversation history is ignored, never trusted.

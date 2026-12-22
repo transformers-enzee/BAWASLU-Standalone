@@ -7,6 +7,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import SQLAlchemyError
 from app.auth import current_user
 from app.db import get_db
 from app.access import profile, has
@@ -63,6 +65,23 @@ def require_ai6(db, user):
     grant = profile(db, user)
     if not has(grant, "view_intelligence"):
         raise HTTPException(403, "Active intelligence access required")
+    # Do not create tables during a request. Refuse to enable chat on an
+    # unprovisioned database, or without PostgreSQL row-level security.
+    try:
+        bind = db.get_bind()
+        schema = "public" if bind.dialect.name == "postgresql" else None
+        if not inspect(bind).has_table("ai6_saved_chats", schema=schema):
+            raise HTTPException(503, "AI-6 conversation database is not provisioned")
+        if bind.dialect.name == "postgresql":
+            enabled = db.execute(text(
+                "SELECT c.relrowsecurity FROM pg_class c "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'public' AND c.relname = 'ai6_saved_chats'"
+            )).scalar()
+            if enabled is not True:
+                raise HTTPException(503, "AI-6 conversation database requires RLS")
+    except SQLAlchemyError:
+        raise HTTPException(503, "AI-6 conversation database cannot be verified")
     return grant
 
 

@@ -93,10 +93,11 @@ def _item(row):
             "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat()}
 
 
-def _reply(turn, cid):
+def _reply(turn, cid, saved_id=None):
     sources = [{k: v for k, v in source.items() if k != "excerpt"}
                for source in turn.get("sources", [])]
     return {"assistant": "AI-6", "conversation_id": cid, "turn_id": turn["turn_id"],
+            "saved_chat_id": saved_id,
             "request_id": turn.get("request_id"), "mode": turn.get("mode"),
             "action_mode": turn.get("action_mode"), "source_mode": "WEB_ONLY",
             "answer": copy.deepcopy(turn.get("answer") or {}),
@@ -110,7 +111,7 @@ def _view(row, grant):
     turns = _turns(row, grant)
     result["messages"] = [message for t in turns for message in (
         {"role": "user", "text": t["question"]},
-        {"role": "assistant", "data": _reply(t, row.conversation_id)})]
+        {"role": "assistant", "data": _reply(t, row.conversation_id, row.id)})]
     result["message_count"] = len(result["messages"])
     return result
 

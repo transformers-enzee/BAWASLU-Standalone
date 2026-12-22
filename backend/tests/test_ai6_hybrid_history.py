@@ -139,3 +139,24 @@ def test_private_source_modes_and_permission_changes_fail_closed(db, people):
     with pytest.raises(HTTPException) as err:
         history.open_saved(db, owner, profile(db, owner), row["saved_chat_id"])
     assert err.value.status_code == 403
+
+
+def test_duplicate_request_returns_original_saved_chat_id(db, people, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-used")
+    owner = people[0]
+    grant = profile(db, owner)
+    cid = str(uuid.uuid4())
+    payload = body(cid)
+    first = chat.run(payload, db, owner, grant, researcher=sample_research,
+                     synthesizer=make_synth([]))
+    retry = chat.run(payload, db, owner, grant,
+                     researcher=lambda *a, **k: pytest.fail("duplicate research"),
+                     synthesizer=lambda *a, **k: pytest.fail("duplicate synthesis"))
+    assert retry["save_status"] == "SAVED"
+    assert retry["saved_chat_id"] == first["saved_chat_id"]
+    assert retry["turn_id"] == first["turn_id"]
+    assert history.open_saved(db, owner, grant, first["saved_chat_id"])["messages"][1]["data"]["saved_chat_id"] == first["saved_chat_id"]
+    changed = {**payload, "mode": "BAWASLU_ACTION"}
+    with pytest.raises(HTTPException) as exc:
+        chat.run(changed, db, owner, grant)
+    assert exc.value.status_code == 409

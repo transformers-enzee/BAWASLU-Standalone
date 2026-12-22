@@ -16,7 +16,7 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import httpx
 from app.unified_ai.web import safe_url,read_page,official
 from app.unified_ai.contract import safe_for_public
-from . import research_budget as budget,research_quality
+from . import research_budget as budget,research_quality,explanation_quality
 
 RECENT=re.compile(r"\b(latest|today|current|recent|this week|this month|"
                   r"terbaru|terkini|hari ini|minggu ini|update|news|berita|"
@@ -763,7 +763,9 @@ def _fallback_dimensions(question):
 
 def plan_dimensions(question,key,model,base):
     """Plan independent, faithful search dimensions without restricting research topic."""
-    if not BROAD.search(question) and not (
+    requested=(explanation_quality.dimensions(question)
+               if general_www_active() else [])
+    if not BROAD.search(question) and not requested and not (
             general_www_active() and research_quality.decision_question(question)):
         return [{"name":"Full question","query":question[:500]}]
     element={"type":"object","properties":{
@@ -800,6 +802,13 @@ def plan_dimensions(question,key,model,base):
         query=str(item.get("query") or "").strip()[:500]
         if name and query and safe_for_public(query):
             dimensions.append({"name":name,"query":query})
+    if requested:
+        # User-explicit facets take priority over generic easy-to-find
+        # institutional summaries, but do not exceed the existing budget.
+        dimension_keys={name.casefold() for name,_ in requested}
+        dimensions=([{"name":name,"query":query} for name,query in requested]
+                    + [d for d in dimensions
+                       if d["name"].casefold() not in dimension_keys])[:MAX_DIMENSIONS]
     if BROAD.search(question) and len(dimensions)<2:
         fallback=_fallback_dimensions(question)
         if len(fallback)>len(dimensions):return fallback

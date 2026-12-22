@@ -21,7 +21,7 @@ from . import radar
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
 from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse,adaptive_www,recent_news,research_quality
 from app.ai4.core import profile_context
-from . import state,web,engine,claim_evidence,citation_consistency,export,persistence,response_actions,charts,research_budget as budget
+from . import state,web,engine,claim_evidence,citation_consistency,citation_semantics,export,persistence,response_actions,charts,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -471,7 +471,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     attached_ids={s["id"] for s in attached}
     if ATTACHMENT_ONLY.search(cfg["question"]) and re.match(r"^\s*(?:please\s+)?(?:summari[sz]e|analyse|analyze|review|read|compare|extract|ringkas(?:kan|lah)?|analisis|bandingkan|telaah)\b",cfg["question"],re.I) and not any(s.get("type") in ("ATTACHMENT_PDF","ATTACHMENT_DOCX","ATTACHMENT_TXT") for s in attached):
         raise HTTPException(422,"Upload or reattach the requested document in this conversation before asking DANIA to analyse it.")
-    last=state.latest_relevant(before,cfg["source_mode"],attached_ids)
+    last=state.latest_relevant(before,cfg["source_mode"],attached_ids,attached)
     # An empty prior fallback must not hide an earlier verified answer in
     # the same conversation when the officer challenges that exact answer.
     source_turn=_prior_public_followup_turn(cfg,before,attached)
@@ -495,9 +495,8 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             raise HTTPException(409,"The referenced turn used saved SmartRadar data. Select a mode that permits it.")
         if cfg["source_mode"]=="SMARTRADAR_ONLY" and selected.get("used_public"):
             raise HTTPException(409,"That turn used live public research. Select a mode permitting public sources.")
-        if any(str(src.get("type","")).startswith("ATTACHMENT_") and
-               src["id"] not in attached_ids for src in selected.get("sources",[])):
-            raise HTTPException(409,"The referenced turn used a removed attachment. Create a new answer first.")
+        if not state.attachments_current(selected.get("sources",[]),attached_ids,attached):
+            raise HTTPException(409,"The referenced turn used a removed or changed attachment. Reattach the exact document before citing it.")
         last=selected
     use_tools=needs_tools(cfg,last,attached)
     key=os.getenv("OPENAI_API_KEY","").strip()
@@ -707,7 +706,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     # For "from these" queries, older turns may contain unrelated news with
     # equally plausible terms. Only the immediately preceding list is in scope.
     history=state.history_context([source_turn] if cfg.get("_dania_anchored_news")
-                                  else before,cfg["source_mode"],attached_ids)
+                                  else before,cfg["source_mode"],attached_ids,attached)
     if cfg["reference_turn_id"] and last and last not in before[-7:]:
         history.append({"question":last["question"],
                         "answer":str(last["answer"].get("body") or "")[:3500],
@@ -979,9 +978,16 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     # Citation presentation only: the historical answer engine and its prompts
     # remain untouched. Never manufacture source support from metadata IDs.
     citation_alignment=None
+    semantic_citation_audit=None
     if (cfg["mode"]=="GENERAL_RESEARCH" and cfg["source_mode"]=="WEB_ONLY"
             and not sentiment_turn and not discourse_turn and not verified_series):
         answer,citation_alignment=citation_consistency.refine(answer,combined)
+        if key and status=="COMPLETE":
+            # Reuse the independent EXISTING quote-level verifier. This pass
+            # cannot alter claims or inject instructions into Build 199.9.
+            answer,semantic_citation_audit=citation_semantics.refine(
+                answer,combined,cfg,(key,model,base),
+                permitted_ids=set(evidence_trace["source_ids"]))
     official_answer_gate=None
     if cfg.get("_dania_bawaslu_web_required"):
         answer,status,official_answer_gate=adaptive_www.official_answer_gate(
@@ -1047,6 +1053,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                 "answer_audit":answer_audit,
                 **({"claim_source_audit":claim_source_audit} if claim_source_audit else {}),
                 **({"citation_alignment":citation_alignment} if citation_alignment is not None else {}),
+                **({"semantic_citation_audit":semantic_citation_audit} if semantic_citation_audit is not None else {}),
                 **({"official_answer_gate":official_answer_gate} if official_answer_gate else {}),**({"adaptive_www":{"retrieval":public.get("adaptive_recovery"),"presentation":adaptive_result}} if adaptive_turn else {}),**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
             "created_at":datetime.now(timezone.utc).isoformat()}
     state.add_turn(user,conversation_id,grant,record)
@@ -1075,6 +1082,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
            "answer_audit":answer_audit,
            **({"claim_source_audit":claim_source_audit} if claim_source_audit else {}),
                 **({"citation_alignment":citation_alignment} if citation_alignment is not None else {}),
+                **({"semantic_citation_audit":semantic_citation_audit} if semantic_citation_audit is not None else {}),
            **({"official_answer_gate":official_answer_gate} if official_answer_gate else {}),
            "model_source_ids":evidence_trace["source_ids"],
            "cited_source_ids":sorted(set(engine.SOURCE_TAG.findall(

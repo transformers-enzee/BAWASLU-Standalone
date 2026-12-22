@@ -53,7 +53,7 @@ BEGIN
       AND c.column_name=required.name
   );
   IF missing_columns IS NOT NULL THEN
-    RAISE EXCEPTION 'AI-6 schema mismatch, missing columns: %',missing_columns;
+    RAISE EXCEPTION USING MESSAGE = 'AI-6 schema mismatch, missing columns: ' || missing_columns;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace

@@ -12,7 +12,7 @@ def test_ai6_schema_generator_isolated():
     assert "ENABLE ROW LEVEL SECURITY" in sql
     assert "REVOKE ALL PRIVILEGES" in sql
     assert "'service_role'" in sql
-    assert "%I" not in sql
+    assert "%" not in sql  # psycopg may mistake SQL formatting for client placeholders
     assert "uq_ai6_saved_owner_conversation" in sql
     assert sql.strip().endswith("COMMIT;")
     assert "ai5_saved_chats" not in sql

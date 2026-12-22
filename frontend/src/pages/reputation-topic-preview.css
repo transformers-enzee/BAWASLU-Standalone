@@ -171,13 +171,12 @@
 .rep-detail-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
 
 /* The landscape retains full width; the overview uses readable lines and a
-   bounded sentiment/action column. Container width, not viewport width,
+   fluid sentiment/action column. Container width, not viewport width,
    determines whether the regional/compact overview should stack. */
 .rep-intelligence-overview{container-type:inline-size}
 .rep-overview-grid{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px}
 .rep-overview-prose{min-width:0;max-width:82ch}
-.rep-overview-controls{width:100%;min-width:0;max-width:400px}
+.rep-overview-controls{width:100%;min-width:0}
 @container (min-width:820px){
- .rep-overview-grid{grid-template-columns:minmax(0,1fr) minmax(280px,400px);gap:24px}
- .rep-overview-controls{justify-self:end}
+ .rep-overview-grid{grid-template-columns:minmax(0,min(82ch,58%)) minmax(0,1fr);gap:24px}
 }

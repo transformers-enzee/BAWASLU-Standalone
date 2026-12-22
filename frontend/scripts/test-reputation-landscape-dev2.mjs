@@ -74,8 +74,8 @@ const overviewSource=readFileSync(new URL('../src/pages/BawasluIntelligencePage.
 const overviewCss=readFileSync(new URL('../src/pages/reputation-topic-preview.css',import.meta.url),'utf8');
 assert.equal((overviewSource.match(/Clear topic selection/g)||[]).length,1);
 assert.ok(overviewSource.includes("setTopic('');setTile('');setDrawer(null)")&&overviewSource.includes('rep-overview-grid')&&overviewSource.includes('rep-overview-prose')&&overviewSource.includes('rep-overview-controls'));
-assert.ok(overviewCss.includes('max-width:82ch')&&overviewCss.includes('max-width:400px')&&overviewCss.includes('@container (min-width:820px)'));
-console.log('Single topic reset and responsive compact intelligence overview passed');
+assert.ok(overviewCss.includes('max-width:82ch')&&overviewCss.includes('grid-template-columns:minmax(0,min(82ch,58%)) minmax(0,1fr);gap:24px')&&!overviewCss.includes('max-width:400px')&&overviewCss.includes('.rep-overview-controls{width:100%;min-width:0}')&&overviewCss.includes('@container (min-width:820px)'));
+console.log('Single topic reset and responsive fluid sentiment/action overview passed');
 
 // Stack by actual saved sentiment within each date bin, not the overall
 // dominant sentiment. Engagement uses recorded interactions, not post ratios.

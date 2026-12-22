@@ -1,0 +1,9 @@
+Dev 3 SmartR AI manual QA Docker image release request
+Approved for image publication only. Render deployment remains manual.
+Branch: feat/dev3-ai-knowledge
+Source code baseline: 45862af54bf007b555404771448ca99c77637b24
+Full offline regression: 4414 passed, 7 skipped; 141 subtests passed.
+Original Build 199.9 behavior restoration: passed.
+Known limitation: isolated live Phase 3 general-question acceptance still fails.
+Purpose: staging-only manual QA of development so far.
+No production merge or Render deployment authorized.

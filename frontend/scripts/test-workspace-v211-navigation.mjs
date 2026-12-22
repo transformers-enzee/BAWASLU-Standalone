@@ -35,7 +35,7 @@ const navigation=readFileSync(new URL('../src/components/intel/AccessNavigation.
 const monitoring=readFileSync(new URL('../src/pages/WorkspaceSamplePages.jsx',import.meta.url),'utf8');
 const routes=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 // The staging and Dev1 applications have identical routing and security
-// policies, but Dev1 deliberately retains its previous navigation sidebar.
+// policies; verify the currently configured Human Review destination.
 const dev1Sidebar=navigation.includes("'AI-5 Assistant'")&&
  navigation.includes("leadership?'/management/ai-5':'/ai-5'");
 for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist','/inbox',dev1Sidebar?'/ai-5':'/smartr-ai']){
@@ -49,9 +49,8 @@ for(const hiddenPath of ['/case-management','/dania-knowledge',...(dev1Sidebar?[
 }
 if(dev1Sidebar){
  assert.ok(!navigation.includes('const admin=['),'Dev1 retains its original navigation rather than introducing staging Administration links');
- assert.ok(navigation.includes("['/inbox',language==='id'?'Tinjauan Petugas':'Human Review'"),
-  'Dev1 retains its previous Human Review destination');
- assert.ok(!navigation.includes("['/inbox?gate1=1'"),'Dev1 sidebar must not claim to use the staging Gate 1 link');
+ assert.ok(navigation.includes("['/inbox?gate1=1',language==='id'?'Tinjauan Petugas':'Human Review'"),
+  'Human Review must open the dedicated Gate 1 review lane');
 }else{
  // Staging restores permission-controlled Administration links and routes
  // Human Review directly to the Gate 1 queue.
@@ -75,6 +74,9 @@ assert.ok(navigation.includes("language==='id'?'Pusat Komando':'Command Centre'"
 assert.ok(navigation.includes("access?.permissions?.[key]===true"),'Keep real permission checks');
 assert.ok(routes.includes('path="/human-review" element={<HumanReviewRouteRedirect />}'),'Human Review deep-link redirect must remain available');
 assert.ok(routes.includes("query.set('gate1','1')"),'Human Review redirect must preserve Gate 1 scope');
+const inbox=readFileSync(new URL('../src/pages/Inbox.jsx',import.meta.url),'utf8');
+assert.ok(inbox.includes("params.set('gate1','1')"),'Plain Inbox must default to Gate 1');
+assert.ok(inbox.includes('if(legacyCasework)return <StandardInbox/>;'),'Existing casework deep links must remain available');
 assert.ok(navigation.includes('data-testid="monitoring-navigation"'));
 assert.ok(navigation.includes("'resources-navigation'"),'Resources section keeps its test ID');
 assert.ok(monitoring.includes('data-testid="monitoring-coverage"'));

@@ -1,24 +1,28 @@
-"""DANIA response reasoning must derive from unchanged AI-5 code."""
+"""DANIA uses its historical Build 199.9 prompt while retaining AI-5 shared audit helpers."""
 from app.ai5 import engine as ai5
 from app.dania import engine, api, www_response_quality
 from app.dania.knowledge import orchestrator as kd
 
 
-def test_original_ai5_is_canonical_reasoning_source():
-    assert engine.SYSTEM == ai5.SYSTEM.replace("You are AI-5:", "You are DANIA AI:", 1)
+def test_historical_dania_brain_is_distinct_from_unmodified_ai5_reasoning():
+    assert engine.SYSTEM.startswith("You are DANIA AI:")
+    assert "open-ended general-purpose research" in engine.SYSTEM
+    assert "Do NOT force election" in engine.SYSTEM
     assert "Lead with the strongest finding" in engine.SYSTEM
+    assert engine.SYSTEM != ai5.SYSTEM.replace("You are AI-5:", "You are DANIA AI:", 1)
     assert engine.main_answer_evidence_gaps is ai5.main_answer_evidence_gaps
     assert engine.undiscussed_comparative_observations is ai5.undiscussed_comparative_observations
 
 
-def test_ai5_reasoning_spans_general_charts_and_documents():
+def test_historical_prompts_are_used_without_the_later_ai5_overlay():
     assert "AI-5" in ai5.SYSTEM
     for prompt in [kd.ANSWER_SYSTEM,kd.PASSAGE_ANSWER_SYSTEM,
                    kd.MIXED_PASSAGE_ANSWER_SYSTEM,kd.PRESENTATION_SYSTEM]:
-        assert prompt.startswith(engine.SYSTEM)
-    # The canonical AI-5 contract is also used in specialist WWW extraction.
+        assert isinstance(prompt,str) and len(prompt)>100
+        assert "Automatically supply one or two charts" not in prompt
     import inspect
-    assert "AI5_REASONING" in inspect.getsource(www_response_quality.research)
+    assert "AI5_REASONING" not in inspect.getsource(www_response_quality.research)
+    assert "chart_guidance" not in inspect.getsource(engine.generate)
     assert "if verified_series:" in inspect.getsource(api._general_chat)
 
 

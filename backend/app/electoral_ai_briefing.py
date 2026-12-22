@@ -25,6 +25,7 @@ from .models import ElectoralBriefingCache
 from .command_centre_semantic import obj, STR, stable, fingerprint_record, can_generate
 from .openai_triage import OpenAITriageError, _response_output_text
 from .command_centre_saved_briefing import inspect_saved
+from .electoral_issue_coverage import expected_issue_topic_coverages
 
 VERSION = "electoral-bilingual-v4"
 OVERVIEW_TARGET_MAX_WORDS = 65
@@ -417,6 +418,9 @@ def state(db, officer, selection, snapshot, *, policy=None):
                 ids.update(card["evidence_ids"])
             if ids and ids.issubset(snapshot.evidence):
                 result.update(status="CURRENT", result={**cached, "output": output, "evidence": {k: snapshot.evidence[k] for k in ids}})
+                if policy is None:
+                    result["result"]["expected_action_coverage"] = expected_issue_topic_coverages(
+                        snapshot.evidence, output["priorities"], selection.get("topic") or "")
                 if result["can_generate"] and policy is None:
                     try:
                         result["test_refresh"] = _test_refresh_status(db, budget)

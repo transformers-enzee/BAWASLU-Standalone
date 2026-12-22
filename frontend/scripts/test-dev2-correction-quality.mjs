@@ -129,6 +129,16 @@ assert.ok(!inbox.includes('gate1-qa-pilot-preflight'), 'QA pilot safeguards must
 assert.ok(!inbox.includes('Pilot safeguards & readiness'), 'Regular officers must not see pilot readiness controls');
 assert.ok(!inbox.includes('Check staging pilot readiness'), 'Pilot readiness check must be removed from the officer interface');
 assert.ok(!inbox.includes('async function checkPilotReadiness'), 'Pilot readiness action must not be wired into the officer interface');
+const {canShowGate1PilotDiagnostics}=await import('../src/components/intel/gate1PilotDiagnosticsAccess.mjs');
+const qaAdmin={status:'Active',role:'National Administrator',geographic_scope:'Nationwide',permissions:{administration:true,view_intelligence:true}};
+assert.equal(canShowGate1PilotDiagnostics(qaAdmin,'1'),true);
+for(const request of [null,undefined,'','0','true'])assert.equal(canShowGate1PilotDiagnostics(qaAdmin,request),false);
+for(const denied of [null,undefined,{}, {...qaAdmin,status:'Inactive'}, {...qaAdmin,role:'Viewer'}, {...qaAdmin,role:'Officer'}, {...qaAdmin,geographic_scope:'Province'}, {...qaAdmin,permissions:{administration:false,view_intelligence:true}}, {...qaAdmin,permissions:{administration:true,view_intelligence:false}}])assert.equal(canShowGate1PilotDiagnostics(denied,'1'),false);
+assert.ok(inbox.includes("canShowGate1PilotDiagnostics(access,params.get('pilot_diagnostics'))&&<Gate1PilotDiagnostics key={String(access.id)+':'+String(campaignId)}"),'Only the explicit, authorized QA view may mount campaign/account-scoped diagnostics');
+const pilotDiagnostics=read('Gate1PilotDiagnostics.jsx');
+assert.ok(pilotDiagnostics.includes('base44.inboxHumanReview.pilotReadiness(String(campaignId))')&&pilotDiagnostics.includes('if(active.current)setPilotStatus(result)'),'Preserve the existing read-only administrator diagnostics without stale campaign results');
+console.log('PASS explicit administrator-only diagnostic opt-in, hidden from ordinary Human Review and unauthorized accounts');
+
 assert.ok(inbox.includes("const realQaSelected="), 'Existing controlled QA campaign handling must remain intact');
 
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-history"'), 'Authorized officers must have a case audit history panel');

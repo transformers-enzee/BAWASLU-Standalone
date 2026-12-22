@@ -12,6 +12,7 @@ import {candidateReportingDays} from './candidateIntelligenceTimeline.mjs';
 import {registry,useRegistry} from './useIntel';
 import {useBannerAssets} from './BannerArtwork';
 import './command-centre-mosaic.css';
+import {ELECTORAL_PHASES as phases,ELECTORAL_CYCLE_CONTEXT as cycle} from '@/lib/electoralPhase.mjs';
 
 // Visual source of truth: BAWASLU_Workspace(1).html, Command Centre "cc-mosaic".
 // Counts come exclusively from the three existing, authorized workspaces.
@@ -19,14 +20,7 @@ import './command-centre-mosaic.css';
 const number=value=>Number.isInteger(value)&&value>=0?value:null;
 const format=(value,language)=>value==null?'—':value.toLocaleString(language==='id'?'id-ID':'en-US');
 const sumInDays=(rows,days)=>Array.isArray(rows)?rows.reduce((sum,row)=>sum+(days.has(row?.date)?number(row?.mentions)||0:0),0):0;
-const phases=[
- ['Non-Election Period','Masa Non-Pemilu'],
- ['Preparation','Persiapan'],
- ['Campaign Period','Masa Kampanye'],
- ['Quiet Period','Masa Tenang'],
- ['Voting & Counting','Pemungutan dan Penghitungan'],
- ['Post-Election','Pasca-Pemilu']
-];
+
 const project=([lon,lat])=>[26+((lon-94)/48.5)*950,17+((7.4-lat)/19.5)*390];
 const ringPath=ring=>Array.isArray(ring)&&ring.length>=3?'M'+ring.map(point=>project(point).map(n=>n.toFixed(1)).join(',')).join('L')+'Z':'';
 const provincePath=feature=>{
@@ -195,7 +189,7 @@ export default function CommandCentreLanding({access}){
  const mostMentioned=PROVINCES.filter(p=>canBrowseProvince(access,p.name)).map(p=>({name:p.name,count:regionalCount(ops?.mentions,p.name)}))
   .filter(p=>p.count>0).sort((a,b)=>b.count-a.count)[0]?.name;
  const feedbackLead=Object.entries(feedback?.topics||{}).map(([key,bucket])=>({key,n:number(bucket.records)||0})).sort((a,b)=>b.n-a.n)[0];
- const phaseName=T('Non-Election Period','Masa Non-Pemilu');
+ const phaseName=T(...(cycle.current||cycle.illustrativePhase));
  return <div data-testid="command-centre-landing" data-i18n-exempt="true" className="ccm-root">
   <header className="ccm-title">
    <div><h1>{T('Command Centre','Pusat Komando')}</h1><p>{T('Intelligence overview & current focus','Ringkasan intelijen & fokus terkini')}</p></div>
@@ -207,15 +201,15 @@ export default function CommandCentreLanding({access}){
     <div className="ccm-phase-context"><small>{T('Current electoral phase','Fase pemilu saat ini')}</small>
      <strong>{phaseName}</strong></div>
     <div className="ccm-phase-track" role="list" aria-label={T('Election phases (illustrative)','Fase pemilu (ilustrasi)')}>
-     {phases.map(([en,id],index)=><div role="listitem" key={en} className="ccm-phase" aria-current={index===0?'step':undefined}>{T(en,id)}</div>)}
+     {phases.map(([en,id],index)=><div role="listitem" key={en} className="ccm-phase" aria-current={phases[index]===(cycle.current||cycle.illustrativePhase)?'step':undefined}>{T(en,id)}</div>)}
     </div>
-    <div className="ccm-phase-meta"><span>{T('Phase duration','Durasi fase')}</span><b>{T('Schedule not configured','Jadwal belum dikonfigurasi')}</b></div>
+    <div className="ccm-phase-meta"><span>{T('Phase duration','Durasi fase')}</span><b>{T(...cycle.unavailable)}</b></div>
     <div className="ccm-progress" aria-label={T('No confirmed phase duration','Belum ada durasi fase yang terkonfirmasi')}></div>
     <p className="ccm-disclaimer">{T('Illustrative phase · official electoral calendar not connected','Fase ilustratif · kalender pemilu resmi belum terhubung')}</p>
    </div>
    <aside className="ccm-timing">
     <div className="ccm-eyebrow">{T('Next phase','Fase berikutnya')}</div>
-    <h3>{T('Schedule not yet announced','Jadwal belum diumumkan')}</h3>
+    <h3>{T(...cycle.nextUnavailable)}</h3>
     <p>{T('No confirmed start or end dates.','Belum ada tanggal mulai atau akhir yang dikonfirmasi.')}</p>
     <span className="ccm-timing-note">{T('Countdown unavailable until dates are confirmed.','Hitung mundur tidak tersedia sampai tanggal dikonfirmasi.')}</span>
    </aside>

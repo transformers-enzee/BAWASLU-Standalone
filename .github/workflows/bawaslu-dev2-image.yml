@@ -56,6 +56,11 @@ jobs:
         run: pip install -r backend/requirements.txt
       - name: Compile backend
         run: python -m compileall -q backend
+      - name: DEV2 Case Management workflow tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+        run: pytest -q tests/test_case_desk_workflow.py
       - name: DEV2 Needs Attention priority tests
         working-directory: backend
         env:

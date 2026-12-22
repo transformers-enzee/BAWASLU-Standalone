@@ -4,6 +4,8 @@ Topics are recognized stored labels or bounded source phrases, never generated
 sentiment, claims, verified office attribution or service performance findings.
 """
 import re
+from datetime import date
+from .dashboard_filters_v18 import reported_engagement
 from .geography import INDONESIAN_PROVINCE_ALIASES, PROVINCE_BY_CODE, REGENCIES, province_code_for
 
 # HTML feedback model: eight topics with source-supported subtopics.
@@ -134,22 +136,48 @@ def feedback_record(record, text):
             "reviewed":bool(record.get("reviewed"))}
 
 def empty_bucket():
-    return {"records":0,"reviewed":0,"sentiments":{s:0 for s in SENTIMENTS}}
+    return {"records":0,"reviewed":0,"sentiments":{s:0 for s in SENTIMENTS},
+            "engagement":0,"engagement_known":0,"dated_records":0}
 
 def add_bucket(bucket, feedback):
     bucket["records"]+=1
     bucket["reviewed"]+=int(feedback["reviewed"])
     bucket["sentiments"][feedback["sentiment"]]+=1
+    value = feedback.get("engagement")
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        bucket["engagement"] += value
+        bucket["engagement_known"] += 1
+        if "engagement_by_sentiment" in bucket:
+            bucket["engagement_by_sentiment"][feedback["sentiment"]] += value
+    if feedback.get("publication_date"):
+        bucket["dated_records"] += 1
 
-def empty_landscape():
+def empty_landscape(start=None, end=None):
     return {"method":"AI_EXCLUSIVE_REPUTATION_TOPIC_V1","totals":empty_bucket(),
-            "topics":{},"regions":{},"offices":{},"unattributed":empty_bucket(),"unlocated":empty_bucket()}
+            "period":{"from":start.isoformat() if start else None,"to":end.isoformat() if end else None},
+            "activity":{},"topics":{},"regions":{},"offices":{},"unattributed":empty_bucket(),"unlocated":empty_bucket()}
 
 def add_feedback(landscape, feedback):
+    # Publication dates come from the authorized WIB reporting population.
+    # Historical records without a valid date remain in totals, not the timeline.
+    day = feedback.get("publication_date")
+    try:
+        day = date.fromisoformat(day).isoformat() if day else None
+    except (TypeError, ValueError):
+        day = None
+    feedback = {**feedback, "publication_date":day}
+    if day:
+        bounds = landscape["period"]
+        bounds["from"] = min(bounds["from"] or day, day)
+        bounds["to"] = max(bounds["to"] or day, day)
     add_bucket(landscape["totals"],feedback)
     for topic,subs in feedback["subjects"].items():
         b=landscape["topics"].setdefault(topic,{**empty_bucket(),"subtopics":{}})
         add_bucket(b,feedback)
+        if day:
+            daily = landscape["activity"].setdefault(topic,{}).setdefault(day,{**empty_bucket(),
+                "engagement_by_sentiment":{s:0 for s in SENTIMENTS}})
+            add_bucket(daily,feedback)
         for sub in subs:
             add_bucket(b["subtopics"].setdefault(sub,empty_bucket()),feedback)
     for code in feedback["province_codes"]:

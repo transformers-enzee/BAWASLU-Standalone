@@ -11,6 +11,7 @@ import { PRIORITIES, Notice } from '@/components/intel/Fields';
 import { useLanguage } from '@/lib/LanguageContext';
 import { deduplicateInboxEvidence } from '@/lib/inboxExactDedup';
 import InboxHumanReview from '@/components/intel/InboxHumanReview';
+import {Navigate,useLocation} from 'react-router-dom';
 
 const platformLabel=value=>({youtube:'YouTube',instagram:'Instagram',tiktok:'TikTok',facebook:'Facebook',threads:'Threads',x:'X',twitter:'X',reddit:'Reddit',linkedin:'LinkedIn'}[String(value||'').toLowerCase()]||String(value||'Unknown'));
 const safeOriginalUrl=value=>{try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)?url.href:null}catch{return null}};
@@ -961,7 +962,16 @@ function StandardInbox(){
 // Gate 1 is a dedicated, officer-facing lane inside /inbox. Unlike the
 // standard feed, it can retrieve authorized excluded/unassessed evidence.
 export default function Inbox(){
- const params=new URLSearchParams(window.location.search);
- if(params.get('gate1')==='1')return <InboxHumanReview/>;
- return <StandardInbox/>;
+ const location=useLocation();
+ const params=new URLSearchParams(location.search);
+ // Existing assignment/report deep links still use the legacy casework drawer.
+ // Ordinary Inbox URLs now open the dedicated Gate 1 Human Review workbench.
+ const legacyCasework=params.get('casework')==='1'||params.has('case_id')||
+  (params.has('source_id')&&params.has('source_type'));
+ if(legacyCasework)return <StandardInbox/>;
+ if(params.get('gate1')!=='1'){
+  params.set('gate1','1');
+  return <Navigate to={{pathname:'/inbox',search:'?'+params.toString(),hash:location.hash}} replace/>;
+ }
+ return <InboxHumanReview/>;
 }

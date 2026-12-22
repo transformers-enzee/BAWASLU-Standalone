@@ -378,6 +378,12 @@ def _acceptance_trace(case, transitions, reports):
     }
 
 
+def _require_legacy_case(db, case_id):
+    from .case_desk import is_desk_case
+    if is_desk_case(db, case_id):
+        raise HTTPException(409, "Open Case Management to update this assignment")
+
+
 def _record_event(db, case, user_id, action, details):
     db.add(CaseTransition(case_id=case.id,actor_id=user_id,action=action,
                           details_json=json.dumps(details,ensure_ascii=False)))
@@ -870,14 +876,17 @@ def case_detail(case_id: int, user: User = Depends(current_user), db: Session = 
         item=_report_view(report)
         item["is_latest_version"]=(index==0)
         report_views.append(item)
+    from .case_desk import is_desk_case
+    desk_managed=is_desk_case(db,case.id)
     return {"case":_case_view(case),"events":[{"id":x.id,"action":x.action,"actor_id":x.actor_id,
             "details":_json(x.details_json,{}),"at":x.happened_at.isoformat()} for x in transitions],
-            "reports":report_views,"can_edit":_editable(case,p,user.id),
-            "can_approve":has(p,"human_validation"),
-            "can_record_source_review":(_editable(case,p,user.id)
+            "reports":report_views,"can_edit":not desk_managed and _editable(case,p,user.id),
+            "can_approve":not desk_managed and has(p,"human_validation"),
+            "desk_managed":desk_managed,
+            "can_record_source_review":(not desk_managed and _editable(case,p,user.id)
                 and case.assignee_id==user.id and case.status=="IN_REVIEW"),
             "workflow_trace":_acceptance_trace(case,transitions,reports),
-            "can_acknowledge":_receiving_officer(case,p,user.id)}
+            "can_acknowledge":not desk_managed and _receiving_officer(case,p,user.id)}
 
 @router.post("/cases/{case_id}/acknowledge")
 def acknowledge_case(case_id:int,user:User=Depends(current_user),
@@ -888,6 +897,7 @@ def acknowledge_case(case_id:int,user:User=Depends(current_user),
     case=db.query(CaseAssignment).filter_by(id=case_id).with_for_update().one_or_none()
     if not case or not _visible(case,p,user.id):
         raise HTTPException(404,"Case not found")
+    _require_legacy_case(db, case.id)
     if not _receiving_officer(case,p,user.id):
         raise HTTPException(403,"Only the assigned officer or authorized receiving team can accept this case")
     if case.assignee_id is None:
@@ -914,6 +924,7 @@ def record_source_review(case_id: int, body: SourceReviewAction,
     case=db.query(CaseAssignment).filter_by(id=case_id).with_for_update().one_or_none()
     if not case or not _visible(case,p,user.id):
         raise HTTPException(404,"Case not found")
+    _require_legacy_case(db, case.id)
     if not _editable(case,p,user.id) or case.status!="IN_REVIEW" or case.assignee_id!=user.id:
         raise HTTPException(403,"Only the current receiving officer may record source review")
     if body.status not in SOURCE_REVIEW_STATES:
@@ -950,6 +961,7 @@ def route_case(case_id: int,body: RouteCase,user: User=Depends(current_user),db:
     case=db.get(CaseAssignment,case_id)
     if not case or not _editable(case,p,user.id):
         raise HTTPException(403,"Not authorized to route this case")
+    _require_legacy_case(db, case.id)
     if case.status == "CLOSED":
         raise HTTPException(409,"Closed cases cannot be reassigned")
     if body.department not in DEPARTMENTS:
@@ -975,6 +987,7 @@ def change_status(case_id: int,body: CaseState,user: User=Depends(current_user),
     case=db.get(CaseAssignment,case_id)
     if not case or not _editable(case,p,user.id):
         raise HTTPException(403,"Not authorized to change this case")
+    _require_legacy_case(db, case.id)
     if body.status not in CASE_STATES:
         raise HTTPException(422,"Invalid case status")
     if case.status=="CLOSED":
@@ -994,6 +1007,7 @@ def create_report(case_id: int,body: ReportDraft,user: User=Depends(current_user
     case=db.get(CaseAssignment,case_id)
     if not case or not _editable(case,p,user.id):
         raise HTTPException(403,"Not authorized to create a report for this case")
+    _require_legacy_case(db, case.id)
     snapshot={"case_id":case.id,"source_type":case.source_type,"source_id":case.source_id,
         "campaign_id":case.campaign_id,"source_url":case.source_url,
         "tags":_json(case.tags_json,[]),"verified_province":case.verified_province,
@@ -1014,6 +1028,7 @@ def ai_report_draft(case_id: int,user: User=Depends(current_user),db: Session=De
     case=db.get(CaseAssignment,case_id)
     if not case or not _editable(case,p,user.id):
         raise HTTPException(403,"Not authorized to draft a report")
+    _require_legacy_case(db, case.id)
     from .assistant_orchestration import generate
     from .intelligence_assistant import AssistantProviderError
     evidence=[{
@@ -1068,6 +1083,7 @@ def update_report(report_id: int,body: ReportDraft,user:User=Depends(current_use
     case=db.get(CaseAssignment,report.case_id) if report else None
     if not case or not _editable(case,p,user.id) or report.status not in ("DRAFT","RETURNED"):
         raise HTTPException(403,"Report is not editable")
+    _require_legacy_case(db, case.id)
     latest=(db.query(CaseReport.id).filter_by(case_id=case.id)
         .order_by(CaseReport.created_at.desc(),CaseReport.id.desc()).first())
     if latest and int(latest[0])!=report.id:
@@ -1107,6 +1123,7 @@ def transition_report(report_id:int,body:ReportAction,user:User=Depends(current_
     case=db.get(CaseAssignment,report.case_id) if report else None
     if not case or not _visible(case,p,user.id):
         raise HTTPException(404,"Report not found")
+    _require_legacy_case(db, case.id)
     latest=(db.query(CaseReport.id).filter_by(case_id=case.id)
         .order_by(CaseReport.created_at.desc(),CaseReport.id.desc()).first())
     if latest and int(latest[0])!=report.id:

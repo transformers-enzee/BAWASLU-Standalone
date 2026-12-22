@@ -1,6 +1,6 @@
 import {NavLink,useLocation} from 'react-router-dom';
 import {useEffect,useState} from 'react';
-import {LayoutDashboard,Inbox,Sparkles,Radio,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch} from 'lucide-react';
+import {LayoutDashboard,Inbox,Sparkles,Radio,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch,BriefcaseBusiness} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
 
 // V2.11 sidebar: navigation only. Existing feature components and API routes are unchanged.
@@ -30,7 +30,8 @@ export default function AccessNavigation({access,user,build}){
     ['/watchlist',language==='id'?'Pemantauan Kandidat':'Candidate Listening',UsersRound,'view_intelligence'],
   ];
   const operations=[
-    ['/inbox',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
+    ['/inbox?gate1=1',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
+    ['/case-management',language==='id'?'Manajemen Kasus':'Case Management',BriefcaseBusiness,'view_intelligence'],
   ];
   const resources=[
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],

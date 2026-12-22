@@ -39,6 +39,7 @@ from .smart_radar_qa_alignment import router as smart_radar_qa_alignment_router
 from .demo_feedback import router as demo_feedback_router
 from .staging_demo_feedback import router as staging_demo_feedback_router
 from .casework import router as casework_router
+from .case_desk import router as case_desk_router
 from .management_reporting import router as management_reporting_router
 from .finding_assessments import router as finding_assessments_router
 from .officer_sentiment import router as officer_sentiment_router
@@ -74,6 +75,7 @@ app.include_router(inbox_human_full_review_router)
 app.include_router(demo_feedback_router)
 app.include_router(staging_demo_feedback_router)
 app.include_router(casework_router)
+app.include_router(case_desk_router)
 app.include_router(management_reporting_router)
 app.include_router(finding_assessments_router)
 app.include_router(officer_sentiment_router)

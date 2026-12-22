@@ -288,11 +288,13 @@ def run():
         engine.dispose()
         OUT.mkdir(parents=True,exist_ok=True)
         (OUT/"e2e_pdf_www.json").write_text(json.dumps(output,ensure_ascii=False,indent=2))
+    stage_by_name={row.get("stage"):row for row in output["stages"]}
     print("DANIA_E2E_SUMMARY="+json.dumps({
         "stages":[{"stage":x["stage"],"status":x["status"]} for x in output["stages"]],
         "public_source_count":len(public),
-        "first_inline":len(output["stages"][1]["citations_inline"]) if len(output["stages"])>1 else 0,
-        "follow_inline":len(output["stages"][3]["citations_inline"]) if len(output["stages"])>3 else 0,
+        "first_inline":len(stage_by_name.get("live_pdf_www_answer",{}).get("citations_inline",[])),
+        "follow_inline":len(stage_by_name.get("live_persisted_followup",{}).get("citations_inline",[])),
+        "reattached_follow_inline":len(stage_by_name.get("live_persisted_pdf_followup_after_reattach",{}).get("citations_inline",[])),
     },ensure_ascii=False))
 
 

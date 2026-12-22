@@ -1,0 +1,95 @@
+"""AI-6 free-text chat: AI-5 answer engine, isolated public-only history.
+
+No AI-5/DANIA state or persistence writes and no internal data retrieval.
+"""
+import logging
+import os
+import secrets
+from datetime import datetime, timezone
+
+from fastapi import HTTPException
+
+from app.ai5 import engine as ai5_engine, web as ai5_web
+from app.ai5.api import needs_tools
+from app.ai4.core import profile_context
+from app.unified_ai.contract import safe_for_public
+from . import history, reasoning, research
+
+LOG = logging.getLogger(__name__)
+
+
+def run(body, db, user, grant, *, researcher=None, synthesizer=None):
+    if not isinstance(body, dict):
+        raise HTTPException(422, "AI-6 request must be an object")
+    if body.get("sourceMode", "WEB_ONLY") != "WEB_ONLY":
+        raise HTTPException(422, "AI-6 currently supports public WWW research only")
+    cfg = ai5_engine.validate({**body, "sourceMode": "WEB_ONLY"}, grant)
+    if not safe_for_public(cfg["question"]):
+        raise HTTPException(422, "This AI-6 preview accepts public research questions only")
+    cid = history.conversation_id(body.get("conversationId"))
+    rid = history.conversation_id(body.get("requestId"))
+    prior = history.current_turns(db, user, grant, cid)
+    for turn in prior:
+        if turn.get("request_id") == rid:
+            if turn.get("question") != cfg["question"]:
+                raise HTTPException(409, "Request ID was already used for a different question")
+            return history._reply(turn, cid)
+
+    # The prior context is retrieved from an owner- and grant-checked AI-6 table.
+    # Client-supplied conversation history is ignored, never trusted.
+    cfg["source_mode"] = "WEB_ONLY"
+    cfg["evidence_intent"] = ai5_web.evidence_intent(cfg["question"])
+    previous = prior[-1] if prior else None
+    attached = []  # Intentionally no private attachments or SmartRadar records.
+    search = needs_tools(cfg, previous, attached)
+    key = os.getenv("OPENAI_API_KEY", "").strip()
+    model = (os.getenv("OPENAI_AI6_MODEL") or os.getenv("OPENAI_AI5_MODEL")
+             or os.getenv("OPENAI_MODEL") or "gpt-4.1-mini").strip()
+    base = (os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip()
+    if search:
+        public = (researcher or research.collect_public)(
+            cfg["question"], as_of=cfg["today"], key=key, model=model, base=base)
+    else:
+        old_sources = (previous or {}).get("sources", [])
+        public = {"status": "PRIOR_READ_SNAPSHOT" if old_sources else "NOT_NEEDED",
+                  "sources": old_sources, "read_count": len(old_sources)}
+    sources = [s for s in public.get("sources", []) if isinstance(s, dict)
+               and str(s.get("type", "")).startswith("PUBLIC_")
+               and s.get("read_status") == "READ" and s.get("excerpt")]
+    sources = sources[:34]
+    cfg["research_dimensions"] = public.get("dimensions", [])
+    cfg["research_coverage"] = public.get("coverage", [])
+    cfg["comparative_coverage"] = public.get("comparative_coverage")
+    cfg["recent"] = cfg["recent"] or bool(ai5_web.needs_recent(cfg["question"]))
+    status = "CURRENT_EVIDENCE_UNAVAILABLE" if cfg["recent"] and not sources else ""
+    answer = None
+    if not status:
+        answer, status = (synthesizer or reasoning.synthesize)(
+            cfg, sources, public.get("status", "NO_READABLE_PAGES"),
+            profile_context(grant) if cfg["mode"] == "BAWASLU_ACTION" else {},
+            key, model, base, history=history.context(prior))
+    response = {"assistant": "AI-6", "conversation_id": cid, "request_id": rid,
+                "mode": cfg["mode"], "action_mode": cfg["action_mode"],
+                "source_mode": "WEB_ONLY", "answer": answer,
+                "research_status": public.get("status"), "synthesis_status": status,
+                "sources": [{k: v for k, v in s.items() if k != "excerpt"} for s in sources],
+                "actions_executed": False, "save_status": "NOT_SAVED"}
+    if status != "COMPLETE" or not isinstance(answer, dict):
+        return response
+    record = {"turn_id": secrets.token_hex(16), "request_id": rid,
+              "question": cfg["question"], "mode": cfg["mode"],
+              "action_mode": cfg["action_mode"], "answer": answer,
+              "research_status": public.get("status"), "sources": sources,
+              "created_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        saved = history.append(db, user, grant, cid, record)
+        response.update(turn_id=record["turn_id"], save_status=saved["status"],
+                        saved_chat_id=saved["saved_chat_id"])
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        LOG.exception("AI6_AUTO_SAVE_FAILED")
+        response.update(turn_id=record["turn_id"], save_status="COULD_NOT_SAVE",
+                        save_error="Chat could not be saved. Copy your response before leaving.")
+    return response

@@ -46,3 +46,52 @@ def chat(body: dict, user: User = Depends(current_user), db: Session = Depends(g
                or os.getenv("OPENAI_MODEL") or "gpt-4.1-mini").strip(),
         base=(os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip(),
         public_clearance="PUBLIC")
+
+
+# Complete AI-6 hybrid backend is separate from the legacy public pilot.
+# Disabled until a tested frontend and database security review are approved.
+from . import chat as hybrid_chat, history as hybrid_history
+
+
+def ai6_enabled():
+    return os.getenv("BAWASLU_AI6_ENABLED", "").strip().lower() in ("true", "1")
+
+
+def require_ai6(db, user):
+    if not ai6_enabled():
+        raise HTTPException(404, "AI-6 is not enabled")
+    grant = profile(db, user)
+    if not has(grant, "view_intelligence"):
+        raise HTTPException(403, "Active intelligence access required")
+    return grant
+
+
+@router.post("/chat")
+def hybrid_chat_turn(body: dict, user: User = Depends(current_user),
+                     db: Session = Depends(get_db)):
+    grant = require_ai6(db, user)
+    return hybrid_chat.run(body, db, user, grant)
+
+
+@router.get("/saved")
+def hybrid_saved_chats(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return hybrid_history.list_saved(db, user, require_ai6(db, user))
+
+
+@router.get("/saved/{saved_id}")
+def hybrid_saved_open(saved_id: str, user: User = Depends(current_user),
+                      db: Session = Depends(get_db)):
+    return hybrid_history.open_saved(db, user, require_ai6(db, user), saved_id)
+
+
+@router.patch("/saved/{saved_id}")
+def hybrid_saved_rename(saved_id: str, body: dict, user: User = Depends(current_user),
+                        db: Session = Depends(get_db)):
+    return hybrid_history.rename_saved(db, user, require_ai6(db, user),
+                                       saved_id, body.get("title"))
+
+
+@router.delete("/saved/{saved_id}")
+def hybrid_saved_delete(saved_id: str, user: User = Depends(current_user),
+                        db: Session = Depends(get_db)):
+    return hybrid_history.delete_saved(db, user, require_ai6(db, user), saved_id)

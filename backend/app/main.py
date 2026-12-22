@@ -44,6 +44,7 @@ from .assistant_knowledge import router as assistant_knowledge_router
 from .unified_ai.api import router as unified_ai_router
 from .ai4.api import router as ai4_router
 from .ai5.api import router as ai5_router
+from .ai6.api import router as ai6_router, ai6_enabled
 from .dania.api import router as dania_router, dania_enabled
 from .dania.knowledge.api import router as dania_knowledge_router, knowledge_enabled
 from .officer_action_v3.api import router as officer_decision_ai_router
@@ -74,6 +75,7 @@ app.include_router(assistant_knowledge_router)
 app.include_router(unified_ai_router)
 app.include_router(ai4_router)
 app.include_router(ai5_router)
+app.include_router(ai6_router)
 app.include_router(dania_router)
 app.include_router(dania_knowledge_router)
 # DANIA and Knowledge Depository routers enforce independent runtime feature flags.
@@ -145,10 +147,12 @@ def startup():
         from sqlalchemy import text
         with engine.begin() as conn:
             conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE ai6_saved_chats ENABLE ROW LEVEL SECURITY'))
             # Ordinary PostgreSQL test databases need not define Supabase roles.
             for db_role in ('anon', 'authenticated'):
                 if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():
                     conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON ai6_saved_chats FROM ' + db_role))
     from .db import SessionLocal
     db=SessionLocal()
     try:
@@ -303,7 +307,7 @@ def logout(user:User=Depends(current_user),db:Session=Depends(get_db)):
     db.query(SessionToken).filter(SessionToken.user_id==user.id).delete(); db.commit(); return {'ok':True}
 
 @app.get('/api/public-settings')
-def public_settings(): return {'id':'bawaslu-standalone','public_settings':{'name':'BAWASLU Intelligence','registration_enabled':True,'google_login_enabled':False,'dania_enabled':dania_enabled(),'dania_knowledge_enabled':knowledge_enabled()}}
+def public_settings(): return {'id':'bawaslu-standalone','public_settings':{'name':'BAWASLU Intelligence','registration_enabled':True,'google_login_enabled':False,'dania_enabled':dania_enabled(),'dania_knowledge_enabled':knowledge_enabled(),'ai6_enabled':ai6_enabled()}}
 
 @app.post('/api/functions/intelligence')
 def intelligence(body:FunctionIn,user:User=Depends(current_user),db:Session=Depends(get_db)):

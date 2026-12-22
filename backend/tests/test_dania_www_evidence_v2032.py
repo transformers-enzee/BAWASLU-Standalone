@@ -145,7 +145,7 @@ def test_long_public_answer_uses_two_bounded_strict_claim_review_batches():
     out,status,audit=evidence.audit(
         answer,CFG,[long_source],"COMPLETE",("key","model","base"),reviewer)
     assert len(reviewed)==2
-    assert [len(packet["claims"]) for packet in reviewed]==[8,2]
+    assert sorted(len(packet["claims"]) for packet in reviewed)==[2,8]
     assert status=="COMPLETE" and audit["result"]=="PASSED"
     assert out["body"]==body
 

@@ -20,6 +20,29 @@ _BREAK=re.compile(r"(?<=[.!?])(\s+)(?=[A-Z*])")
 _PDF=re.compile(r"\b(?:synthetic|fictional|uploaded|attached|training|internal|pdf|test note)\b",re.I)
 _WEB=re.compile(r"\b(?:official|public|legal|law|regulation|peraturan|perbawaslu|www)\b",re.I)
 
+# Bilingual discovery hints rank candidate READ passages; they never prove a
+# claim. Only the existing independent semantic reviewer may approve a cite.
+_BILINGUAL={
+    "complaint":("lapor","laporan","pengaduan","pelapor"),
+    "complaints":("lapor","laporan","pengaduan","pelapor"),
+    "reporting":("lapor","laporan","pelaporan"),
+    "violation":("pelanggaran","dugaan"),
+    "violations":("pelanggaran","dugaan"),
+    "oversight":("pengawasan","pengawas"),
+    "supervision":("pengawasan","pengawas"),
+    "screening":("kajian","syarat","pemeriksaan"),
+    "verify":("verifikasi","klarifikasi"),
+    "verification":("verifikasi","klarifikasi"),
+    "clarification":("klarifikasi",),
+    "formal":("formal",),
+    "substantive":("materiil",),
+    "law":("peraturan","undang"),
+    "regulation":("peraturan",),
+    "evidence":("bukti","informasi"),
+    "procedure":("tata","cara","mekanisme","prosedur"),
+    "process":("tata","cara","prosedur")
+}
+
 
 def _text_words(value):
     return {s.casefold() for s in _WORD.findall(_TAG.sub("",str(value or "")))
@@ -81,6 +104,8 @@ def _claims(body):
 def _rank(claim,context,eligible,model_selected):
     words=_text_words(claim)
     requested={w for w in words if len(w)>3}
+    for term in list(words):
+        requested.update(_BILINGUAL.get(term,()))
     nums=claim_evidence._number_keys(claim)
     context_pdf=bool(_PDF.search(context)) and not bool(_WEB.search(context))
     context_web=bool(_WEB.search(context)) and not bool(_PDF.search(context))

@@ -127,3 +127,13 @@ def test_recovery_does_not_replace_explanation_with_article_list(monkeypatch):
     assert output["body"]==detailed["body"]
     assert status=="COMPLETE"
     assert trace is None
+
+
+def test_comparison_question_receives_depth_review_without_inventing_procedure():
+    q=("Explain the difference between a reported election violation "
+       "and a verified finding in BAWASLU oversight. Cite relevant "
+       "independently readable official pages.")
+    cfg={**CFG,"question":q}
+    assert explanation_quality.depth_issues(SHORT,cfg,SOURCES)
+    assert not explanation_quality.depth_issues(
+        SHORT,{**cfg,"question":"What is the name of the institution?"},SOURCES)

@@ -83,18 +83,19 @@ def test_page_fragment_retained_only_for_statistics():
     assert len(selected)==1 and selected[0]['page_hints']==[15,25]
     assert 'page_hints' not in web._select_candidates([('first',rows)],set(),5)[0]
 
-def test_direct_official_sources_when_provider_unavailable(monkeypatch):
+def test_general_www_does_not_inject_statistical_archives_after_provider_failure(monkeypatch):
     seen=[]
     def read(items,*_):
         seen.extend(items)
         return [{**item,'type':'PUBLIC_OFFICIAL','read_status':'READ','excerpt':'Synthetic read evidence.'} for item in items]
     monkeypatch.setattr(web,'_read_batch',read)
     monkeypatch.setattr(web,'scoped_discover',lambda *_:{'status':'TIMEOUT','rows':[]})
-    monkeypatch.setattr(web,'evaluate_coverage',lambda dims,*_:[{'name':d['name'],'status':'COVERED','reason':'Synthetic'} for d in dims])
+    monkeypatch.setattr(web,'evaluate_coverage',lambda dims,*_:[{'name':d['name'],'status':'MISSING','reason':'Synthetic'} for d in dims])
     result=web.research(Q,'synthetic','model','https://example.invalid','2026-12-17',recent=False)
-    assert result['status']=='READ_SOURCES_AVAILABLE'
-    assert any(s.get('page_hints') for s in seen)
-    assert any(a['phase']=='official entry points' for a in result['attempts'])
+    assert result['status'] in ('TIMEOUT','NO_READABLE_PAGES')
+    assert not any(s.get('page_hints') for s in seen)
+    assert not any(s.get('basis')=='OFFICIAL_HISTORICAL_ARCHIVE' for s in result['sources'])
+    assert all(a['phase']!='statistical archive' for a in result['attempts'])
 
 def test_kpu_national_recap_reconciles_components():
     source={'id':'WEB-SYNTHETIC-DPT','url':'https://www.kpu.go.id/synthetic.pdf','type':'PUBLIC_OFFICIAL','read_status':'READ',

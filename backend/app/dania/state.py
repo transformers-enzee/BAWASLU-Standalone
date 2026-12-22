@@ -198,7 +198,11 @@ def history_context(prior,source_mode,valid_attachment_ids,current_sources=None)
         # Saved private sources must be re-retrieved under current permissions
         # before they can support new synthesis.
         if t.get("restored_from_saved") and (
-            t.get("used_saved") or not attachments_current(
+            t.get("used_saved") or
+            (current_sources is None and any(
+                str(x.get("type") or "").startswith("ATTACHMENT_")
+                for x in t.get("sources",[]) if isinstance(x,dict))) or
+            not attachments_current(
                 t.get("sources",[]),valid_attachment_ids,current_sources)):
             continue
         if source_mode=="WEB_ONLY" and t.get("used_saved"):
@@ -231,7 +235,11 @@ def history_context(prior,source_mode,valid_attachment_ids,current_sources=None)
 def latest_relevant(prior,source_mode,valid_attachment_ids,current_sources=None):
     for t in reversed(prior):
         if t.get("restored_from_saved") and (
-            t.get("used_saved") or not attachments_current(
+            t.get("used_saved") or
+            (current_sources is None and any(
+                str(x.get("type") or "").startswith("ATTACHMENT_")
+                for x in t.get("sources",[]) if isinstance(x,dict))) or
+            not attachments_current(
                 t.get("sources",[]),valid_attachment_ids,current_sources)):
             continue
         if source_mode=="WEB_ONLY" and t.get("used_saved"):continue

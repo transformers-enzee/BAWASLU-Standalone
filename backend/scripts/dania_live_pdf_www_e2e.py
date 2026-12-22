@@ -145,6 +145,30 @@ def run():
                     "without making an unsupported violation finding? Preserve "
                     "the distinction between fictional training guidance and official "
                     "legal rules; cite the relevant evidence.")
+                active_before_follow=state.attachments_for(
+                    officer,cid,api.grant_for(db,officer))
+                cfg_for_follow=api.engine.validate(
+                    {"conversationId":cid,"question":follow,
+                     "mode":"GENERAL_RESEARCH","sourceMode":"WEB_ONLY"},
+                    api.grant_for(db,officer))
+                previous_before_follow=state.turns(
+                    officer,cid,api.grant_for(db,officer))
+                last_before=state.latest_relevant(
+                    previous_before_follow,"WEB_ONLY",
+                    {x["id"] for x in active_before_follow},active_before_follow)
+                run_fresh=api.needs_tools(cfg_for_follow,last_before,active_before_follow)
+                adaptive_gate=api.adaptive_www.applies(
+                    cfg_for_follow,active_before_follow,run_fresh)
+                output["stages"].append({
+                    "stage":"pre_followup_evidence_diagnostics","status":"PASS",
+                    "active_attachment_count":len(active_before_follow),
+                    "prior_turns":len(previous_before_follow),
+                    "prior_attachment_source_ids":sum(
+                        str(x.get("type") or "").startswith("ATTACHMENT_")
+                        for turn in previous_before_follow for x in turn.get("sources",[])),
+                    "uses_fresh_retrieval":run_fresh,
+                    "adaptive_claim_gate_eligible":adaptive_gate,
+                    "source_reuse":last_before is not None})
                 response=client.post("/api/dania-ai/chat",json={
                     "conversationId":cid,"question":follow,
                     "mode":"GENERAL_RESEARCH","sourceMode":"WEB_ONLY"})
@@ -158,7 +182,12 @@ def run():
                     "citations_inline":evidence_ids(second["answer"]),
                     "selected_source_ids":second["answer"].get("source_ids",[]),
                     "citation_alignment":second.get("research_trail",{}).get("citation_alignment",{}),
-                    "semantic_citation_audit":second.get("research_trail",{}).get("semantic_citation_audit",{})})
+                    "semantic_citation_audit":second.get("research_trail",{}).get("semantic_citation_audit",{}),
+                    "claim_source_audit":second.get("research_trail",{}).get("claim_source_audit",{}),
+                    "official_answer_gate":second.get("research_trail",{}).get("official_answer_gate",{}),
+                    "read_public_sources":second.get("research_trail",{}).get("read_public_count",0),
+                    "attachment_count":second.get("research_trail",{}).get("attachment_count",0),
+                    "public_status":second.get("research_trail",{}).get("public_status")})
                 saved=client.get("/api/dania-ai/saved/"+sid)
                 assert saved.status_code==200 and saved.json()["message_count"]==4
                 assert saved.json()["messages"][3]["data"]["answer"]["body"]==second["answer"]["body"]
@@ -227,6 +256,9 @@ def run():
                     "citations_inline":evidence_ids(third["answer"]),
                     "citation_alignment":third.get("research_trail",{}).get("citation_alignment",{}),
                     "semantic_citation_audit":third.get("research_trail",{}).get("semantic_citation_audit",{}),
+                    "claim_source_audit":third.get("research_trail",{}).get("claim_source_audit",{}),
+                    "attachment_count":third.get("research_trail",{}).get("attachment_count",0),
+                    "read_public_sources":third.get("research_trail",{}).get("read_public_count",0),
                     "public_status":third.get("research_trail",{}).get("public_status")})
                 complete=client.get("/api/dania-ai/saved/"+sid)
                 assert complete.status_code==200 and complete.json()["message_count"]==6

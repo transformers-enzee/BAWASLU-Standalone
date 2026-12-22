@@ -171,14 +171,23 @@ def refine(answer,sources,cfg,credentials,*,reviewer=None,permitted_ids=None):
         return output,info
     original_selected=set(output.get("source_ids") or [])
     pieces=_claims(body)
-    candidates=[]
+    # Cover each supported claim before spending the bounded review budget
+    # on second/third candidates for earlier paragraphs. This changes only
+    # candidate ordering, never the strict reviewer or support requirements.
+    ranked_claims=[]
     for index,(text,claim,context) in enumerate(pieces):
         if not claim:continue
         info["claims_considered"]+=1
-        ranked=_rank(claim,context,eligible,original_selected)
-        for sid,source in ranked:
+        ranked_claims.append((index,claim,_rank(
+            claim,context,eligible,original_selected)))
+    candidates=[]
+    for depth in range(3):
+        for index,claim,ranked in ranked_claims:
             if len(candidates)>=24:break
+            if depth>=len(ranked):continue
+            sid,source=ranked[depth]
             candidates.append((index,claim,sid,source))
+        if len(candidates)>=24:break
     if not candidates:
         info["claims_unattributed"]=info["claims_considered"]
         return output,info

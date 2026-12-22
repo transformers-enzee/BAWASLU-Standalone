@@ -829,12 +829,19 @@ def _source_identity(url):
                        parts.path.rstrip("/") or "/",query,""))
 
 
-def _select_candidates(buckets,already,limit,statistical_pages=False):
-    """Reserve slots across distinct documents, not duplicate tracking URLs."""
+def _select_candidates(buckets,already,limit,statistical_pages=False,
+                       prefer_publishers=False):
+    """Reserve slots across dimensions; optionally diversify publisher hosts.
+
+    Publisher diversity is a source candidate priority, never evidence proof.
+    Existing modes retain the original round-robin ordering by default.
+    """
+    if limit<=0:return []
     selected=[];seen={_source_identity(url) for url in already}
+    pool_limit=max(limit,120) if prefer_publishers else limit
     for i in range(max((len(rows) for _,rows in buckets),default=0)):
         for label,rows in buckets:
-            if len(selected)>=limit:break
+            if len(selected)>=pool_limit:break
             if i>=len(rows):continue
             row=rows[i]
             raw=str(row.get("url") or "")
@@ -853,8 +860,16 @@ def _select_candidates(buckets,already,limit,statistical_pages=False):
                 continue
             seen.add(identity)
             selected.append({**row,"url":url,"search_dimensions":[label],**({"page_hints":[page]} if page else {})})
-        if len(selected)>=limit:break
-    return selected
+        if len(selected)>=pool_limit:break
+    if prefer_publishers and len(selected)>limit:
+        distinct=[];remainder=[];hosts=set()
+        for row in selected:
+            host=(urlsplit(row["url"]).hostname or "").lower().removeprefix("www.")
+            if host and host not in hosts:
+                hosts.add(host);distinct.append(row)
+            else:remainder.append(row)
+        selected=distinct+remainder
+    return selected[:limit]
 
 
 def _read_batch(items,statistical_question=None):
@@ -1171,7 +1186,9 @@ def _research(question,key,model,base,as_of,recent=None):
           "discovered":len(rows),"provider_queries":resp.get("queries",[])[:8],
           "leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:16]
                    if safe_url(r.get("url"))]})
-    initial=direct+_select_candidates(buckets,{r['url'] for r in direct},initial_limit-len(direct))
+    initial=direct+_select_candidates(
+        buckets,{r['url'] for r in direct},initial_limit-len(direct),
+        prefer_publishers=general_www_active())
     pages=direct_pages+_read_batch(initial[len(direct):])
     if general_www_active() and web_only_source_policy(question)["kind"]=="DEFAULT_BAWASLU":
         # Retain unread leads for the research audit, but do not promote an
@@ -1214,7 +1231,9 @@ def _research(question,key,model,base,as_of,recent=None):
                "provider_queries":resp.get("queries",[])[:8],
                "leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:16]
                         if safe_url(r.get("url"))]})
-    extra=_select_candidates(follow_buckets,known,total_limit-len(pages))
+    extra=_select_candidates(
+        follow_buckets,known,total_limit-len(pages),
+        prefer_publishers=general_www_active())
     pages.extend(_read_batch(extra))
     if general_www_active() and web_only_source_policy(question)["kind"]=="DEFAULT_BAWASLU":
         for page in pages:

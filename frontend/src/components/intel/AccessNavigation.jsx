@@ -30,7 +30,7 @@ export default function AccessNavigation({access,user,build}){
     ['/watchlist',language==='id'?'Pemantauan Kandidat':'Candidate Listening',UsersRound,'view_intelligence'],
   ];
   const operations=[
-    ['/inbox',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
+    ['/inbox?gate1=1',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
   ];
   const resources=[
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],

@@ -15,7 +15,7 @@ from fastapi import HTTPException
 import httpx
 from app.access import has
 from app.dania import web
-from app.dania.engine import _text, SYSTEM as AI5_REASONING, ANSWER_DEPTH_GUIDANCE, ANSWER_STYLE_GUIDANCE
+from app.dania.engine import _text, ANSWER_DEPTH_GUIDANCE, ANSWER_STYLE_GUIDANCE
 from app.unified_ai.contract import safe_for_public
 from . import governance,internal,public_plan
 
@@ -698,7 +698,7 @@ def grounded_recovery(question,group,sources,call,credentials):
     if not catalog:return []
     byid={p["id"]:p for p in catalog}
     raw=call(
-        AI5_REASONING + "\nSelect up to five distinct substantive passages directly relevant to the question, spanning different requirements for broad overviews. Write a useful explanation and practical implication "
+        "Select up to five distinct substantive passages directly relevant to the question, spanning different requirements for broad overviews. Write a useful explanation and practical implication "
         "for each selected passage in the current user question language, translating evidence when necessary. Cite its exact passage ID. "
         "For officer guidance, explain a practical action supported by the passage, clearly labelled "
         "as a recommendation rather than a new legal obligation. Previous discussion is context only. "

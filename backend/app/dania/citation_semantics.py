@@ -199,6 +199,10 @@ def refine(answer,sources,cfg,credentials,*,reviewer=None,permitted_ids=None):
             "verification":"existing_strict_reviewer_exact_quote"
         })
     output["body"]="".join(rebuilt)
+    if accepted:
+        from_body=list(dict.fromkeys(_TAG.findall(output["body"])))
+        output["source_ids"]=list(dict.fromkeys(
+            [*from_body,*(output.get("source_ids") or [])]))[:18]
     info["verified_attributions"]=len(accepted)
     info["claims_unattributed"]=max(0,info["claims_considered"]-len(accepted))
     info["result"]="VERIFIED" if accepted else "NO_VERIFIED_PARAPHRASES"

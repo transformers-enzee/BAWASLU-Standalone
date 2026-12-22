@@ -24,6 +24,7 @@ jobs:
       OPENAI_API_KEY: ${{ secrets.DANIA_LIVE_QA_OPENAI_API_KEY }}
       DANIA_QA_MODEL: gpt-4.1-mini
       DATABASE_URL: "sqlite:///:memory:"
+      PYTHONPATH: backend
       CI: "true"
     steps:
       - name: Checkout isolated restoration only

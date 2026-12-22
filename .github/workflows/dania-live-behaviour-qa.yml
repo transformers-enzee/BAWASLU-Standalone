@@ -1,6 +1,11 @@
 name: DANIA Live Baseline Behaviour Comparison (Isolated, No Deploy)
 
 on:
+  push:
+    branches:
+      - fix/dania-restore-original-brain-20261222
+    paths:
+      - .github/dania-live-qa-trigger.txt
   workflow_dispatch:
 
 permissions:

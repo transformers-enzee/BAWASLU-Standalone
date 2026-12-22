@@ -115,6 +115,10 @@ def evaluate_variant(variant,backend_root):
             if isinstance(raw,dict):
                 sanitized=engine.sanitize(raw,sources,cfg,"READ_SOURCES_AVAILABLE" if sources else "NOT_NEEDED")
             else:sanitized={}
+            citation_alignment=None
+            if variant=="restored" and isinstance(sanitized,dict):
+                from app.dania import citation_consistency
+                sanitized,citation_alignment=citation_consistency.refine(sanitized,sources)
         except Exception as exc:
             raw=None;sanitized={};status="QA_EXCEPTION_"+type(exc).__name__
         body=str(sanitized.get("body") or "")
@@ -126,7 +130,8 @@ def evaluate_variant(variant,backend_root):
           "words":len(re.findall(r"\b\w+\b",body)),
           "citation_ids":citations,"citation_ids_valid":set(citations).issubset(eligible),
           "source_count":len(sources),"charts":len((sanitized.get("charts") or [])),
-          "answer_has_chart_language":bool(re.search(r"\b(?:chart|graph|grafik|statistical analysis|statistical summary)\b",body,re.I))}
+          "answer_has_chart_language":bool(re.search(r"\b(?:chart|graph|grafik|statistical analysis|statistical summary)\b",body,re.I)),
+          "citation_alignment":citation_alignment}
         results.append(entry)
         if cid=="05_pdf_plus_www":
             history=[{"question":question,"answer":body[:4000],
@@ -137,6 +142,7 @@ def evaluate_variant(variant,backend_root):
           "source_count":len(sources),"citation_ids":citations,
           "citation_ids_valid":entry["citation_ids_valid"],
           "charts":entry["charts"],
+          "citation_alignment":citation_alignment,
           "answer_excerpt":body[:2600]
         },ensure_ascii=False))
     save(OUT/(variant+".json"),{"variant":variant,"model":MODEL,"results":results})

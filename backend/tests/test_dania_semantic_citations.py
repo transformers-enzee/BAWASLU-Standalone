@@ -236,6 +236,8 @@ def test_attachment_followup_reuses_previously_read_public_pages_without_new_sea
     assert api.adaptive_www.applies(cfg,[PDF],False) is False
     requested=dict(cfg,question="Find new official public sources about the same uploaded document.")
     assert api.needs_tools(requested,old,[PDF]) is True
+    freshness=dict(cfg,question=question+" Search the web for new information.")
+    assert api.needs_tools(freshness,old,[PDF]) is True
     unverifiable=dict(old,sources=[PDF,dict(WEB,read_status="SNIPPET_ONLY")])
     assert api.needs_tools(cfg,unverifiable,[PDF]) is True
     no_prior=dict(cfg,question="Based on uploaded PDF and official public BAWASLU sources, explain complaint handling.")

@@ -862,13 +862,27 @@ def _select_candidates(buckets,already,limit,statistical_pages=False,
             selected.append({**row,"url":url,"search_dimensions":[label],**({"page_hints":[page]} if page else {})})
         if len(selected)>=pool_limit:break
     if prefer_publishers and len(selected)>limit:
-        distinct=[];remainder=[];hosts=set()
+        # Keep at least one lead for each searched aspect before diversifying
+        # publisher hosts. Host variety alone can displace vital process or
+        # legal evidence from the same official domain.
+        aspects=set();covered=[];uncovered=[]
         for row in selected:
+            label=next(iter(row.get("search_dimensions") or []),"")
+            if label and label.casefold() not in aspects:
+                aspects.add(label.casefold());covered.append(row)
+            else:uncovered.append(row)
+        chosen=covered[:limit]
+        chosen_urls={_source_identity(r["url"]) for r in chosen}
+        hosts={(urlsplit(r["url"]).hostname or "").lower().removeprefix("www.")
+               for r in chosen}
+        diverse=[];remaining=[]
+        for row in selected:
+            if _source_identity(row["url"]) in chosen_urls:continue
             host=(urlsplit(row["url"]).hostname or "").lower().removeprefix("www.")
             if host and host not in hosts:
-                hosts.add(host);distinct.append(row)
-            else:remainder.append(row)
-        selected=distinct+remainder
+                hosts.add(host);diverse.append(row)
+            else:remaining.append(row)
+        selected=chosen+diverse+remaining
     return selected[:limit]
 
 

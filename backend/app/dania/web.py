@@ -188,6 +188,10 @@ _ODIHR_OBSERVATION_PAGES=(
      "https://odihr.osce.org/odihr/elections/methodology"),
     ("OSCE: Elections and observation mandate",
      "https://www.osce.org/field-of-work/elections"),
+    ("OSCE ODIHR: About election observation",
+     "https://odihr.osce.org/odihr/elections/44207"),
+    ("OSCE ODIHR: Elections overview",
+     "https://odihr.osce.org/odihr/elections"),
     ("OSCE ODIHR: Handbook for the Observation of Election Administration",
      "https://resources.osce.org/odihr/elections/544240"),
 )
@@ -1135,7 +1139,8 @@ def _research(question,key,model,base,as_of,recent=None):
             [("international institutional original research",
               worldwide_source_leads(question))],
             {r["url"] for r in official_direct},
-            min(3,initial_limit-len(official_direct)))
+            min(5 if _INTERNATIONAL_OBSERVATION.search(question) else 3,
+                initial_limit-len(official_direct)))
         # Only independently READ pages are later eligible for citation.
         worldwide_pages=_read_batch(worldwide_direct)
     direct=official_direct+worldwide_direct

@@ -3,6 +3,8 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {useOutletContext,useLocation} from 'react-router-dom';
 import {base44} from '@/api/base44Client';
 import ElectoralGeneratedPriority from '@/components/intel/ElectoralGeneratedPriority';
+import ElectoralPhasePanel from '@/components/intel/ElectoralPhasePanel';
+import {electoralIssueTopicLabel} from '@/lib/electoralIssueTopics.mjs';
 import {Map,ClipboardCheck,FileSearch,ListChecks,ShieldAlert,ChevronRight,Plus,Minus,RotateCcw,Maximize,Minimize,X,Info} from 'lucide-react';
 import {useLiveSummary,summaryStatus,groupTitle} from '@/components/intel/CommandCentreLive';
 import {shouldRefreshOnReturn,liveSummaryScopeKey} from '@/lib/liveSummaryState.mjs';
@@ -383,17 +385,20 @@ function ElectoralWorkspace(){
     <p className="mt-2 text-sm text-[#f9e9e6]">{T('Monitor electoral developments and potential violations across Indonesia to support evidence-based supervision and follow-up.','Pantau perkembangan pemilu dan potensi pelanggaran di seluruh Indonesia untuk mendukung pengawasan dan tindak lanjut berbasis bukti.')}</p>
    </div>
   </header>
+  <div className="grid gap-3 items-stretch xl:grid-cols-[minmax(0,1.85fr)_minmax(280px,1fr)]">
   <section aria-label={T('Intelligence filters','Filter intelijen')} className={electoralPanel+' p-4'}>
    <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
     <label className="block min-w-0 text-base font-semibold text-slate-700">
      <span className="flex flex-wrap items-baseline justify-between gap-x-2"><span>{T('Reporting period','Periode pelaporan')}</span><span className="text-xs font-normal text-slate-500">{T('Publication date (WIB)','Tanggal publikasi (WIB)')}</span></span>
      <select className={electoralInput} value={period} onChange={e=>{setPeriod(e.target.value);setDrawer(null)}}>{periods.map(([v,en,id])=><option key={v} value={v}>{T(en,id)}</option>)}</select>
     </label>
-    <label className="block min-w-0 text-base font-semibold text-slate-700">{T('Issue topic','Topik isu')}<select className={electoralInput} value={topic} disabled={!main.data&&!topic} onChange={e=>{setTopic(e.target.value);setDrawer(null)}}><option value="">{T('All saved topics','Semua topik tersimpan')}</option>{[...new Set([...topics,...(topic?[topic]:[])])].map(t=><option key={t} value={t}>{/^[A-Z][A-Z_]+$/.test(t)?groupTitle({type:'verify',basis:'OFFICER_CORRECTION_BASIS',label:t},language):t}</option>)}</select></label>
+    <label className="block min-w-0 text-base font-semibold text-slate-700">{T('Issue topic','Topik isu')}<select className={electoralInput} value={topic} disabled={!main.data&&!topic} onChange={e=>{setTopic(e.target.value);setDrawer(null)}}><option value="">{T('All saved topics','Semua topik tersimpan')}</option>{[...new Set([...topics,...(topic?[topic]:[])])].map(t=><option key={t} value={t}>{electoralIssueTopicLabel(t,language)}</option>)}</select></label>
     <button type="button" className="inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap rounded-[7px] border border-[#cbd5e1] bg-[#e9edf1] px-3 py-2 text-sm font-semibold text-[#202a36] hover:bg-[#dfe5eb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500" onClick={reset}>{T('Reset filters','Atur ulang filter')}</button>
     {period==='custom'&&<><label className="block min-w-0 text-base font-semibold text-slate-700">{T('From','Dari')}<input type="date" className={electoralInput} value={from} max={to||undefined} onChange={e=>{setFrom(e.target.value);setDrawer(null)}}/></label><label className="block min-w-0 text-base font-semibold text-slate-700">{T('To','Sampai')}<input type="date" className={electoralInput} value={to} min={from||undefined} onChange={e=>{setTo(e.target.value);setDrawer(null)}}/></label></>}
    </div>
   </section>
+  <ElectoralPhasePanel language={language}/>
+  </div>
   {(main.state==='error'||result.state==='error')&&<div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><span>{summaryStatus(main.state==='error'?main:result,T)}</span><button type="button" className={electoralButton+' !text-xs'} onClick={()=>setReload(r=>r+1)}>{T('Retry','Coba lagi')}</button></div>}
   <section className={electoralPanel} aria-label={T('Electoral Intelligence & Supervision','Intelijen dan Pengawasan Pemilu')}>
    <header className="border-b border-slate-200 flex flex-wrap gap-3 items-center px-4 py-4"><span className="rounded-lg bg-[#f9e8e9] text-[#a52a2f] p-2.5"><Map size={24}/></span><h2 className="text-xl font-semibold text-[#a52a2f] flex-1 min-w-0">{T('Electoral Intelligence & Supervision','Intelijen dan Pengawasan Pemilu')}</h2><div className="w-full sm:w-[300px] shrink-0"><RegionalProvinceCombobox large testId="electoral-province" value={province?.code||''} options={choices} onChange={choose} disabled={!allowed.length} language={language} label={T('Country / province','Negara / provinsi')} placeholder={national?T('All Indonesia','Seluruh Indonesia'):scope}/></div></header>

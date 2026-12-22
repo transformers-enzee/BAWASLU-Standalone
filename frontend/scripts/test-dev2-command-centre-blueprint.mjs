@@ -550,3 +550,5 @@ console.log('PASS compact BAWASLU overview, actual WIB conversion, classified-on
 await import('./test-reputation-landscape-dev2.mjs');
 
 await import('./test-case-desk.mjs');
+
+await import('./test-electoral-expected-coverage.mjs');

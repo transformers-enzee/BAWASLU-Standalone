@@ -5,7 +5,8 @@ import {FileSearch,ChevronRight,MapPin,ClipboardList,ChevronDown,X} from 'lucide
 import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
 import {groupTitle} from './CommandCentreLive';
 import {topicLabel} from '@/lib/bawasluFeedback.mjs';
-import ReputationPriorityProgress from './ReputationPriorityProgress';
+import ReputationPriorityProgress,{ExpectedActionCoverage} from './ReputationPriorityProgress';
+import {electoralIssueTopicLabel} from '@/lib/electoralIssueTopics.mjs';
 
 const panel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0';
 const secondary='inline-flex items-center justify-center gap-2 rounded-[7px] border border-[#dfe4e8] bg-white px-3 py-2 text-sm font-semibold text-[#202a36] hover:bg-slate-50';
@@ -71,7 +72,7 @@ function Metadata({card,evidence,language,priority,perspective}){
  </div>;
 }
 
-function Card({card,language,evidence,priority,onEvidence,onRelated,perspective,landscape,canPrepareAssignment=false,linkedCase}){
+function Card({card,language,evidence,priority,onEvidence,onRelated,perspective,landscape,canPrepareAssignment=false,linkedCase,expectedCoverage}){
  const T=(en,id)=>language==='id'?id:en;
  return <article className={panel+' flex flex-col gap-3 p-4'+(priority?' self-start':'')} data-testid={perspective==='reputation'?'bawaslu-priority-card':priority?'electoral-priority-card':'electoral-fyi-card'}>
   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -90,6 +91,7 @@ function Card({card,language,evidence,priority,onEvidence,onRelated,perspective,
    {priority&&<div className="space-y-1.5 rounded-lg border-[1.5px] border-[#c1cbd4] bg-slate-50 p-3"><h4 className="font-semibold text-sm">{T('Why It Matters','Mengapa Penting')}</h4><p className="text-sm leading-relaxed break-words text-slate-700">{card.why[language]}</p></div>}
   </div>
   {priority&&perspective==='reputation'&&<ReputationPriorityProgress card={card} landscape={landscape} evidence={evidence} language={language}/>}
+  {priority&&perspective!=='reputation'&&<ExpectedActionCoverage card={card} coverage={expectedCoverage} language={language} topicName={key=>electoralIssueTopicLabel(key,language)} issueTopic/>}
   <div className={'mt-auto gap-2 pt-3 border-t-[1.5px] border-[#c1cbd4] '+(priority&&(canPrepareAssignment||linkedCase)?'grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]':'flex flex-col')}>
    <button type="button" className={secondary+' min-w-0'} onClick={()=>onEvidence(card)}><FileSearch size={16} className="shrink-0"/><span>{T('View Evidence','Lihat Bukti')}</span><ChevronRight size={15} className="shrink-0"/></button>
    {priority&&linkedCase?<Link to={'/case-management?case_id='+linkedCase.case_id} className={primary+' min-w-0'}><span>{T('View Case','Lihat Kasus')}</span><ChevronRight size={15} className="shrink-0"/></Link>:priority&&canPrepareAssignment&&<button type="button" onClick={()=>onRelated(card)} className={primary+' min-w-0'}><span>{T('Prepare Assignment','Siapkan Penugasan')}</span><ChevronRight size={15} className="shrink-0"/></button>}
@@ -119,7 +121,7 @@ export default function ElectoralGeneratedPriority({generated,language,onEvidenc
  // Empty slots report the real absence of supported intelligence; never
  // supply example cards or re-label generic discussion as a violation.
  return <div className="grid gap-3 lg:grid-cols-2" data-testid="electoral-generated-grid">
-   {Array.from({length:3},(_,i)=>priorities[i]?<Card key={i} card={priorities[i]} language={lang} evidence={evidence} priority onEvidence={onEvidence} onRelated={onRelated} canPrepareAssignment={canPrepareAssignment} linkedCase={linkFor(priorities[i])}/>:<div key={i} className={panel+' p-4 min-h-[100px] flex items-center justify-center text-center text-sm text-slate-500'}>{T('No further supported priority intelligence.','Tidak ada intelijen prioritas tambahan yang didukung bukti.')}</div>)}
+   {Array.from({length:3},(_,i)=>priorities[i]?<Card key={i} card={priorities[i]} language={lang} evidence={evidence} priority onEvidence={onEvidence} onRelated={onRelated} perspective={perspective} expectedCoverage={generated.expected_action_coverage?.[i]} canPrepareAssignment={canPrepareAssignment} linkedCase={linkFor(priorities[i])}/>:<div key={i} className={panel+' p-4 min-h-[100px] flex items-center justify-center text-center text-sm text-slate-500'}>{T('No further supported priority intelligence.','Tidak ada intelijen prioritas tambahan yang didukung bukti.')}</div>)}
    <div className="grid gap-3 content-start lg:grid-rows-2" data-testid="electoral-fyi-stack">
     {Array.from({length:2},(_,i)=>fyi[i]?<Card key={i} card={fyi[i]} language={lang} evidence={evidence} onEvidence={onEvidence}/>:<div key={i} className={panel+' p-4 min-h-[100px] flex items-center justify-center text-center text-sm text-slate-500'}>{T('No further supported information.','Tidak ada informasi tambahan yang didukung bukti.')}</div>)}
    </div>

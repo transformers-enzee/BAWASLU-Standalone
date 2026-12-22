@@ -5,6 +5,8 @@ from unittest.mock import patch
 from app.command_centre_reviewed import classify_pair, direct_intelligence, date_bounds, saved_labels, matches_record, empty_perspective, add_record, add_potential_violation_record, direct_exclusion, publication_day, unavailable_summary
 from app.inbox_gate_integrity import source_integrity_digest
 from fastapi import HTTPException
+# Include the pure coverage tests in the existing targeted DEV2 image CI suite.
+from test_electoral_issue_coverage import ElectoralIssueCoverageTests
 
 
 class ReviewedCommandCentreTests(unittest.TestCase):
@@ -1251,6 +1253,12 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
             self.assertEqual(state["status"],"CURRENT")
             self.assertEqual(state["result"]["output"],self.raw)
             self.assertEqual(set(state["result"]["evidence"]),{"12:1","12:2"})
+            self.assertEqual(state["result"]["expected_action_coverage"], [{
+                "records": 1, "classified": 1, "topicCount": 1, "expected": 1,
+                "total": 2, "remaining": 1, "overlap": False,
+                "rows": [{"key": "Electoral Operations", "records": 1,
+                          "expected": 1, "total": 2, "remaining": 1}],
+            }])
             read_only={**self.officer,"id":"2","role":"National Leadership","permissions":{"view_intelligence":True}}
             self.assertEqual(self.ai.state(self.db,read_only,self.selection,self.snapshot)["status"],"CURRENT")
             self.assertFalse(self.ai.state(self.db,read_only,self.selection,self.snapshot)["can_generate"])
@@ -1263,6 +1271,27 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as exc:
                 self.ai.generate(self.db,self.officer,self.selection,changed,self.snapshot.signature)
             self.assertEqual(exc.exception.status_code,409)
+
+    def test_expected_coverage_uses_full_snapshot_not_provider_or_cached_evidence_subset(self):
+        from app.models import ElectoralBriefingCache
+        # A third authorized source is in the current snapshot but not in
+        # any generated text. It must still contribute to the denominator.
+        extra = SimpleNamespace(text_content="Additional authorized source")
+        self.snapshot.add("12:3", extra, None, None, {},
+                          {"topics": ["Electoral Operations"], "source_stage": "SAVED_AI_MONITORING"}, None)
+        payload = {"output": self.raw, "sampled_records": 2, "total_records": 3,
+                   "generated_at": "2026-12-17T07:59:00+00:00"}
+        key = self.ai.selection_key(self.officer, self.selection)
+        self.db.add(ElectoralBriefingCache(key=key, signature=self.snapshot.signature,
+                                         payload_json=json.dumps(payload)))
+        self.db.commit()
+        with patch.object(self.ai, "provider_call") as provider:
+            saved = self.ai.state(self.db, self.officer, self.selection, self.snapshot)
+            coverage, = saved["result"]["expected_action_coverage"]
+            self.assertEqual((coverage["expected"], coverage["remaining"], coverage["total"]), (1, 2, 3))
+            self.assertEqual(set(saved["result"]["evidence"]), {"12:1", "12:2"})
+            self.assertEqual(json.loads(self.ai._key_row(self.db, key).payload_json), payload)
+            provider.assert_not_called()
 
     def test_inline_reference_markers_removed_from_new_and_cached_bilingual_text(self):
         from copy import deepcopy
@@ -1611,6 +1640,7 @@ class BawasluBriefingGenerationTests(unittest.TestCase):
             self.assertEqual(saved["result"]["output"],output)
             self.assertEqual(list(saved["result"]["evidence"]),["12:1"])
             self.assertNotIn("test_refresh",saved)
+            self.assertNotIn("expected_action_coverage",saved["result"])
             self.assertFalse(self.ai.generate(self.db,self.officer,self.selection,self.snapshot,state["signature"])["paid_provider_called"])
             changed=self.make(signature="new")
             self.assertNotEqual(changed.signature,self.snapshot.signature)

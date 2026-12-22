@@ -115,3 +115,58 @@ def test_denied_run_scope_never_fetches_assessments(monkeypatch):
     denied.assert_called_once_with(db,{},row)
     assert db.query.call_count == 1
     db.commit.assert_not_called()
+
+
+def test_all_projects_queue_is_bounded_and_has_no_side_effects(monkeypatch):
+    from inspect import getsource
+    with pytest.raises(HTTPException) as invalid:
+        queue.paginated_all_project_review_queue(None, None, [], page_size=101)
+    assert invalid.value.status_code==422
+    empty=queue.paginated_all_project_review_queue(None, None, [], page_size=10)
+    assert empty["campaign_id"]=="all"
+    assert empty["items"]==[] and empty["has_more"] is False
+    assert empty["paid_provider_called"] is False
+    assert queue.all_project_decision_status_counts(None,None,[])["all"]==0
+    source=getsource(queue.paginated_all_project_review_queue)
+    route=getsource(gate.review_all_projects_queue)
+    assert "CampaignEvidence.campaign_id.in_(campaign_ids)" in source
+    assert 'CampaignEvidence.match_method != "WATCHLIST_ACCOUNT"' in source
+    assert "_classified_batch(db, officer, project_id, project_links)" in source
+    assert '_grant(db,user,"view_intelligence")' in route
+    assert "allowed(officer,row)" in route
+    assert "db.commit(" not in source+route
+
+
+def test_all_projects_queue_pagination_retains_real_project_identity(monkeypatch):
+    links=[SimpleNamespace(id=6,campaign_id=8,result_id=16),
+           SimpleNamespace(id=5,campaign_id=7,result_id=15),
+           SimpleNamespace(id=4,campaign_id=8,result_id=14)]
+    class Query:
+        def __init__(self):self.upper=None;self.quantity=200
+        def options(self,*a):return self
+        def filter(self,*conditions):
+            from sqlalchemy.sql import operators
+            for condition in conditions:
+                if condition.operator is operators.lt:
+                    self.upper=condition.right.value
+            return self
+        def order_by(self,*a):return self
+        def limit(self,n):self.quantity=n;return self
+        def all(self):
+            return [row for row in links if self.upper is None or row.id<self.upper][:self.quantity]
+        def first(self):return next(iter(self.all()),None)
+    class DB:
+        def query(self,*a):return Query()
+    seen=[]
+    def classify(db,officer,campaign,rows):
+        seen.append(campaign)
+        return {row.result_id:{"campaign_id":str(campaign),"result_id":str(row.result_id),
+            "action":"VERIFY_UNASSESSED","category":"unassessed"} for row in rows}
+    monkeypatch.setattr(queue,"_classified_batch",classify)
+    page=queue.paginated_all_project_review_queue(DB(),{},[7,8],page_size=2)
+    assert [(item["campaign_id"],item["result_id"]) for item in page["items"]]==[("8","16"),("7","15")]
+    assert page["next_cursor"]=="5" and page["has_more"]
+    assert set(seen)=={7,8}
+    second=queue.paginated_all_project_review_queue(DB(),{},[7,8],page_size=2,cursor=5)
+    assert [(item["campaign_id"],item["result_id"]) for item in second["items"]]==[("8","14")]
+    assert second["has_more"] is False

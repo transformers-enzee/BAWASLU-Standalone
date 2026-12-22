@@ -86,10 +86,13 @@ export default function InboxHumanReview(){
   const {language}=useLanguage();
   const T=(en,id)=>language==='id'?id:en;
   const params=new URLSearchParams(window.location.search);
-  const initialCampaign=params.get('campaign_id')||'';
+  const initialCampaign=params.get('project_filter')==='all'?'all':params.get('campaign_id')||'all';
+  const initialSourceCampaign=params.get('campaign_id')||'';
   const initialSource=params.get('result_id')||'';
   const [campaigns,setCampaigns]=useState([]);
   const [campaignId,setCampaignId]=useState(initialCampaign);
+  const [sourceCampaignId,setSourceCampaignId]=useState(initialSourceCampaign);
+  const activeCampaignId=campaignId==='all'?sourceCampaignId:campaignId;
   const [selectedId,setSelectedId]=useState(initialSource);
   const [sample,setSample]=useState(null);
   const [category,setCategory]=useState('all');
@@ -99,7 +102,7 @@ export default function InboxHumanReview(){
   const [queueSort,setQueueSort]=useState('newest');
   const [decisionFilter,setDecisionFilter]=useState('all');
   const queueRequestGeneration=useRef(0);
-  const currentCampaign=useRef(initialCampaign);
+  const currentCampaign=useRef(initialSourceCampaign);
   const currentSelectedId=useRef(initialSource);
   const currentCategory=useRef('all');
   const currentReviewStatus=useRef('all');
@@ -111,7 +114,7 @@ export default function InboxHumanReview(){
     setHasPendingCorrections(Boolean(value));
   };
   const reviewScope=()=>captureReviewScope(currentCampaign.current,currentSelectedId.current,reviewGeneration.current);
-  currentCampaign.current=campaignId;
+  currentCampaign.current=activeCampaignId;
   currentSelectedId.current=selectedId;
   currentCategory.current=category;
   currentReviewStatus.current=reviewStatus;
@@ -194,7 +197,7 @@ export default function InboxHumanReview(){
         if(!active)return;
         const list=r.campaigns||[];
         setCampaigns(list);
-        setCampaignId(id=>list.some(c=>String(c.id)===String(id))?id:String(list[0]?.id||''));
+        setCampaignId(id=>id==='all'||list.some(c=>String(c.id)===String(id))?id:'all');
       })
       .catch(e=>{if(active){setError(e.message||T('Unable to load review campaigns','Gagal memuat kampanye'));setCampaigns([]);}})
       .finally(()=>{if(active)setLoading(false)});
@@ -209,7 +212,7 @@ export default function InboxHumanReview(){
     const isCurrent=()=>active&&generation===queueRequestGeneration.current;
     setSample(previous=>previous&&String(previous.campaign_id)===String(campaignId)?{...previous,items:[]}:null);
     setSampleLoading(true);setError('');
-    fetchReviewPage((cursor,pageSize,includeCounts)=>base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize,includeCounts}),null,isCurrent).then(r=>{
+    fetchReviewPage((cursor,pageSize,includeCounts)=>campaignId==='all'?base44.inboxHumanReview.queueAll({category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize,includeCounts}):base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize,includeCounts}),null,isCurrent).then(r=>{
       if(!isCurrent()||!r)return;
       setSample(r);
       if(queueScrollRef.current)queueScrollRef.current.scrollTop=0;
@@ -219,8 +222,8 @@ export default function InboxHumanReview(){
   },[campaignId,category,reviewStatus,focus,version,decisionFilter]);
   // Read-only administrator diagnostics. This GET cannot enable review writes.
   async function checkPilotReadiness(){
-    if(!campaignId||pilotBusy)return;
-    const requestedCampaign=String(campaignId);
+    if(!activeCampaignId||pilotBusy)return;
+    const requestedCampaign=String(activeCampaignId);
     setPilotBusy(true);setPilotError('');setPilotStatus(null);
     try{
       const result=await base44.inboxHumanReview.pilotReadiness(requestedCampaign);
@@ -244,7 +247,7 @@ export default function InboxHumanReview(){
     const isCurrent=()=>generation===queueRequestGeneration.current;
     pageRequestBusy.current=true;setSampleLoading(true);setError('');
     try{
-      const r=await fetchReviewPage((cursor,pageSize,includeCounts)=>base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize,includeCounts}),destination.cursor,isCurrent,false);
+      const r=await fetchReviewPage((cursor,pageSize,includeCounts)=>campaignId==='all'?base44.inboxHumanReview.queueAll({category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize,includeCounts}):base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize,includeCounts}),destination.cursor,isCurrent,false);
       if(!isCurrent()||!r)return;
       setSample(previous=>({...r,decision_status_counts:previous?.decision_status_counts||r.decision_status_counts}));
       if(direction>0)setPageHistory(previous=>[...previous.slice(0,target),destination]);
@@ -254,20 +257,20 @@ export default function InboxHumanReview(){
     finally{if(isCurrent()){pageRequestBusy.current=false;setSampleLoading(false)}}
   }
   useEffect(()=>{
-    if(!campaignId||!selectedId){setDetail(null);return}
+    if(!activeCampaignId||!selectedId){setDetail(null);return}
     let active=true;
     setDetailLoading(true);setError('');setDetail(null);
-    base44.inboxHumanReview.source(campaignId,selectedId)
+    base44.inboxHumanReview.source(activeCampaignId,selectedId)
       .then(r=>{if(active)setDetail(r)})
       .catch(e=>{if(active)setError(e.message||'Evidence unavailable or outside scope')})
       .finally(()=>{if(active)setDetailLoading(false)});
     return ()=>{active=false};
-  },[campaignId,selectedId,version]);
+  },[activeCampaignId,selectedId,version]);
   useEffect(()=>{
-    if(!campaignId||!selectedId||!detail){setOfficerDecision(null);setRevisionJustification('');return undefined;}
+    if(!activeCampaignId||!selectedId||!detail){setOfficerDecision(null);setRevisionJustification('');return undefined;}
     let active=true;
     setOfficerDecisionLoading(true);
-    base44.inboxHumanReview.officerDecision(campaignId,selectedId)
+    base44.inboxHumanReview.officerDecision(activeCampaignId,selectedId)
       .then(result=>{
         if(!active)return;
         setOfficerDecision(result);
@@ -283,15 +286,15 @@ export default function InboxHumanReview(){
       .catch(e=>{if(active)setError(e.message||T('Unable to load officer decision','Tidak dapat memuat keputusan petugas'));})
       .finally(()=>{if(active)setOfficerDecisionLoading(false);});
     return ()=>{active=false;};
-  },[campaignId,selectedId,detail?.assessment_id,version]);
+  },[activeCampaignId,selectedId,detail?.assessment_id,version]);
   useEffect(()=>{
     setAuditPage(1);setCaseAuditHistory({items:[],total:0,page:1});
-  },[campaignId,selectedId,version]);
+  },[activeCampaignId,selectedId,version]);
   useEffect(()=>{
-    if(!campaignId||!selectedId||!detail?.result_id||String(detail.result_id)!==String(selectedId))return undefined;
+    if(!activeCampaignId||!selectedId||!detail?.result_id||String(detail.result_id)!==String(selectedId))return undefined;
     let active=true;
     setCaseAuditHistoryLoading(true);setCaseAuditHistoryError('');
-    base44.inboxHumanReview.caseAuditEvents(campaignId,detail.result_id,auditPage).then(result=>{
+    base44.inboxHumanReview.caseAuditEvents(activeCampaignId,detail.result_id,auditPage).then(result=>{
       if(!active)return;
       setCaseAuditHistory(result);
       if(result.page!==auditPage)setAuditPage(result.page);
@@ -299,13 +302,13 @@ export default function InboxHumanReview(){
       if(active)setCaseAuditHistoryError(error.message||T('Unable to load case history.','Tidak dapat memuat riwayat kasus.'));
     }).finally(()=>{if(active)setCaseAuditHistoryLoading(false);});
     return ()=>{active=false;};
-  },[campaignId,selectedId,detail?.result_id,version,auditPage,auditRefresh]);
+  },[activeCampaignId,selectedId,detail?.result_id,version,auditPage,auditRefresh]);
   useEffect(()=>{
-    if(!campaignId||!selectedId||!detail||String(detail.result_id)!==String(selectedId)){fullReviewRead.current=null;setJurisdictionRecord(null);setInvolvedPartiesRecord(null);return undefined;}
+    if(!activeCampaignId||!selectedId||!detail||String(detail.result_id)!==String(selectedId)){fullReviewRead.current=null;setJurisdictionRecord(null);setInvolvedPartiesRecord(null);return undefined;}
     let active=true;
     setJurisdictionLoading(true);setInvolvedPartiesLoading(true);
-    const fieldRequest=base44.inboxHumanReview.fullReview(campaignId,selectedId);
-    const entry={campaignId:String(campaignId),resultId:String(selectedId),assessmentId:detail.assessment_id,digest:detail.source_integrity_digest,promise:fieldRequest};
+    const fieldRequest=base44.inboxHumanReview.fullReview(activeCampaignId,selectedId);
+    const entry={campaignId:String(activeCampaignId),resultId:String(selectedId),assessmentId:detail.assessment_id,digest:detail.source_integrity_digest,promise:fieldRequest};
     fullReviewRead.current=entry;
     fieldRequest.catch(()=>{if(fullReviewRead.current===entry)fullReviewRead.current=null;});
     fieldRequest.then(result=>{
@@ -335,7 +338,7 @@ export default function InboxHumanReview(){
       .catch(e=>{if(active)setError(e.message||T('Unable to load involved parties','Tidak dapat memuat pihak terkait'));})
       .finally(()=>{if(active)setInvolvedPartiesLoading(false);});
     return ()=>{active=false;};
-  },[campaignId,selectedId,detail?.assessment_id,detail?.source_integrity_digest,detail?.qa_audit_only,auditRefresh]);
+  },[activeCampaignId,selectedId,detail?.assessment_id,detail?.source_integrity_digest,detail?.qa_audit_only,auditRefresh]);
   function parseJurisdiction(raw){
     try{return raw?JSON.parse(raw):{};}catch{return {};}
   }
@@ -358,7 +361,7 @@ export default function InboxHumanReview(){
     const value=normalizeJurisdiction(jurisdictionDraft);
     setJurisdictionSaving(true);setError('');setSuccess('');
     try{
-      const result=await base44.inboxHumanReview.saveFullReview(campaignId,detail.result_id,{
+      const result=await base44.inboxHumanReview.saveFullReview(activeCampaignId,detail.result_id,{
         fields:[{field:'incident_jurisdiction',value:JSON.stringify(value),mode:'CORRECTED',verification:'UNVERIFIED',field_reason:'Officer updated incident jurisdiction for review completion.',correction_basis:'MISSING_CONTEXT'}],
         expected_revision:jurisdictionRecord.revision,
         expected_assessment_id:jurisdictionRecord.assessmentId,
@@ -383,7 +386,7 @@ export default function InboxHumanReview(){
     // Empty arrays are valid corrections: they explicitly clear AI-suggested parties.
     setInvolvedPartiesSaving(true);setError('');setSuccess('');
     try{
-      const result=await base44.inboxHumanReview.saveFullReview(campaignId,detail.result_id,{
+      const result=await base44.inboxHumanReview.saveFullReview(activeCampaignId,detail.result_id,{
         fields,expected_revision:involvedPartiesRecord.revision,expected_assessment_id:involvedPartiesRecord.assessmentId,
         expected_source_digest:involvedPartiesRecord.digest,reason:'Officer recorded involved parties for review completion.'
       });
@@ -410,7 +413,7 @@ export default function InboxHumanReview(){
   const revisionRequired=isDecisionRevision&&(decisionChanged||!officerDecision?.decision_current);
   const revisionBlocked=isDecisionRevision&&(!revisionRequired||revisionJustification.trim().length<10);
   const canEditOfficerDecision=Boolean(detail?.can_review_information&&detail?.can_correct_relevance);
-  const decisionReady=Boolean(officerDecision&&!officerDecisionLoading&&String(officerDecision.result_id)===String(detail?.result_id)&&String(officerDecision.campaign_id)===String(campaignId));
+  const decisionReady=Boolean(officerDecision&&!officerDecisionLoading&&String(officerDecision.result_id)===String(detail?.result_id)&&String(officerDecision.campaign_id)===String(activeCampaignId));
   async function saveUnifiedOfficerDecision(){
     if(!detail||!officerRelevance||officerDecisionSaving||decisionSaveBusy.current||!decisionReady||revisionBlocked||!detail.can_review_information||!detail.can_correct_relevance)return;
     if(officerRelevance==='RELEVANT'&&!officerViolation)return;
@@ -419,7 +422,7 @@ export default function InboxHumanReview(){
     const isCurrent=()=>scope.campaignId===currentCampaign.current&&String(scope.resultId)===String(currentSelectedId.current)&&scope.generation===reviewGeneration.current;
     decisionSaveBusy.current=true;setOfficerDecisionSaving(true);setError('');setSuccess('');
     try{
-      const result=await base44.inboxHumanReview.saveOfficerDecision(campaignId,detail.result_id,{
+      const result=await base44.inboxHumanReview.saveOfficerDecision(activeCampaignId,detail.result_id,{
         ...decisionDraft,correction_basis:decisionDraft.correction_basis||'',
         revision_justification:revisionRequired?revisionJustification.trim():'',
         expected_decision_revision:officerDecision?.decision_revision||0,
@@ -436,37 +439,45 @@ export default function InboxHumanReview(){
     }catch(e){if(isCurrent())setError(e.message||T('Unable to save officer decision','Tidak dapat menyimpan keputusan petugas'));}
     finally{decisionSaveBusy.current=false;setOfficerDecisionSaving(false);}
   }
-  function selectSource(id){
-    if(String(id)===currentSelectedId.current)return;
+  function selectSource(id,projectId=activeCampaignId){
+    const scopedProjectId=String(projectId||'');
+    if(!scopedProjectId||scopedProjectId==='all')return;
+    if(String(id)===currentSelectedId.current&&scopedProjectId===currentCampaign.current)return;
     if(pendingCorrectionsRef.current&&!window.confirm(T('Discard unsaved Human Review field changes and open another record?','Buang perubahan bidang Human Review yang belum disimpan dan buka catatan lain?')))return;
     updatePendingCorrections(false);
     reviewGeneration.current+=1;
+    currentCampaign.current=scopedProjectId;
     currentSelectedId.current=String(id);
+    setSourceCampaignId(scopedProjectId);
     setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setSourceMetadataLoading(false);setError('');setTriageReason('');
     setSelectedId(String(id));
     setSuccess('');setRationale('');setHistory(null);setHandoff(null);setFeedback(null);
     const q=new URLSearchParams(window.location.search);
-    q.set('gate1','1');q.set('campaign_id',String(campaignId));q.set('result_id',String(id));
+    q.set('gate1','1');q.set('campaign_id',scopedProjectId);q.set('result_id',String(id));
+    if(campaignId==='all')q.set('project_filter','all');else q.delete('project_filter');
     window.history.replaceState(null,'','/inbox?'+q.toString());
   }
   function nextReviewSource(){
     const items=sample?.items||[];
-    const index=items.findIndex(item=>String(item.result_id)===String(selectedId));
+    const index=items.findIndex(item=>String(item.result_id)===String(selectedId)&&String(item.campaign_id)===String(activeCampaignId));
     if(index<0||index>=items.length-1)return false;
-    selectSource(items[index+1].result_id);
+    selectSource(items[index+1].result_id,items[index+1].campaign_id);
     return true;
   }
   function chooseCampaign(id){
-    if(String(id)===currentCampaign.current)return;
-    if(pendingCorrectionsRef.current&&!window.confirm(T('Discard unsaved Human Review field changes and switch campaign?','Buang perubahan bidang Human Review yang belum disimpan dan ganti kampanye?')))return;
+    if(String(id)===String(campaignId))return;
+    if(pendingCorrectionsRef.current&&!window.confirm(T('Discard unsaved Human Review field changes and switch project?','Buang perubahan bidang Human Review yang belum disimpan dan ganti proyek?')))return;
     updatePendingCorrections(false);
     reviewGeneration.current+=1;
     setError('');setTriageReason('');
-    currentCampaign.current=String(id);currentSelectedId.current='';
-    queueRequestGeneration.current+=1;setSample(null);setDecisionFilter('all');setCampaignId(String(id));setSelectedId('');setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setSourceMetadataLoading(false);setSuccess('');setRationale('');setHistory(null);
+    currentCampaign.current=id==='all'?'':String(id);currentSelectedId.current='';
+    queueRequestGeneration.current+=1;setSample(null);setDecisionFilter('all');setCampaignId(String(id));setSourceCampaignId(id==='all'?'':String(id));setSelectedId('');setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setSourceMetadataLoading(false);setSuccess('');setRationale('');setHistory(null);
     setFeedbackQueue(null);setHandoff(null);setFeedback(null);
     const q=new URLSearchParams(window.location.search);
-    q.set('gate1','1');q.set('campaign_id',String(id));q.delete('result_id');
+    q.set('gate1','1');
+    if(id==='all'){q.delete('campaign_id');q.set('project_filter','all')}
+    else{q.set('campaign_id',String(id));q.delete('project_filter')}
+    q.delete('result_id');
     window.history.replaceState(null,'','/inbox?'+q.toString());
   }
   // The Gate 1 endpoint retains the versioned EvidenceAssessment model of
@@ -478,7 +489,7 @@ export default function InboxHumanReview(){
     setActionBusy(true);setError('');setSuccess('');
     try{
       const expected_revision=targetField==='relevance'?detail.relevance_revision:detail.sentiment_revision;
-      await base44.inboxHumanReview.correct(campaignId,detail.result_id,{
+      await base44.inboxHumanReview.correct(activeCampaignId,detail.result_id,{
         field:targetField,value:correctionValue,expected_revision,
         expected_assessment_id:detail.assessment_id,
         expected_source_digest:detail.source_integrity_digest,reason:rationale.trim()
@@ -493,7 +504,7 @@ export default function InboxHumanReview(){
     if(!window.confirm(T('Record this information review decision? This does not publish an insight.','Catat keputusan tinjauan informasi? Ini tidak menerbitkan insight.')))return;
     setActionBusy(true);setError('');setSuccess('');
     try{
-      await base44.inboxHumanReview.decide(campaignId,detail.result_id,{
+      await base44.inboxHumanReview.decide(activeCampaignId,detail.result_id,{
         status:reviewDecision,expected_revision:detail.information_review_revision,
         expected_assessment_id:detail.assessment_id,
         expected_sentiment_revision:detail.sentiment_revision,
@@ -507,7 +518,7 @@ export default function InboxHumanReview(){
     finally{setActionBusy(false)}
   }
   async function openHistory(){
-    if(!campaignId||!selectedId||historyBusy)return;
+    if(!activeCampaignId||!selectedId||historyBusy)return;
     setHistoryBusy(true);setError('');
     const scope=reviewScope();
     try{
@@ -521,7 +532,7 @@ export default function InboxHumanReview(){
     if(!window.confirm(T('Restore this historical value as a NEW audited correction?','Kembalikan nilai lama sebagai koreksi BARU yang diaudit?')))return;
     setActionBusy(true);setError('');setSuccess('');
     try{
-      await base44.inboxHumanReview.restore(campaignId,detail.result_id,{
+      await base44.inboxHumanReview.restore(activeCampaignId,detail.result_id,{
         field,target_revision:targetRevision,
         expected_revision:field==='relevance'?detail.relevance_revision:detail.sentiment_revision,
         expected_assessment_id:detail.assessment_id,
@@ -533,9 +544,9 @@ export default function InboxHumanReview(){
     }catch(e){setError(e.message||'Could not restore historical value')}
     finally{setActionBusy(false)}
   }
-  const realQaSelected=String(campaignId)==='9'&&campaigns.find(c=>String(c.id)===String(campaignId))?.name==='Politik Uang';
+  const realQaSelected=String(activeCampaignId)==='9'&&campaigns.find(c=>String(c.id)===String(activeCampaignId))?.name==='Politik Uang';
   async function openGate2Readiness(){
-    if(!campaignId||!detail||handoffBusy)return;
+    if(!activeCampaignId||!detail||handoffBusy)return;
     const scope=reviewScope();
     if(scope.resultId!==String(detail.result_id))return;
     setHandoffBusy(true);setHandoff(null);setError('');
@@ -546,7 +557,7 @@ export default function InboxHumanReview(){
     }finally{setHandoffBusy(false)}
   }
   async function openFeedback(){
-    if(!campaignId||!detail||feedbackBusy)return;
+    if(!activeCampaignId||!detail||feedbackBusy)return;
     const scope=reviewScope();
     if(scope.resultId!==String(detail.result_id))return;
     setFeedbackBusy(true);setFeedback(null);setError('');
@@ -561,7 +572,7 @@ export default function InboxHumanReview(){
     if(!window.confirm(T('Record this offline feedback triage? This will NOT train the AI.','Catat triase umpan balik offline ini? AI TIDAK akan dilatih.')))return;
     setActionBusy(true);setError('');setSuccess('');
     try{
-      await base44.inboxHumanReview.triageFeedback(campaignId,detail.result_id,{
+      await base44.inboxHumanReview.triageFeedback(activeCampaignId,detail.result_id,{
         correction_event_id:event.correction_event_id,
         expected_decision_revision:event.triage_revision,
         decision:triageChoice,rationale:triageReason.trim(),
@@ -574,8 +585,8 @@ export default function InboxHumanReview(){
     finally{setActionBusy(false)}
   }
   async function openFeedbackQueue(more=false){
-    if(!campaignId||feedbackQueueBusy)return;
-    const campaign=String(campaignId);
+    if(!activeCampaignId||feedbackQueueBusy)return;
+    const campaign=String(activeCampaignId);
     setFeedbackQueueBusy(true);setError('');
     try{
       const response=await base44.inboxHumanReview.campaignFeedback(campaign,{
@@ -684,14 +695,14 @@ export default function InboxHumanReview(){
   async function openSourceDetails(){
     if(!detail)return;
     setSourceModalOpen(true);
-    if(sourceMetadata||String(campaignId)!=='9'||!detail.qa_audit_only)return;
+    if(sourceMetadata||String(activeCampaignId)!=='9'||!detail.qa_audit_only)return;
     const scope=reviewScope();
     const isCurrent=()=>scope.campaignId===currentCampaign.current&&String(scope.resultId)===String(currentSelectedId.current)&&scope.generation===reviewGeneration.current;
     const entry=fullReviewRead.current;
-    const reusable=entry&&entry.campaignId===String(campaignId)&&entry.resultId===String(detail.result_id)&&entry.assessmentId===detail.assessment_id&&entry.digest===detail.source_integrity_digest;
+    const reusable=entry&&entry.campaignId===String(activeCampaignId)&&entry.resultId===String(detail.result_id)&&entry.assessmentId===detail.assessment_id&&entry.digest===detail.source_integrity_digest;
     setSourceMetadataLoading(true);
     try{
-      const result=await (reusable?entry.promise:base44.inboxHumanReview.fullReview(campaignId,detail.result_id));
+      const result=await (reusable?entry.promise:base44.inboxHumanReview.fullReview(activeCampaignId,detail.result_id));
       if(isCurrent())setSourceMetadata(result);
     }catch(e){if(isCurrent())setError(e.message||T('Unable to load source metadata','Tidak dapat memuat metadata sumber'))}
     finally{if(isCurrent())setSourceMetadataLoading(false)}
@@ -747,15 +758,14 @@ export default function InboxHumanReview(){
         <h2 className="text-2xl md:text-3xl font-bold">{T('Human Review','Tinjauan Petugas')}</h2>
         <p className="mt-2 text-sm text-[#f9e9e6]">{T('Review saved election information, including posts excluded from the standard Inbox. Not a legal violation finding.','Periksa informasi pemilu tersimpan, termasuk unggahan yang dikecualikan dari Inbox biasa. Bukan temuan pelanggaran hukum.')}</p>
       </div>
-      <a className="inline-flex shrink-0 self-start sm:self-center items-center justify-center whitespace-nowrap rounded-lg border border-white/40 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" href="/inbox">{T('Back to standard Inbox','Kembali ke Inbox biasa')}</a>
     </header>
 
     <section className="intel-card p-3 space-y-3" data-testid="gate1-campaign-toolbar">
       <div className="grid items-center gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,3fr)]">
-        <label className="block min-w-0 text-sm font-semibold">{T('Campaign','Kampanye')}
-          <select aria-label="Human Review campaign" className="intel-input mt-1 w-full" value={campaignId} disabled={loading}
+        <label className="block min-w-0 text-sm font-semibold">{T('Project','Proyek')}
+          <select aria-label="Human Review project" className="intel-input mt-1 w-full" value={campaignId} disabled={loading}
             onChange={e=>chooseCampaign(e.target.value)}>
-            <option value="">{T('Select campaign','Pilih kampanye')}</option>
+            <option value="all">{T('All Projects','Semua Proyek')}</option>
             {campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
@@ -778,13 +788,14 @@ export default function InboxHumanReview(){
               <div data-i18n-exempt="" className="text-3xl font-bold tabular-nums text-slate-700">{displayCount(decisionStatusCounts.unable_to_determine)}</div>
             </div>
           </div>
-          {!decisionStatusCountsAreTotals&&<div role="status" className="mt-1 text-xs text-slate-500">{T('Loading campaign totals…','Memuat total kampanye…')}</div>}
+          {!decisionStatusCountsAreTotals&&<div role="status" className="mt-1 text-xs text-slate-500">{T('Loading project totals…','Memuat total proyek…')}</div>}
         </div>
       </div>
-      {loading&&<p role="status" className="text-xs text-slate-500">{T('Loading authorized campaigns…','Memuat kampanye yang diizinkan…')}</p>}
+      {campaignId==='all'&&sample?.projects_truncated&&<p role="status" className="text-xs text-amber-800">{T('Showing only the first 100 authorized projects. Select a project for a complete view.','Hanya menampilkan 100 proyek pertama yang diizinkan. Pilih satu proyek untuk tampilan lengkap.')}</p>}
+      {loading&&<p role="status" className="text-xs text-slate-500">{T('Loading authorized projects…','Memuat proyek yang diizinkan…')}</p>}
       {sampleLoading&&<p role="status" className="text-xs text-slate-500">{T('Loading review queue…','Memuat antrean tinjauan…')}</p>}
       {error&&<p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
-      {!error&&!loading&&campaigns.length===0&&<p className="text-sm text-slate-500">{T('No authorized campaigns.','Tidak ada kampanye yang diizinkan.')}</p>}
+      {!error&&!loading&&campaigns.length===0&&<p className="text-sm text-slate-500">{T('No authorized projects.','Tidak ada proyek yang diizinkan.')}</p>}
     </section>
 
     
@@ -818,12 +829,13 @@ export default function InboxHumanReview(){
         </div>
         <p className="text-[10px] text-slate-500">{T('Search applies to the current page.','Pencarian berlaku pada halaman saat ini.')}</p>
        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1" data-testid="gate1-review-queue-items" ref={queueScrollRef}>
-          {queueItems.map(item=>{const {label:platformLabel,Icon:PlatformIcon,tone:platformTone}=queuePlatform(item.platform);return <button type="button" key={item.result_id}
-            onClick={()=>selectSource(item.result_id)}
-            className={'block w-full rounded-lg border p-3 text-left transition-colors '+(String(selectedId)===String(item.result_id)?'border-[#b45d63] bg-[#fff8f7] shadow-sm':'border-slate-200 bg-white hover:bg-slate-50')}>
+          {queueItems.map(item=>{const {label:platformLabel,Icon:PlatformIcon,tone:platformTone}=queuePlatform(item.platform);return <button type="button" key={item.campaign_id+':'+item.result_id}
+            onClick={()=>selectSource(item.result_id,item.campaign_id)}
+            className={'block w-full rounded-lg border p-3 text-left transition-colors '+(String(selectedId)===String(item.result_id)&&String(activeCampaignId)===String(item.campaign_id)?'border-[#b45d63] bg-[#fff8f7] shadow-sm':'border-slate-200 bg-white hover:bg-slate-50')}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-bold text-slate-900">#{item.result_id}</span>
+                {campaignId==='all'&&<span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">{campaigns.find(c=>String(c.id)===String(item.campaign_id))?.name||T('Project','Proyek')}</span>}
                 <span className={'rounded-full px-2 py-0.5 text-[10px] font-semibold '+decisionStatusMeta[decisionStatusFor(item)].tone}>
                   {decisionStatusMeta[decisionStatusFor(item)].label}
                 </span>
@@ -840,7 +852,7 @@ export default function InboxHumanReview(){
           </button>})}
           {!sampleLoading&&queueItems.length===0&&<p data-testid="gate1-empty-campaign-diagnosis" role="status" className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
             {queueSearch?T('No loaded records match this search.','Tidak ada catatan yang dimuat cocok dengan pencarian ini.'):
-              T('No eligible campaign evidence matches the current filters.','Tidak ada bukti kampanye yang cocok dengan filter saat ini.')}
+              T('No eligible project evidence matches the current filters.','Tidak ada bukti proyek yang cocok dengan filter saat ini.')}
           </p>}
           {sample?.scan_limited&&<p className="text-xs text-amber-800">{T('Search continues on the next request; results are not complete yet.','Pencarian berlanjut pada permintaan berikutnya; hasil belum lengkap.')}</p>}
         </div>
@@ -1167,9 +1179,9 @@ export default function InboxHumanReview(){
         </div>}
 
         {detail&&<div className="space-y-3">
-          {!realQaSelected&&<Gate1OperationalRelevance campaignId={campaignId} detail={detail} onSaved={onWorkbenchSaved}/>}
+          {!realQaSelected&&<Gate1OperationalRelevance campaignId={activeCampaignId} detail={detail} onSaved={onWorkbenchSaved}/>}
           {realQaSelected&&detail.qa_audit_only?
-            <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail}
+            <Gate1OfficerValuesV1880 campaignId={activeCampaignId} detail={detail}
               onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections} showLegacyAudit={false}/>:
             <div className="intel-card p-3 space-y-3">
               <h3 className="font-semibold text-sm">{T('Intelligence Values','Nilai Intelijen')}</h3>
@@ -1193,7 +1205,7 @@ export default function InboxHumanReview(){
             </label>
             <button type="button" className="intel-ghost text-xs" data-testid="gate1-save-review-decision" disabled={actionBusy||rationale.trim().length<10} onClick={decide}>{T('Record information QA decision','Catat keputusan QA informasi')}</button>
           </div>:<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{detail.reason_if_not_actionable||T('Read-only. Officer corrections are not enabled.','Hanya-baca. Koreksi belum diaktifkan.')}</p>)}
-                            <Gate1FullWorkbench campaignId={campaignId} detail={detail}
+                            <Gate1FullWorkbench campaignId={activeCampaignId} detail={detail}
                 onNext={nextReviewSource} onSaved={onWorkbenchSaved}/>
             </div>}
           {!realQaSelected&&<details className="intel-card p-3" data-testid="gate1-internal-qa-tools-details">

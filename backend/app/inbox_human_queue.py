@@ -392,3 +392,101 @@ def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE
         "no_automatic_publication": True,
         "paid_provider_called": False,
     }
+
+
+def all_project_decision_status_counts(db, officer, campaign_ids, category="all", review_status="all", focus="all"):
+    """Sum independently authorized project/case totals, never page counts."""
+    names = ("all", "unreviewed", "completed_non_violation", "completed_violation",
+             "completed_not_relevant", "pending", "unable_to_determine")
+    counts = Counter()
+    for campaign_id in campaign_ids:
+        project_counts = campaign_decision_status_counts(
+            db, officer, campaign_id, category=category, review_status=review_status, focus=focus
+        )
+        for name in names:
+            counts[name] += int(project_counts.get(name, 0))
+    return {**{name:counts[name] for name in names},
+            "scope":"all_authorized_project_cases", "is_population_total":True}
+
+
+def paginated_all_project_review_queue(db, officer, campaign_ids, page_size=DEFAULT_PAGE_SIZE,
+                                       cursor=None, category="all", review_status="all",
+                                       focus="all", decision_status="all"):
+    """Read-only Gate 1 queue across permitted projects; globally cursor-paginated.
+
+    A case remains scoped to its real campaign_id for every subsequent
+    source lookup or officer write. The shared CampaignEvidence.id cursor
+    prevents repeating earlier projects or silently dropping later pages.
+    """
+    if category not in CATEGORIES:
+        raise HTTPException(422, "Unsupported review category")
+    if review_status not in STATUS_FILTERS:
+        raise HTTPException(422, "Unsupported information QA status")
+    if focus not in ("all", "attention"):
+        raise HTTPException(422, "Unsupported review focus")
+    if decision_status not in DECISION_FILTERS:
+        raise HTTPException(422, "Unsupported officer decision status")
+    if not isinstance(page_size, int) or not 1 <= page_size <= MAX_PAGE_SIZE:
+        raise HTTPException(422, "page_size must be between 1 and 100")
+    if cursor is not None and (not isinstance(cursor, int) or cursor <= 0):
+        raise HTTPException(422, "Invalid review cursor")
+    selected = []
+    position = cursor
+    scanned = 0
+    exhausted = not campaign_ids
+    while not exhausted and len(selected) < page_size and scanned < MAX_SCAN_PER_REQUEST:
+        batch_size = queue_batch_size(page_size, scanned)
+        query = db.query(CampaignEvidence).options(load_only(
+            CampaignEvidence.id, CampaignEvidence.campaign_id, CampaignEvidence.result_id
+        )).filter(
+            CampaignEvidence.campaign_id.in_(campaign_ids),
+            CampaignEvidence.match_method != "WATCHLIST_ACCOUNT"
+        )
+        if position is not None:
+            query = query.filter(CampaignEvidence.id < position)
+        links = query.order_by(CampaignEvidence.id.desc()).limit(batch_size).all()
+        if not links:
+            exhausted = True
+            break
+        by_project = {}
+        for link in links:
+            by_project.setdefault(link.campaign_id, []).append(link)
+        classified = {
+            project_id: _classified_batch(db, officer, project_id, project_links)
+            for project_id, project_links in by_project.items()
+        }
+        scanned += len(links)
+        for link in links:
+            position = link.id
+            entry = classified[link.campaign_id].get(link.result_id)
+            if not _queue_eligible(entry, category, review_status, focus):
+                continue
+            status = _officer_decision_status(entry)
+            if decision_status != "all" and status != decision_status:
+                continue
+            selected.append({**entry, "decision_status":status})
+            if len(selected) >= page_size:
+                break
+        if len(links) < batch_size:
+            exhausted = True
+    has_more = bool(not exhausted and position is not None and db.query(CampaignEvidence.id).filter(
+        CampaignEvidence.campaign_id.in_(campaign_ids),
+        CampaignEvidence.match_method != "WATCHLIST_ACCOUNT",
+        CampaignEvidence.id < position,
+    ).first() is not None)
+    counts = Counter(item["category"] for item in selected)
+    review_counts = Counter(item.get("information_review_status", "NEEDS_REVIEW") for item in selected)
+    return {
+        "campaign_id":"all", "queue_name":"ALL_INFORMATION", "filter_focus":focus,
+        "filter_decision_status":decision_status, "attention_is_not_review_status":True,
+        "items":selected, "page_count":len(selected),
+        "page_counts":{name:counts[name] for name in ("unassessed","excluded_or_uncertain","relevant","other")},
+        "page_review_status_counts":{name:review_counts[name] for name in
+            ("NEEDS_REVIEW","OFFICER_VERIFIED","HELD","EXCLUDED","REVALIDATION_REQUIRED")},
+        "next_cursor":str(position) if has_more else None, "has_more":has_more,
+        "scan_limited":bool(has_more and scanned >= MAX_SCAN_PER_REQUEST),
+        "filter_category":category, "filter_review_status":review_status,
+        "page_size":page_size, "count_is_page_only":True, "not_population_totals":True,
+        "watchlist_links_excluded":True, "separate_from_standard_inbox":True,
+        "no_automatic_publication":True, "paid_provider_called":False,
+    }

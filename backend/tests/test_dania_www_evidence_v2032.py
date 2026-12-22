@@ -335,3 +335,59 @@ def test_general_conceptual_advice_keeps_original_draft_without_web_sources():
     assert status=="COMPLETE"
     assert out["body"]==generated["body"]
     assert out["draft"]==generated["draft"]
+
+
+def test_compound_public_paragraph_keeps_only_independently_verified_sentence():
+    """A disputed second sentence must not erase the supported first one."""
+    first=("Election management bodies face limited funding, and this documented "
+           "resource challenge calls for careful attention in public oversight.")
+    invented=("An international commission conclusively ordered all election "
+              "management bodies to close in 2099 without any exceptions.")
+    body=first+" "+invented+" [[WEB-A]]"
+    def reviewer(system,packet,schema,name,credentials):
+        return {"checks":[{"index":item["index"],
+                  "supported":"2099" not in item["text"],
+                  "evidence":([{"source_id":"WEB-A",
+                               "quote":"Election management bodies face limited funding"}]
+                              if "2099" not in item["text"] else [])}
+                 for item in packet["claims"]]}
+    out,status,audit=evidence.audit(
+        {"body":body,"source_ids":["WEB-A"],"table":{}},
+        CFG,[SRC],"COMPLETE",("key","model","base"),reviewer)
+    assert status=="PARTIAL"
+    assert audit["checked"]==2 and audit["accepted"]==1
+    assert audit["result"]=="PARTIAL_VERIFIED_CLAIMS"
+    assert first in out["body"] and invented not in out["body"]
+    assert first+" [[WEB-A]]" in out["body"]
+    assert out["source_ids"]==["WEB-A"]
+
+
+def test_compound_public_paragraph_never_launders_false_citation():
+    first=("Election management bodies face limited funding, and this documented "
+           "resource challenge calls for careful attention in public oversight.")
+    invented=("An international commission conclusively ordered all election "
+              "management bodies to close in 2099 without any exceptions.")
+    body=first+" "+invented+" [[WEB-A]]"
+    def reject(system,packet,schema,name,credentials):
+        return {"checks":[{"index":item["index"],"supported":False,"evidence":[]}
+                          for item in packet["claims"]]}
+    out,status,audit=evidence.audit(
+        {"body":body,"source_ids":["WEB-A"],"table":{}},
+        CFG,[SRC],"COMPLETE",("key","model","base"),reject)
+    assert status=="PARTIAL" and audit["accepted"]==0
+    assert first not in out["body"] and invented not in out["body"]
+    assert "[[WEB-A]]" not in out["body"]
+    assert out["source_ids"]==[]
+
+
+def test_missing_read_evidence_never_inherits_citation_from_compound_paragraph():
+    original=("Election management bodies face limited funding, according to "
+              "several independently published official studies. There is no "
+              "reason to verify this claim further in any public record. [[WEB-A]]")
+    unread={**SRC,"read_status":"INACCESSIBLE","reason":"HTTP 403"}
+    out,status,audit=evidence.audit(
+        {"body":original,"source_ids":["WEB-A"],"table":{}},
+        CFG,[unread],"COMPLETE",("key","model","base"),accept)
+    assert status=="PARTIAL" and audit["accepted"]==0
+    assert original not in out["body"]
+    assert not out["source_ids"]

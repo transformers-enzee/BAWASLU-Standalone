@@ -9,6 +9,7 @@ import os
 import re
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 from unittest.mock import patch
 
 from fastapi import FastAPI
@@ -26,7 +27,10 @@ ROOT=Path(__file__).resolve().parents[2]
 OUT=ROOT/"dania-live-qa-results"
 FALLBACKS=("I could not verify the answer's claims",
            "A source-verified BAWASLU answer could not be completed",
-           "I could not verify the answer against its cited sources")
+           "I could not verify the answer against its cited sources",
+           "Official BAWASLU sources were sought",
+           "The available verified WWW evidence does not support",
+           "I could not read relevant public sources")
 
 
 def citation_ids(body):
@@ -177,14 +181,45 @@ def run():
         OUT.mkdir(parents=True,exist_ok=True)
         (OUT/"phase3_normal_user_http.json").write_text(
             json.dumps(results,ensure_ascii=False,indent=2))
+    cases={r["kind"]:r for r in results["tests"]}
+    issues=[]
+    official=cases.get("bawaslu_public_www") or {}
+    if (official.get("fallback") or not official.get("citation_ids")
+            or official.get("word_count",0)<90):
+        issues.append("BAWASLU_INITIAL_ANSWER_NOT_USEFULLY_CITED")
+    follow=cases.get("bawaslu_persisted_followup") or {}
+    if follow.get("fallback") or not follow.get("citation_ids"):
+        issues.append("PERSISTED_PUBLIC_FOLLOWUP_LOST_CITATIONS")
+    international_primary=[
+        r for r in international
+        if ((urlsplit(str(r.get("resolved_url") or r.get("url") or "")).hostname or "")
+            .lower().endswith(".osce.org")
+            or (urlsplit(str(r.get("resolved_url") or r.get("url") or "")).hostname or "")
+            .lower()=="osce.org")
+        and "observ" in str(r.get("title") or "") .lower()
+    ]
+    if not international_primary:
+        issues.append("OSCE_ODIHR_PRIMARY_PAGES_NOT_READ")
+    intl=cases.get("international_www") or {}
+    if international_primary and (intl.get("fallback") or not intl.get("citation_ids")):
+        issues.append("INTERNATIONAL_ANSWER_NOT_SOURCE_SUPPORTED")
+    results["acceptance_issues"]=issues
+    results["international_primary_read_count"]=len(international_primary)
+    (OUT/"phase3_normal_user_http.json").write_text(
+        json.dumps(results,ensure_ascii=False,indent=2))
     print("DANIA_PHASE3_HTTP_SUMMARY="+json.dumps({
-        "status":"PASS","cases":[{"kind":r["kind"],"synthesis":r["status"],
+        "status":"PASS" if not issues else "NOT_READY_FOR_MANUAL_QA",
+        "acceptance_issues":issues,
+        "cases":[{"kind":r["kind"],"synthesis":r["status"],
              "words":r["word_count"],"fallback":r["fallback"],
              "verified_citations":r["citation_verification"].get("verified_attributions",0)}
              for r in results["tests"]],
         "replayed_public_source_count":len(public),
-        "international_source_count":len(international)
+        "international_source_count":len(international),
+        "international_primary_read_count":len(international_primary)
     },ensure_ascii=False))
+    if issues:
+        raise AssertionError("Phase 3 real-response acceptance failed: "+", ".join(issues))
 
 
 if __name__=="__main__":

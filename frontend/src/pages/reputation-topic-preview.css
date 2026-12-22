@@ -166,3 +166,8 @@
 .rep-source-topics strong{font-size:12px;color:#354351}
 .rep-source-topics span{padding:6px 8px;background:#f1f5f9;border-radius:5px}
 .rep-source-topics p{font-size:11px;color:#64748b}
+
+/* Default overall summary and compact expected scope inside each priority. */
+.rep-detail-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.rep-reset-topic{font-size:11px;font-weight:650;border:1px solid #c1cbd4;border-radius:6px;padding:5px 8px;color:#801b24;background:#fff}
+.rep-reset-topic:hover{background:#f8eded}

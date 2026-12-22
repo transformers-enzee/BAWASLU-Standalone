@@ -33,3 +33,32 @@ export function squarifyTopics(items,width,height){
  if(row.length)place(row);
  return out;
 }
+
+// The default detail must be the entire authorized landscape, not the largest
+// treemap tile. The backend totals include pending and undated records.
+export function reputationDetailBucket(landscape,selected){
+ return selected?landscape?.topics?.[selected]:landscape?.totals;
+}
+
+const dayMs=86400000;
+const padDate=d=>new Date(d).toISOString().slice(0,10);
+const sum=(rows,key)=>rows.reduce((n,row)=>n+(Number.isFinite(row?.[key])?row[key]:0),0);
+export function reputationActivityTimeline(landscape,selected){
+ const p=landscape?.period,activity=landscape?.activity;
+ if(!p?.from||!p?.to||!activity)return [];
+ const start=Date.parse(p.from),end=Date.parse(p.to);
+ if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)return [];
+ const duration=Math.floor((end-start)/dayMs)+1;
+ const step=duration<=7?1:duration<=14?2:duration<=35?7:duration<=100?14:Math.ceil(duration/8);
+ // Backend uses exclusive primary-topic buckets; each campaign-source record
+ // belongs to exactly one topic per selection. Never add regional buckets.
+ const groups=selected?[activity[selected]||{}]:Object.values(activity);
+ const days=groups.flatMap(group=>Object.entries(group||{}));
+ const out=[];
+ for(let s=start;s<=end;s+=step*dayMs){
+  const from=padDate(s),to=padDate(Math.min(end,s+(step-1)*dayMs));
+  const rows=days.filter(([d])=>d>=from&&d<=to).map(([,r])=>r);
+  out.push({from,to,records:sum(rows,'records'),engagement:sum(rows,'engagement'),known:sum(rows,'engagement_known')});
+ }
+ return out;
+}

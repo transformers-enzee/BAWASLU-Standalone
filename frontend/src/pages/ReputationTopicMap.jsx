@@ -1,31 +1,14 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {squarifyTopics} from '@/lib/reputationTreemap.mjs';
+import {squarifyTopics,reputationDetailBucket,reputationActivityTimeline} from '@/lib/reputationTreemap.mjs';
 import {CheckCircle2} from 'lucide-react';
 import {topicLabel,fmt,dominant,TILE_COLORS,SENTIMENT_COLORS,classifiedSentimentCount} from '@/lib/bawasluFeedback.mjs';
 import './reputation-topic-preview.css';
 
 const SENT=['POSITIVE','NEUTRAL','NEGATIVE'];
-const padDate=d=>new Date(d).toISOString().slice(0,10);
-const dayMs=86400000;
-const sum=(rs,k)=>rs.reduce((s,r)=>s+(Number.isFinite(r[k])?r[k]:0),0);
-const shortDay=(s,lang)=>new Date(s+'T00:00:00Z').toLocaleDateString(lang==='id'?'id-ID':'en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
+const shortDay=(s,lang,year=false)=>new Date(s+'T00:00:00Z').toLocaleDateString(lang==='id'?'id-ID':'en-GB',{day:'numeric',month:'short',...(year?{year:'numeric'}:{}),timeZone:'UTC'});
+const axisDay=(s,lang,multiYear)=>multiYear?new Date(s+'T00:00:00Z').toLocaleDateString(lang==='id'?'id-ID':'en-GB',{month:'short',year:'2-digit',timeZone:'UTC'}):shortDay(s,lang);
 const shortLabels={supervision:['Supervision','Pengawasan'],access:['Public Services','Pelayanan Publik'],education:['Public Education','Edukasi Publik'],transparency:['Transparency & Accountability','Transparansi dan Akuntabilitas']};
 const numberShort=(n,l)=>n>=1000?new Intl.NumberFormat(l==='id'?'id-ID':'en',{notation:'compact',maximumFractionDigits:1}).format(n):fmt(n,l);
-function timeline(landscape,k){
- const p=landscape?.period,days=landscape?.activity?.[k]||{};
- if(!p?.from||!p?.to)return [];
- const start=Date.parse(p.from),end=Date.parse(p.to);
- if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)return [];
- const duration=Math.floor((end-start)/dayMs)+1;
- const step=duration<=7?1:duration<=14?2:duration<=35?7:duration<=100?14:Math.ceil(duration/8);
- const out=[];
- for(let s=start;s<=end;s+=step*dayMs){
-  const from=padDate(s),to=padDate(Math.min(end,s+(step-1)*dayMs));
-  const rows=Object.entries(days).filter(([d])=>d>=from&&d<=to).map(([,r])=>r);
-  out.push({from,to,records:sum(rows,'records'),engagement:sum(rows,'engagement'),known:sum(rows,'engagement_known')})
- }
- return out;
-}
 export default function ReputationTopicMap({landscape,selected,choose,language}){
  const T=(en,id)=>language==='id'?id:en;
  const [metric,setMetric]=useState('posts');
@@ -38,8 +21,10 @@ export default function ReputationTopicMap({landscape,selected,choose,language})
   window.addEventListener('resize',update);return()=>window.removeEventListener('resize',update)
  },[]);
  const rows=Object.entries(landscape?.topics||{}).filter(([,b])=>b.records>0).map(([key,b])=>({key,b,area:metric==='posts'?b.records:b.engagement_known>0?b.engagement:0})).sort((a,b)=>b.area-a.area||b.b.records-a.b.records||a.key.localeCompare(b.key));
- const active=selected?rows.find(r=>r.key===selected):rows[0],b=active?.b,focus=active?.key;
- const bars=useMemo(()=>timeline(landscape,focus),[landscape,focus]);
+ const focus=selected||'',b=reputationDetailBucket(landscape,focus);
+ const bars=useMemo(()=>reputationActivityTimeline(landscape,focus),[landscape,focus]);
+ const detailTitle=focus?topicLabel(focus,language):T('All topics','Semua topik');
+ const multiYear=!!(landscape?.period?.from&&landscape?.period?.to&&landscape.period.from.slice(0,4)!==landscape.period.to.slice(0,4));
  const hasEng=b?.engagement_known>0,count=classifiedSentimentCount(b),net=count?Math.round(((b.sentiments.POSITIVE||0)-(b.sentiments.NEGATIVE||0))/count*100):null;
  const visible=rows.filter(r=>r.area>0),empty=rows.filter(r=>!(r.area>0));
  const rects=squarifyTopics(visible,canvasSize.width,canvasSize.height);
@@ -58,7 +43,7 @@ export default function ReputationTopicMap({landscape,selected,choose,language})
     <div className="rep-treemap" aria-label={T('Interactive reputation treemap','Peta pohon reputasi interaktif')} data-metric={metric}>
      <div className="rep-treemap-canvas" ref={canvasRef}>
       {rects.length?rects.map(r=>{
-       const current=focus===r.key,n=metric==='posts'?r.b.records:r.b.engagement,small=r.h<65||r.w<112,tiny=r.h<39||r.w<58;
+       const current=!!focus&&focus===r.key,n=metric==='posts'?r.b.records:r.b.engagement,small=r.h<65||r.w<112,tiny=r.h<39||r.w<58;
        return <div key={r.key} className="rep-tile-position" style={{left:r.x/canvasSize.width*100+'%',top:r.y/canvasSize.height*100+'%',width:r.w/canvasSize.width*100+'%',height:r.h/canvasSize.height*100+'%'}}>
         <button type="button" className={'rep-tile '+(current?'rep-tile-current':'')+(small?' rep-tile-small':'')+(tiny?' rep-tile-tiny':'')} style={{background:TILE_COLORS[dominant(r.b)]||'#f0f1f3'}} data-topic={r.key} aria-pressed={selected===r.key} aria-label={topicLabel(r.key,language)+': '+fmt(n,language)+' '+modeName} title={topicLabel(r.key,language)+' · '+fmt(n,language)+' '+modeName} onClick={()=>sel(r)}>
          <span className="rep-tile-name">{shortLabels[r.key]?.[language==='id'?1:0]||topicLabel(r.key,language)}</span><strong>{numberShort(n,language)}</strong>{current&&!tiny&&<CheckCircle2 size={14} className="rep-selected-mark" aria-hidden="true"/>}
@@ -70,8 +55,8 @@ export default function ReputationTopicMap({landscape,selected,choose,language})
     {empty.length>0&&<div className="rep-zero-items">{empty.map(r=><button type="button" key={r.key} onClick={()=>sel(r)}>{topicLabel(r.key,language)} · {r.b.engagement_known>0?'0':'N/A'}</button>)}</div>}
     <div className="rep-legend" title={T('Dominant saved sentiment, not institutional risk.','Sentimen tersimpan dominan, bukan risiko institusi.')}>{[['POSITIVE',T('Positive','Positif')],['NEUTRAL',T('Neutral','Netral')],['NEGATIVE',T('Negative','Negatif')],['MIXED',T('Mixed / tied','Campuran')]].map(([k,label])=><span key={k}><i style={{background:TILE_COLORS[k]}}/>{label}</span>)}</div>
    </div>
-   <section className="rep-selected" aria-label={T('Selected topic details','Rincian topik terpilih')}>
-    {active?<><div><div className="rep-detail-label">{selected?T('Selected topic','Topik terpilih'):T('Leading topic','Topik utama')}</div><h3>{topicLabel(focus,language)}</h3></div>
+   <section className="rep-selected" aria-label={focus?T('Selected topic details','Rincian topik terpilih'):T('Overall reputation details','Rincian reputasi keseluruhan')} data-detail-scope={focus||'overall'}>
+    {b?<><div className="rep-detail-heading"><div><div className="rep-detail-label">{focus?T('Selected topic','Topik terpilih'):T('Overall','Keseluruhan')}</div><h3>{detailTitle}</h3></div>{focus&&<button className="rep-reset-topic" type="button" onClick={()=>choose('')}>{T('Clear selection','Hapus pilihan')}</button>}</div>
      <div className="rep-metrics">
       <div><span>{T('Posts','Unggahan')}</span><strong>{fmt(b.records,language)}</strong></div>
       <div><span>{T('Engagement','Interaksi')}</span><strong>{hasEng?fmt(b.engagement,language):'N/A'}</strong>{hasEng&&b.engagement_known!==b.records&&<small>{b.engagement_known}/{b.records} {T('records','catatan')}</small>}</div>
@@ -79,14 +64,14 @@ export default function ReputationTopicMap({landscape,selected,choose,language})
      </div>
      <div className="rep-chart">
       <div className="rep-chart-heading"><h4>{metric==='posts'?T('Post activity','Aktivitas unggahan'):T('Engagement activity','Aktivitas interaksi')}</h4><span>{bars.length&&bars[0].from!==bars[0].to?T('By date range','Menurut rentang tanggal'):T('By publication date','Menurut tanggal publikasi')}</span></div>
-      {b.dated_records>0&&bars.length?<svg viewBox="0 0 354 164" role="img" aria-label={topicLabel(focus,language)+' '+modeName+' '+T('timeline by publication date','linimasa tanggal publikasi')}>
+      {b.dated_records>0&&bars.length?<svg viewBox="0 0 354 164" role="img" aria-label={detailTitle+' '+modeName+' '+T('timeline by publication date','linimasa tanggal publikasi')}>
        {[0,.5,1].map(f=><line key={f} x1="11" x2="342" y1={plotY+plotH*(1-f)} y2={plotY+plotH*(1-f)} stroke="#dce3e8" strokeDasharray="3 4"/>)}
        {bars.map((r,i)=>{const v=values[i],h=v==null?0:v/max*plotH,x=12+step*(i+.5);return <g key={r.from}>
-        <title>{shortDay(r.from,language)+(r.to!==r.from?' – '+shortDay(r.to,language):'')+' · '+(v==null?'N/A':fmt(v,language))+' '+modeName+(metric==='engagement'&&r.known!==r.records?' · '+r.known+'/'+r.records+' '+T('records with recorded engagement','catatan dengan interaksi tercatat'):'')}</title>
+        <title>{shortDay(r.from,language,true)+(r.to!==r.from?' – '+shortDay(r.to,language,true):'')+' · '+(v==null?'N/A':fmt(v,language))+' '+modeName+(metric==='engagement'&&r.known!==r.records?' · '+r.known+'/'+r.records+' '+T('records with recorded engagement','catatan dengan interaksi tercatat'):'')}</title>
         {v==null?<text x={x} y={plotY+plotH-4} textAnchor="middle" fontSize="10" fill="#657581">N/A</text>:v>0?<><rect x={x-barWidth/2} y={plotY+plotH-h} width={barWidth} height={h} rx="3" fill={barColor}/><text x={x} y={plotY+plotH-h-6} fontSize="10.5" fontWeight="600" textAnchor="middle" fill="#354351">{numberShort(v,language)}</text></>:<text x={x} y={plotY+plotH-4} fontSize="10" textAnchor="middle" fill="#8c99a6">0</text>}
-        <text x={x} y="151" fontSize="9.6" textAnchor="middle" fill="#667581">{shortDay(r.from,language)}</text>
+        <text x={x} y="151" fontSize="9.6" textAnchor="middle" fill="#667581">{axisDay(r.from,language,multiYear)}</text>
        </g>})}
-      </svg>:<div className="rep-empty">{T('Publication dates unavailable','Tanggal publikasi tidak tersedia')}</div>}
+      </svg>:<div className="rep-empty">{b.records===0?T('No activity in this period','Tidak ada aktivitas pada periode ini'):T('Publication dates unavailable','Tanggal publikasi tidak tersedia')}</div>}
       {b.dated_records!=null&&b.records>b.dated_records&&<span className="rep-chart-note">{fmt(b.records-b.dated_records,language)} {T('undated records excluded from timeline','catatan tanpa tanggal tidak ditampilkan dalam linimasa')}</span>}
       {metric==='engagement'&&<span className="rep-chart-note">{T('Recorded interactions grouped by post publication date.','Interaksi tercatat dikelompokkan menurut tanggal publikasi.')}</span>}
      </div>

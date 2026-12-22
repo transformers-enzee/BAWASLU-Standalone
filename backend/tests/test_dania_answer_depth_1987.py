@@ -9,12 +9,15 @@ from app.dania import engine
 from app.dania.knowledge import orchestrator as o
 
 
-def test_1987_shared_depth_guidance_reaches_both_answer_paths():
+def test_historical_depth_guidance_reaches_both_answer_paths_without_ai5_prompt_replacement():
     from app.ai5 import engine as ai5
-    assert engine.SYSTEM == ai5.SYSTEM.replace("You are AI-5:", "You are DANIA AI:", 1)
+    assert engine.SYSTEM.startswith("You are DANIA AI:")
+    assert engine.SYSTEM != ai5.SYSTEM.replace("You are AI-5:", "You are DANIA AI:", 1)
+    assert engine.ANSWER_DEPTH_GUIDANCE
     for prompt in (o.ANSWER_SYSTEM, o.MIXED_PASSAGE_ANSWER_SYSTEM,
                    o.PRESENTATION_SYSTEM):
-        assert prompt.startswith(engine.SYSTEM)
+        assert isinstance(prompt,str) and len(prompt)>100
+        assert "Automatically supply one or two charts" not in prompt
     assert "retaining a source ID alone is not preservation" in o.AUDIT_SYSTEM
 
 

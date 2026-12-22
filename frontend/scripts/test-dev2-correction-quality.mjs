@@ -52,7 +52,11 @@ const inbox=read('InboxHumanReview.jsx');
 assert.ok(inbox.includes('data-testid="gate1-officer-jurisdiction"'), 'Jurisdiction summary must be inside Officer Decision');
 assert.ok(inbox.includes('data-testid="gate1-officer-jurisdiction-panel"'), 'Jurisdiction must open in a separate panel');
 assert.ok(inbox.includes("officerViolation==='POTENTIAL_VIOLATION'"), 'Jurisdiction panel must only appear for Relevant + Potential Violation');
-assert.ok(inbox.includes("saveFullReview(campaignId,detail.result_id,{"), 'Jurisdiction panel must save through the audited full-review API');
+assert.ok(inbox.includes("const activeCampaignId=campaignId==='all'?sourceCampaignId:campaignId"), 'All-project views must resolve the selected record to its concrete campaign');
+const jurisdictionSave=inbox.slice(inbox.indexOf('async function saveIncidentJurisdiction()'),inbox.indexOf('async function saveInvolvedParties()'));
+const partiesSave=inbox.slice(inbox.indexOf('async function saveInvolvedParties()'),inbox.indexOf('const decisionDraft='));
+assert.ok(jurisdictionSave.includes("saveFullReview(activeCampaignId,detail.result_id,{")&&jurisdictionSave.includes("field:'incident_jurisdiction'")&&jurisdictionSave.includes('expected_source_digest:jurisdictionRecord.digest'), 'Jurisdiction must save through the audited full-review API bound to the active campaign and source');
+assert.ok(partiesSave.includes("saveFullReview(activeCampaignId,detail.result_id,{")&&partiesSave.includes('expected_source_digest:involvedPartiesRecord.digest'), 'Involved Parties must save through the audited full-review API bound to the active campaign and source');
 assert.ok(inbox.includes("Boolean(presentOperationalField(jurisdictionRecord?.value?.country)&&presentOperationalField(jurisdictionRecord?.value?.province))"), 'Country and Province must both be required for Completed');
 assert.ok(inbox.includes("Pending — Review Details Incomplete"), 'Missing jurisdiction or involved parties must produce Pending status');
 assert.ok(inbox.includes("Save Jurisdiction"), 'Jurisdiction panel must have its own save action');
@@ -97,8 +101,8 @@ assert.ok(inbox.includes("Pending — Review Details Incomplete"), 'Incomplete j
 for(const marker of [
   'gate1-unified-officer-decision',
   'gate1-save-unified-officer-decision',
-  'officerDecision(campaignId,selectedId)',
-  'saveOfficerDecision(campaignId,detail.result_id',
+  'officerDecision(activeCampaignId,selectedId)',
+  'saveOfficerDecision(activeCampaignId,detail.result_id',
   'NOT_RELEVANT',
   'UNABLE_TO_DETERMINE',
   'POTENTIAL_VIOLATION',
@@ -134,7 +138,7 @@ const qaAdmin={status:'Active',role:'National Administrator',geographic_scope:'N
 assert.equal(canShowGate1PilotDiagnostics(qaAdmin,'1'),true);
 for(const request of [null,undefined,'','0','true'])assert.equal(canShowGate1PilotDiagnostics(qaAdmin,request),false);
 for(const denied of [null,undefined,{}, {...qaAdmin,status:'Inactive'}, {...qaAdmin,role:'Viewer'}, {...qaAdmin,role:'Officer'}, {...qaAdmin,geographic_scope:'Province'}, {...qaAdmin,permissions:{administration:false,view_intelligence:true}}, {...qaAdmin,permissions:{administration:true,view_intelligence:false}}])assert.equal(canShowGate1PilotDiagnostics(denied,'1'),false);
-assert.ok(inbox.includes("canShowGate1PilotDiagnostics(access,params.get('pilot_diagnostics'))&&<Gate1PilotDiagnostics key={String(access.id)+':'+String(campaignId)}"),'Only the explicit, authorized QA view may mount campaign/account-scoped diagnostics');
+assert.ok(inbox.includes("campaignId!=='all'&&canShowGate1PilotDiagnostics(access,params.get('pilot_diagnostics'))&&<Gate1PilotDiagnostics key={String(access?.id)+':'+String(campaignId)}"),'Only the explicit, authorized QA view may mount campaign/account-scoped diagnostics');
 const pilotDiagnostics=read('Gate1PilotDiagnostics.jsx');
 assert.ok(pilotDiagnostics.includes('base44.inboxHumanReview.pilotReadiness(String(campaignId))')&&pilotDiagnostics.includes('if(active.current)setPilotStatus(result)'),'Preserve the existing read-only administrator diagnostics without stale campaign results');
 console.log('PASS explicit administrator-only diagnostic opt-in, hidden from ordinary Human Review and unauthorized accounts');
@@ -143,7 +147,7 @@ assert.ok(inbox.includes("const realQaSelected="), 'Existing controlled QA campa
 
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-history"'), 'Authorized officers must have a case audit history panel');
 assert.ok(inbox.includes('{detail&&<section className="intel-card p-4 space-y-3" data-testid="gate1-officer-audit-history">'), 'Unified audit history must render for both QA and operational case details');
-assert.ok(inbox.includes('base44.inboxHumanReview.caseAuditEvents(campaignId,detail.result_id,auditPage)'), 'Officer audit history must use the scoped paginated audit endpoint');
+assert.ok(inbox.includes('base44.inboxHumanReview.caseAuditEvents(activeCampaignId,detail.result_id,auditPage)'), 'Officer audit history must use the scoped paginated audit endpoint');
 assert.ok(inbox.includes("item.event_kind==='decision_revision'")&&inbox.includes('item.previous_decision'), 'Officer decision revisions must compare previous values');
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-event"'), 'Audit history must render readable timeline events');
 assert.ok(inbox.includes("const formatCaseAuditValue="), 'Audit values must be normalized before display');
@@ -189,7 +193,7 @@ assert.ok(unifiedQueue.includes('grid items-center gap-4 lg:grid-cols-[minmax(22
 const campaignToolbar=unifiedQueue.slice(unifiedQueue.indexOf('data-testid="gate1-campaign-toolbar"'),unifiedQueue.indexOf('data-testid="gate1-decision-status-filters"'));
 assert.ok(campaignToolbar.includes('md:border-l md:border-slate-200 md:pl-5'), 'Summary uses a divider instead of a nested card');
 assert.ok(!campaignToolbar.includes("T('All Human Review cases'"), 'Redundant summary footer is removed');
-assert.ok(campaignToolbar.includes("T('Loading campaign totals…'"), 'Loading totals remain visible');
+assert.ok(campaignToolbar.includes("T('Loading project totals…'"), 'Loading totals remain visible');
 assert.ok(campaignToolbar.includes('value={campaignId}')&&campaignToolbar.includes('chooseCampaign(e.target.value)'), 'Campaign selector retains selected campaign binding');
 assert.ok(!campaignToolbar.includes("campaigns.find(item=>String(item.id)===String(campaignId))?.name"), 'Selected campaign name is not duplicated in the summary');
 assert.ok(campaignToolbar.includes('displayCount(decisionStatusCounts.all)')&&campaignToolbar.includes('displayCount(decisionStatusCounts.pending)')&&campaignToolbar.includes('decisionStatusCounts.completed_non_violation||0')&&campaignToolbar.includes('decisionStatusCounts.completed_violation||0')&&campaignToolbar.includes('decisionStatusCounts.completed_not_relevant||0'), 'Summary retains all population count calculations');

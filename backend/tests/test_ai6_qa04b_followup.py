@@ -208,5 +208,5 @@ def test_qa04b_model_packet_keeps_all_four_actual_provisions():
     guide = " ".join(presentation.build_contract(
         QA04B, history=[{"question": QA04}])["instructions"]).lower()
     assert "article 36" in guide
-    assert "article 49" in guide
+    assert "49(2)" in guide
     assert "both stages" in guide

@@ -47,7 +47,7 @@ services:
       - key: BAWASLU_AI_TEST_SET_ENABLED
         value: "1"
       - key: BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT
-        value: "30"
+        value: "3"
       - key: BAWASLU_AI_TEST_SET_TOTAL_CALL_LIMIT
         value: "60"
       - key: CORS_ORIGINS

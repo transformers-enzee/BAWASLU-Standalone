@@ -198,12 +198,16 @@ def collect_public(
     # bounded, public-IP-pinned AI6-only PDF reader. Never treat a general
     # JDIH listing or law TITLE as the text of those provisions.
     primary_pdf_read = "NOT_NEEDED"
+    from .context import is_plenary_followup
+    qa04_plenary_followup = bool(
+        use_builtin_provider and is_plenary_followup(query))
     if use_builtin_provider:
         from .procedure import is_process_question, has_primary_report_sequence
         import re
         national_process = bool(
-            is_process_question(query)
-            and re.search(r"\bpemilu\b", query, re.I)
+            (qa04_plenary_followup
+             or (is_process_question(query)
+                 and re.search(r"\bpemilu\b", query, re.I)))
             and not re.search(r"\b(?:pilkada|pemilihan\s+kepala\s+daerah)\b",
                               query, re.I))
         if national_process and not has_primary_report_sequence(eligible):
@@ -222,6 +226,44 @@ def collect_public(
             except Exception:
                 primary_pdf_read = "UNAVAILABLE"
     result["ai6_direct_primary_pdf_read"] = primary_pdf_read
+
+    # A comparison of the two plenaries needs enacted later provisions,
+    # not solely the early (Pasal 15-17) intake/review text. Restrict this
+    # extra read to the precise public legal follow-up, and never make
+    # unrequested network calls when an offline provider was injected.
+    later_plenary_read = "NOT_NEEDED"
+    if qa04_plenary_followup:
+        from .law_sources import FOLLOWUP_SOURCE_ID, read_primary_plenary_provisions
+
+        existing = next(
+            (row for row in eligible
+             if row.get("id") == FOLLOWUP_SOURCE_ID
+             and row.get("read_status") == "READ"
+             and row.get("type") == "PUBLIC_OFFICIAL"
+             and row.get("document_type") == "PDF_VERIFIED_PLENARY_ARTICLE_PAGES"),
+            None)
+        if existing is not None:
+            eligible.remove(existing)
+            eligible.insert(0, existing)
+            later_plenary_read = "EXISTING_READ"
+        else:
+            later_plenary_read = "UNAVAILABLE"
+            try:
+                page = read_primary_plenary_provisions()
+                if (page and page.get("id") == FOLLOWUP_SOURCE_ID
+                        and page.get("read_status") == "READ"
+                        and page.get("type") == "PUBLIC_OFFICIAL"
+                        and page.get("document_type")
+                        == "PDF_VERIFIED_PLENARY_ARTICLE_PAGES"
+                        and page.get("id") not in seen
+                        and len(str(page.get("excerpt") or "")) > 300):
+                    page["consulted_at"] = as_of
+                    eligible.insert(0, page)
+                    seen.add(FOLLOWUP_SOURCE_ID)
+                    later_plenary_read = "READ"
+            except Exception:
+                later_plenary_read = "UNAVAILABLE"
+    result["ai6_direct_later_plenary_pdf_read"] = later_plenary_read
 
     # Prefer a proven national Pemilu case whenever one is actually READ.
     # Two fixed Bawaslu URLs give resilience to regionally unavailable pages;

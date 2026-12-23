@@ -310,3 +310,49 @@ def test_post_prune_audit_failure_exposes_only_safe_limited_reply(monkeypatch):
     assert result["source_ids"] == []
     assert options["source_verification"]["status"] == "EVIDENCE_LIMITED"
     assert len(reviews) == 3
+
+
+def test_qa03_integrated_pruned_example_marks_partial_without_inventing(monkeypatch):
+    unsupported = "2. Bawaslu automatically convicts a suspect. [[WEB-YES]]"
+    body = (
+        "### Practical example: hypothetical election report\n\n"
+        "1. Bawaslu receives a report of an alleged violation. [[WEB-YES]]\n"
+        + unsupported + "\n"
+        "3. Bawaslu examines the reported allegation. [[WEB-YES]]"
+    )
+    fake_client(monkeypatch, [answer(body), answer(body)])
+    reviews = []
+
+    def reviewer(candidate, *args):
+        reviews.append(candidate["body"])
+        if len(reviews) == 3:
+            return {"status": "MODEL_REVIEW_NO_ISSUES", "issues": []}
+        return {
+            "status": "UNSUPPORTED_CLAIMS",
+            "issues": [{
+                "line_index": 1,
+                "statement": unsupported,
+                "reason": "The public source does not support criminal conviction."
+            }]
+        }
+
+    monkeypatch.setattr(verification, "review", reviewer)
+    options = cfg()
+    options["question"] = (
+        "How does Bawaslu handle an alleged election violation "
+        "from the initial report until the final decision? "
+        "Include a practical example."
+    )
+    result, status = synthesize(
+        options, [page()], "READ_SOURCES_AVAILABLE", {},
+        "offline-key", "offline-model", "https://example.invalid/v1"
+    )
+    assert status == "COMPLETE"
+    assert "automatically convicts" not in result["body"]
+    assert "**Illustration limitation:**" in result["body"]
+    assert "1. Bawaslu receives" in result["body"]
+    assert "2. Bawaslu examines" in result["body"]
+    assert result["body"].count("[[WEB-YES]]") == 2
+    assert result["source_ids"] == ["WEB-YES"]
+    assert options["source_verification"]["status"] == "PARTIAL_SOURCED_ANSWER"
+    assert len(reviews) == 3

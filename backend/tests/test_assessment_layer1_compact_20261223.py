@@ -279,3 +279,21 @@ class TestCompactRun:
         assert out["result"]["assessment"]["possible_types"] == ["V08"]
         assert out["layer"]["scope"]["violation"]["status"] == "POSSIBLE"
         assert out["diagnostics"] == []
+
+
+class TestVersionIdentifiers:
+    def test_each_mode_names_its_own_contract_and_prompt(self):
+        full = layer1.identifiers(False)
+        compact = layer1.identifiers(True)
+        assert full == ("LAYER1_20261209_DRAFT_1", "LAYER1_PROMPT_20261223_2")
+        assert compact == ("LAYER1_20261223_COMPACT_1", "LAYER1_PROMPT_20261223_3")
+        assert full != compact, "a run record must be able to tell the two apart"
+
+    def test_the_switch_selects_the_identifiers_it_names(self, monkeypatch):
+        monkeypatch.setenv("BAWASLU_LAYER1_COMPACT_CONTRACT", "1")
+        assert layer1.identifiers() == layer1.identifiers(True)
+        monkeypatch.setenv("BAWASLU_LAYER1_COMPACT_CONTRACT", "0")
+        assert layer1.identifiers() == layer1.identifiers(False)
+        monkeypatch.delenv("BAWASLU_LAYER1_COMPACT_CONTRACT")
+        assert layer1.identifiers() == layer1.identifiers(False), \
+            "the switch is off unless it is explicitly enabled"

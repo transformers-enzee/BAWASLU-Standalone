@@ -1,5 +1,6 @@
 """BAWASLU_AI_TEST_SET_V1: frozen snapshots, deterministic comparison, spend caps."""
 import json
+from datetime import datetime
 
 import pytest
 from fastapi import HTTPException
@@ -191,8 +192,10 @@ def test_run_records_the_prompt_version(db, admin, monkeypatch):
     out = ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=True, test_keys=["T05"]),
                           send_factory=lambda: (lambda messages: {}))
     assert out["prompt_version"] == ts.PROMPT_VERSION
+    assert out["contract"] == ts.CONTRACT
     saved = db.query(AITestSetRun).one()
     assert saved.prompt_version == ts.PROMPT_VERSION
+    assert saved.contract == ts.CONTRACT, "every run names the contract that produced it"
     catalog = ts.catalog_payload(db)
     assert catalog["prompt_version"] == ts.PROMPT_VERSION
     assert catalog["runs"][0]["prompt_version"] == ts.PROMPT_VERSION
@@ -308,3 +311,41 @@ def test_run_records_a_provider_failure_without_retrying(db, admin, monkeypatch)
     assert out["status"] == "FAILED"
     assert out["results"][0]["error"] == "provider rejected request"
     assert out["requests_used"] == 1
+
+
+def test_durable_history_floors_both_ceilings_after_a_refresh(db, tmp_path, monkeypatch):
+    monkeypatch.setenv("BAWASLU_DURABLE_HISTORY_DIR", str(tmp_path))
+    now = datetime.utcnow().isoformat()
+    rows = [{"dataset_id": "BAWASLU_AI_TEST_SET_V1", "run_version": 1,
+             "requests_used": 5, "started_at": now},
+            {"dataset_id": "BAWASLU_AI_TEST_SET_V2", "run_version": 1,
+             "requests_used": 4, "started_at": now}]
+    (tmp_path / "ai_test_set_runs.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert db.query(AITestSetRun).count() == 0, "a refresh emptied the local table"
+    assert ts._used_today(db) == 2, "today's paid rounds survive the refresh"
+    assert ts._total_calls_used(db) == 9, "the lifetime ceiling survives the refresh"
+
+
+def test_an_unreadable_durable_store_never_blocks_a_run(db, tmp_path, monkeypatch):
+    monkeypatch.setenv("BAWASLU_DURABLE_HISTORY_DIR", str(tmp_path))
+    (tmp_path / "ai_test_set_runs.jsonl").write_text("not json\n", encoding="utf-8")
+    assert ts._durable_runs() == []
+    assert ts._used_today(db) == 0
+    assert ts._total_calls_used(db) == 0
+
+
+def test_run_records_validation_warnings_for_dropped_entries(db, admin, monkeypatch):
+    def with_diagnostics(text, send, cache=None, system_prompt=None, max_attempts=2):
+        out = _fake_run(text, send, cache, system_prompt, max_attempts)
+        out["diagnostics"] = [{"code": "CONTEXT_ENTRY_REJECTED", "key": "locations",
+                               "detail": "quote not found in the post"}]
+        return out
+
+    monkeypatch.setattr(ts, "run_layer1", with_diagnostics)
+    out = ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=True, test_keys=["T05"]),
+                          send_factory=lambda: (lambda messages: {}))
+    assert out["results"][0]["diagnostics"][0]["code"] == "CONTEXT_ENTRY_REJECTED"
+    saved = json.loads(db.query(AITestSetRun).one().results_json)
+    assert saved[0]["diagnostics"][0]["key"] == "locations", \
+        "a dropped contextual field must be stored as a warning, not silently lost"

@@ -32,6 +32,13 @@ def _compact_enabled():
 # The compact contract is a different response format, so it is a different contract
 # and a different prompt version: a run record must show which one produced an answer,
 # and a cached answer from one must never satisfy the other.
+def identifiers(compact=None):
+    """(contract, prompt version) for a mode. Pure, so a test can read both."""
+    compact = _compact_enabled() if compact is None else compact
+    return ("LAYER1_20261223_COMPACT_1" if compact else "LAYER1_20261209_DRAFT_1",
+            "LAYER1_PROMPT_20261223_3" if compact else "LAYER1_PROMPT_20261223_2")
+
+
 COMPACT = _compact_enabled()
 CONTRACT = "LAYER1_20261223_COMPACT_1" if COMPACT else "LAYER1_20261209_DRAFT_1"
 # The contract identifier is validated inside the model's answer, so the prompt is

@@ -11,6 +11,10 @@ record. Run it after every paid round:
     docker compose ... exec -T api python scripts/export_test_set_runs.py
 
 The export never writes to the database and never deletes anything.
+
+The repository is public, so the record keeps deterministic verdicts only: raw post
+text, model-written summaries and evidence quotes are replaced by a count. The full
+payload stays on the data volume, written by ``export_durable_history.py``.
 """
 import json
 import os
@@ -23,6 +27,29 @@ from app.db import SessionLocal  # noqa: E402
 from app.models import AITestSetRun  # noqa: E402
 
 TARGET = Path(__file__).resolve().parents[1] / "app" / "ai_test_set_run_history.json"
+
+# Keys that carry post text or a model-written quote. A count keeps the shape of the
+# record auditable without publishing the words.
+QUOTE_KEYS = ("unsupported", "unsupported_quotes", "quote", "quotes", "summary_en",
+              "summary_id", "locations", "text", "text_content")
+
+
+def scrub(value):
+    """Replace quote-bearing values with a count or a presence flag."""
+    if isinstance(value, dict):
+        cleaned = {}
+        for key, item in value.items():
+            if key in QUOTE_KEYS:
+                if isinstance(item, (list, dict)):
+                    cleaned[key + "_count"] = len(item)
+                elif item:
+                    cleaned[key + "_present"] = True
+                continue
+            cleaned[key] = scrub(item)
+        return cleaned
+    if isinstance(value, list):
+        return [scrub(item) for item in value]
+    return value
 
 
 def run_record(run):
@@ -46,9 +73,9 @@ def main():
         existing = {}
         if TARGET.exists():
             for record in json.loads(TARGET.read_text(encoding="utf-8")).get("runs", []):
-                existing[(record["dataset_id"], record["run_version"])] = record
+                existing[(record["dataset_id"], record["run_version"])] = scrub(record)
         for run in rows:
-            existing[(run.dataset_id, run.run_version)] = run_record(run)
+            existing[(run.dataset_id, run.run_version)] = scrub(run_record(run))
         ordered = [existing[key] for key in sorted(existing)]
         payload = {"note": "Durable copy of the AI test-set run history. Written by "
                            "scripts/export_test_set_runs.py; the database is only a "

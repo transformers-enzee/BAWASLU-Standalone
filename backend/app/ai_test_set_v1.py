@@ -104,6 +104,41 @@ def limits():
             "total_calls": _bounded("BAWASLU_AI_TEST_SET_TOTAL_CALL_LIMIT", 60, 500)}
 
 
+def _durable_runs():
+    """Rounds recorded outside the database by scripts/export_durable_history.py.
+
+    The local database is a replica: a refresh deletes and re-inserts every table it
+    finds in the deployment database, which empties the run table and the audit log.
+    The durable copy on the data volume survives that, so both ceilings read it as a
+    floor - a spent paid call is never spent twice.
+    """
+    directory = Path(os.environ.get("BAWASLU_DURABLE_HISTORY_DIR") or "/data/uploads/history")
+    path = directory / "ai_test_set_runs.jsonl"
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    return rows
+
+
+def _durable_started(row):
+    """Naive UTC start of a durable round, or None when it is missing or unreadable."""
+    value = row.get("started_at")
+    if not value:
+        return None
+    try:
+        started = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return started.replace(tzinfo=None)
+
+
 def _used_today(db):
     """Paid rounds today across every dataset.
 
@@ -111,20 +146,29 @@ def _used_today(db):
     adding a second dataset cannot double the paid rounds a day.
     """
     start = datetime.combine(datetime.utcnow().date(), time.min)
-    return (db.query(AITestSetRun)
-            .filter(AITestSetRun.started_at >= start, AITestSetRun.requests_used > 0)
-            .count())
+    stored = (db.query(AITestSetRun)
+              .filter(AITestSetRun.started_at >= start, AITestSetRun.requests_used > 0)
+              .count())
+    durable = 0
+    for row in _durable_runs():
+        if (row.get("requests_used") or 0) <= 0:
+            continue
+        started = _durable_started(row)
+        if started is not None and started >= start:
+            durable += 1
+    return max(stored, durable)
 
 
 def _total_calls_used(db):
     """Paid calls ever sent, across every dataset.
 
-    A replica refresh deletes the audit rows it copies over, so the run history is
-    used as a floor: the lifetime ceiling must never reset silently.
+    A replica refresh deletes the audit rows it copies over, so the run history and the
+    durable copy are used as a floor: the lifetime ceiling must never reset silently.
     """
     audited = db.query(AuditEvent).filter(AuditEvent.subject_type.in_(AUDIT_KINDS)).count()
     recorded = db.query(func.coalesce(func.sum(AITestSetRun.requests_used), 0)).scalar() or 0
-    return max(audited, int(recorded))
+    durable = sum(int(row.get("requests_used") or 0) for row in _durable_runs())
+    return max(audited, int(recorded), durable)
 
 
 def _reserve(db, user, test_key, model, dataset_id=DATASET_ID):
@@ -444,13 +488,16 @@ def run_test_set(db, user, body, send_factory=None):
         if cached:
             row = {"test_key": test["key"], "result_id": test["result_id"], "status": "OK",
                    "cache_key": key, "cache_hit": True, "attempts": cached.get("attempts"),
-                   "usage": cached.get("usage"), "error": None, "result": cached.get("result")}
+                   "usage": cached.get("usage"), "error": None,
+                   "diagnostics": cached.get("diagnostics") or [],
+                   "result": cached.get("result")}
             hits += 1
         elif calls >= MAX_CALLS_PER_RUN or not _reserve(db, user, test["key"], model,
                                                         body.dataset_id):
             row = {"test_key": test["key"], "result_id": test["result_id"],
                    "status": "NOT_RUN", "cache_key": key, "cache_hit": False,
-                   "attempts": 0, "usage": None, "error": "BUDGET_EXHAUSTED", "result": None}
+                   "attempts": 0, "usage": None, "error": "BUDGET_EXHAUSTED",
+                   "diagnostics": [], "result": None}
         else:
             if sender is None:
                 if send_factory is None:
@@ -474,6 +521,7 @@ def run_test_set(db, user, body, send_factory=None):
                    "status": "OK" if out.get("ok") else "FAILED", "cache_key": key,
                    "cache_hit": False, "attempts": out.get("attempts"),
                    "usage": out.get("usage"), "error": out.get("detail") or out.get("error"),
+                   "diagnostics": out.get("diagnostics") or [],
                    "result": (out.get("result") or None) if out.get("ok") else None}
         results.append(row)
         if row["status"] == "OK":

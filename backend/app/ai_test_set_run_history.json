@@ -80,9 +80,9 @@
       ],
       "possible_types": [],
       "context_review_types": [],
-      "locations": [],
-      "unsupported_quotes": [],
-      "summary_en": "The post reports on the MPR's secret voting process to select a new vice president, discusses warnings and possible oversight regarding vote buying, and notes that no official finding exists."
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
      },
      "matched": 5,
      "mismatched": 0,
@@ -94,7 +94,7 @@
       "legal"
      ],
      "incorrect": [],
-     "unsupported": [],
+     "unsupported_count": 0,
      "should_be_unknown": [],
      "expected_status": "PROVISIONAL"
     },
@@ -174,9 +174,9 @@
       "unknown_present": [],
       "possible_types": [],
       "context_review_types": [],
-      "locations": [],
-      "unsupported_quotes": [],
-      "summary_en": "The post contains a hashtag, a brief phrase, and a content warning, but does not visibly establish an electoral or Bawaslu-related subject."
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
      },
      "matched": 7,
      "mismatched": 0,
@@ -190,7 +190,7 @@
       "unknown"
      ],
      "incorrect": [],
-     "unsupported": [],
+     "unsupported_count": 0,
      "should_be_unknown": [],
      "expected_status": "PROVISIONAL"
     },
@@ -256,9 +256,9 @@
        "V08"
       ],
       "context_review_types": [],
-      "locations": [],
-      "unsupported_quotes": [],
-      "summary_en": "The post alleges that money found at a former PS Gibran victory-post location was leftover money for electoral 'dawn attack' distribution during the 2024 presidential election."
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
      },
      "matched": 5,
      "mismatched": 0,
@@ -270,7 +270,7 @@
       "legal"
      ],
      "incorrect": [],
-     "unsupported": [],
+     "unsupported_count": 0,
      "should_be_unknown": [],
      "expected_status": "PROVISIONAL"
     },
@@ -350,9 +350,9 @@
       "unknown_present": [],
       "possible_types": [],
       "context_review_types": [],
-      "locations": [],
-      "unsupported_quotes": [],
-      "summary_en": "The post is a short anti-money-politics slogan and does not report a specific act."
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
      },
      "matched": 7,
      "mismatched": 0,
@@ -366,7 +366,7 @@
       "unknown"
      ],
      "incorrect": [],
-     "unsupported": [],
+     "unsupported_count": 0,
      "should_be_unknown": [],
      "expected_status": "PROVISIONAL"
     },
@@ -446,9 +446,9 @@
       "unknown_present": [],
       "possible_types": [],
       "context_review_types": [],
-      "locations": [],
-      "unsupported_quotes": [],
-      "summary_en": "The post consists only of the ambiguous phrase “serangan fajar” with emojis and provides no specific context."
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
      },
      "matched": 7,
      "mismatched": 0,
@@ -462,7 +462,7 @@
       "unknown"
      ],
      "incorrect": [],
-     "unsupported": [],
+     "unsupported_count": 0,
      "should_be_unknown": [],
      "expected_status": "PROVISIONAL"
     }
@@ -559,7 +559,7 @@
     ],
     "incorrect": [],
     "missing": [],
-    "unsupported": [],
+    "unsupported_count": 0,
     "should_be_unknown": [],
     "suggestions": [],
     "note": "Deterministic field comparison only: no AI evaluator, no Phase 2, no legal finding. Suggested changes stay inactive until a developer approves them."
@@ -667,9 +667,9 @@
        "V24"
       ],
       "context_review_types": [],
-      "locations": [],
-      "unsupported_quotes": [],
-      "summary_en": "The post criticizes election organizers for allegedly not verifying a national-leadership candidate, contrasting this with verification in village-head elections."
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
      },
      "matched": 4,
      "mismatched": 3,
@@ -684,7 +684,7 @@
       "incident",
       "unknown"
      ],
-     "unsupported": [],
+     "unsupported_count": 0,
      "should_be_unknown": [
       [
        "possible_types"
@@ -768,9 +768,9 @@
       "unknown_present": [],
       "possible_types": [],
       "context_review_types": [],
-      "locations": [],
-      "unsupported_quotes": [],
-      "summary_en": "The post is an unrelated headline about filing a claim for Apple's $250M AI iPhone settlement."
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
      },
      "matched": 7,
      "mismatched": 0,
@@ -784,7 +784,7 @@
       "unknown"
      ],
      "incorrect": [],
-     "unsupported": [],
+     "unsupported_count": 0,
      "should_be_unknown": [],
      "expected_status": "CONFIRMED"
     }
@@ -884,7 +884,7 @@
       "error": "Expecting value: line 1 column 1 (char 0)"
      }
     ],
-    "unsupported": [],
+    "unsupported_count": 0,
     "should_be_unknown": [
      {
       "test_key": "V2-02",

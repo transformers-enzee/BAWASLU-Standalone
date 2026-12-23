@@ -701,6 +701,7 @@ class AITestSetRun(Base):
     dataset_id: Mapped[str] = mapped_column(String(64), default='BAWASLU_AI_TEST_SET_V1', index=True)
     run_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     contract: Mapped[str] = mapped_column(String(64), default='')
+    prompt_version: Mapped[str] = mapped_column(String(64), default='')
     model: Mapped[str] = mapped_column(String(100), default='')
     status: Mapped[str] = mapped_column(String(32), default='COMPLETED', nullable=False)
     requests_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

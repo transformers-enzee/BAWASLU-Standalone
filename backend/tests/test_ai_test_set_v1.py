@@ -125,6 +125,27 @@ def test_report_lists_recurring_weakness_and_requires_approval():
     assert report["suggestions"][0]["requires_developer_approval"] is True
 
 
+def test_cache_key_changes_with_the_prompt_version(monkeypatch):
+    dataset = ts.load_dataset()
+    test = next(t for t in dataset["tests"] if t["key"] == "T02")
+    before = ts._cache_key(test, "gpt-test")
+    monkeypatch.setattr(ts, "PROMPT_VERSION", "LAYER1_PROMPT_TEST_NEXT")
+    assert ts._cache_key(test, "gpt-test") != before, \
+        "a new prompt version must not reuse an answer paid for by the old wording"
+
+
+def test_run_records_the_prompt_version(db, admin, monkeypatch):
+    monkeypatch.setattr(ts, "run_layer1", _fake_run)
+    out = ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=True, test_keys=["T05"]),
+                          send_factory=lambda: (lambda messages: {}))
+    assert out["prompt_version"] == ts.PROMPT_VERSION
+    saved = db.query(AITestSetRun).one()
+    assert saved.prompt_version == ts.PROMPT_VERSION
+    catalog = ts.catalog_payload(db)
+    assert catalog["prompt_version"] == ts.PROMPT_VERSION
+    assert catalog["runs"][0]["prompt_version"] == ts.PROMPT_VERSION
+
+
 def test_switch_defaults_on_and_only_an_explicit_off_value_disables_it(monkeypatch):
     monkeypatch.delenv("BAWASLU_AI_TEST_SET_ENABLED", raising=False)
     assert ts._flag("BAWASLU_AI_TEST_SET_ENABLED") is True

@@ -28,7 +28,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from . import ai_provider_config
-from .assessment_layer1_20261209 import CONTRACT, layer_sender, run_layer1
+from .assessment_layer1_20261209 import CONTRACT, PROMPT_VERSION, layer_sender, run_layer1
 from .auth import current_user
 from .db import get_db
 from .intelligence_assessment_qa import require_national_admin
@@ -125,8 +125,10 @@ def _reserve(db, user, test_key, model):
 
 
 def _cache_key(test, model):
-    material = json.dumps({"contract": CONTRACT, "model": model,
-                           "text": test["snapshot"]["text_content"]}, sort_keys=True)
+    """Identity of one paid assessment: a new prompt version is never a cache hit."""
+    material = json.dumps({"contract": CONTRACT, "prompt_version": PROMPT_VERSION,
+                           "model": model, "text": test["snapshot"]["text_content"]},
+                          sort_keys=True)
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
 
 
@@ -274,7 +276,8 @@ def _source_verification(db, test):
 def _run_summary(run):
     comparison = json.loads(run.comparison_json or "[]")
     return {"run_version": run.run_version, "status": run.status, "model": run.model,
-            "contract": run.contract, "requests_used": run.requests_used,
+            "contract": run.contract, "prompt_version": run.prompt_version or "",
+            "requests_used": run.requests_used,
             "cache_hits": run.cache_hits, "usage": json.loads(run.usage_json or "{}"),
             "started_at": run.started_at.isoformat() if run.started_at else None,
             "completed_at": run.completed_at.isoformat() if run.completed_at else None,
@@ -306,6 +309,7 @@ def catalog_payload(db):
                       "source": _source_verification(db, test)})
     return {"dataset_id": dataset["dataset_id"], "dataset_version": dataset["version"],
             "dataset_created": dataset["created_at"], "contract": CONTRACT,
+            "prompt_version": PROMPT_VERSION,
             "model": ai_provider_config.model("OPENAI_MODEL"),
             "ground_truth_status": dataset["ground_truth_status"],
             "note": dataset["note"],
@@ -454,7 +458,8 @@ def run_test_set(db, user, body, send_factory=None):
                           [{"test_key": row["test_key"], "error": row["error"]}
                            for row in results if row["status"] != "OK"])
     version = 1 + (db.query(AITestSetRun).filter(AITestSetRun.dataset_id == DATASET_ID).count())
-    run = AITestSetRun(dataset_id=DATASET_ID, run_version=version, contract=CONTRACT, model=model,
+    run = AITestSetRun(dataset_id=DATASET_ID, run_version=version, contract=CONTRACT,
+                       prompt_version=PROMPT_VERSION, model=model,
                        status=status, requests_used=calls, cache_hits=hits,
                        usage_json=json.dumps(usage), results_json=json.dumps(results),
                        comparison_json=json.dumps(comparisons, ensure_ascii=False),
@@ -463,7 +468,8 @@ def run_test_set(db, user, body, send_factory=None):
                        started_at=started, completed_at=datetime.utcnow())
     db.add(run)
     db.commit()
-    return {"run_version": version, "status": status, "contract": CONTRACT, "model": model,
+    return {"run_version": version, "status": status, "contract": CONTRACT,
+            "prompt_version": PROMPT_VERSION, "model": model,
             "requests_used": calls, "cache_hits": hits, "usage": usage,
             "results": results, "comparison": comparisons, "report": report}
 

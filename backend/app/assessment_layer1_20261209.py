@@ -19,6 +19,11 @@ from .assessment_registry_projection_20261207 import compact_review
 from .assessment_scope_20261209 import phase1_record
 
 CONTRACT = "LAYER1_20261209_DRAFT_1"
+# The contract identifier is validated inside the model's answer, so the prompt is
+# versioned separately: an instruction change must be visible in a run record and must
+# not silently reuse a cached answer produced by the previous wording.
+# LAYER1_PROMPT_20261209_1 was the wording before the relevance decision rule below.
+PROMPT_VERSION = "LAYER1_PROMPT_20261223_2"
 MAX_POST_CHARS = 20000
 MAX_ATTEMPTS = 2
 
@@ -51,6 +56,30 @@ SCREENING_NOTE = (
     "showing an identity document, or on attending a campaign event is a specific indication of "
     "money politics: VS01 YES, VS02 YES, VS03 YES when the post states it, and VS04 NO unless the "
     "post itself shows the distribution was unrelated to an electoral choice."
+)
+
+RELEVANCE_NOTE = (
+    "RELEVANCE DECISION RULE (how to answer the twelve criteria above)\n"
+    "Decide each criterion from the POST's own visible text only. A link, an attachment or a "
+    "quoted excerpt you cannot read is not evidence and must not supply missing context.\n"
+    "- Terms whose ordinary meaning is already electoral (election, campaign, vote, ballot, "
+    "polling station, candidate, money politics, Bawaslu) may support YES directly.\n"
+    "- A word, hashtag, metaphor or idiom that carries an electoral meaning only in some "
+    "settings - for example a slang phrase for handing out money before voting day, or "
+    "\"cheating\", \"attack\" or \"envelope\" - does not establish a criterion on its own. Answer "
+    "YES only when the post's own text also places it in an electoral setting.\n"
+    "- Answer NO when the visible text places the subject outside electoral life: fiction, "
+    "fandom or fan writing, gaming, celebrity or personal life, advertising, or an unrelated "
+    "news topic. One ambiguous phrase inside such a text is still NO.\n"
+    "- Answer UNDETERMINED when the visible text is too short or too ambiguous to decide "
+    "either way and nothing in it excludes an electoral reading. A bare phrase, a slogan "
+    "without context, or a caption with no subject belongs here.\n"
+    "- The twelve criteria combine as OR: any YES makes the post relevant, and irrelevant "
+    "requires all twelve NO. Answer each criterion on its own merits - never YES as a "
+    "precaution, and never NO merely to keep a post out of scope.\n"
+    "This rule governs the relevance criteria only. Violation screening keeps its own "
+    "standard: an allegation the post states is screened even when it is unverified, and "
+    "screening never turns an allegation into an established fact."
 )
 
 SYSTEM_PROMPT = (
@@ -98,6 +127,7 @@ def build_messages(post_text, cache=None, system_prompt=None):
     user = (
         f"contract: {CONTEXT_CONTRACT}\n\n"
         f"RELEVANCE CRITERIA\n{relevance}\n\n"
+        f"{RELEVANCE_NOTE}\n\n"
         f"VIOLATION TYPES\n{violations}\n\n"
         f"{SCREENING_NOTE}\n\n"
         f"RESPONSE SCHEMA (all keys required, exact nesting)\n{schema}\n\n"
@@ -166,7 +196,7 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
         try:
             raw = send(messages)
         except Exception as exc:  # provider or transport failure: never retried
-            return {"ok": False, "contract": CONTRACT, "error": type(exc).__name__,
+            return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "error": type(exc).__name__,
                     "detail": str(exc)[:300], "usage": _combined_usage(usages),
                     "layer": None, "attempts": attempt}
         usages.append(usage_summary(raw.get("usage")))
@@ -176,7 +206,7 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
             result = validate_contextual_phase1(parsed, post_text, cache)
         except ValueError as exc:  # JSON or contract failure: repairable once
             if attempt + 1 >= allowed:
-                return {"ok": False, "contract": CONTRACT, "error": type(exc).__name__,
+                return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "error": type(exc).__name__,
                         "detail": str(exc)[:300], "usage": _combined_usage(usages),
                         "layer": None, "attempts": attempt + 1}
             messages = [messages[0], {"role": "user",
@@ -184,9 +214,9 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
                                       + REPAIR_NOTE.format(reason=str(exc)[:200])}]
             continue
         except Exception as exc:  # unexpected provider response shape
-            return {"ok": False, "contract": CONTRACT, "error": type(exc).__name__,
+            return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "error": type(exc).__name__,
                     "detail": str(exc)[:300], "usage": _combined_usage(usages), "layer": None}
-        return {"ok": True, "contract": CONTRACT, "error": None, "detail": None,
+        return {"ok": True, "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "error": None, "detail": None,
                 "usage": _combined_usage(usages), "result": result,
                 "layer": normalise(result, post_text, cache), "attempts": len(usages)}
 

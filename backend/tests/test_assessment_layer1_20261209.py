@@ -4,7 +4,7 @@ import unittest
 
 from app.assessment_contextual_phase1_20261207 import CONTEXT_CONTRACT
 from app.assessment_layer1_20261209 import (
-    SYSTEM_PROMPT, build_messages, normalise, run_layer1,
+    PROMPT_VERSION, RELEVANCE_NOTE, SYSTEM_PROMPT, build_messages, normalise, run_layer1,
 )
 from app.assessment_methodology_20261207 import BR, ER
 from app.assessment_phase1_contract_20261207 import CONTRACT, NAMED, SCREEN_QUESTIONS
@@ -47,6 +47,17 @@ class PromptTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_messages("   ")
 
+    def test_prompt_states_the_relevance_decision_rule(self):
+        """The wording that T02 and T05 failed on is now explicit in the prompt."""
+        user = build_messages(SOURCE)[1]["content"]
+        self.assertIn(RELEVANCE_NOTE, user)
+        self.assertIn("carries an electoral meaning only in some settings", user)
+        self.assertIn("fandom", user)
+        self.assertIn("Answer UNDETERMINED", user)
+        self.assertIn("combine as OR", user)
+        self.assertIn("never turns an allegation into an established fact", user)
+        self.assertEqual(PROMPT_VERSION, "LAYER1_PROMPT_20261223_2")
+
 
 class Layer1Tests(unittest.TestCase):
     def test_all_negative_is_irrelevant(self):
@@ -64,6 +75,15 @@ class Layer1Tests(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertEqual(out["layer"]["relevance"]["relevance"], "RELEVANT")
         self.assertIn("ELECTORAL_OPERATIONS", out["layer"]["relevance"]["categories"])
+
+    def test_undetermined_relevance_is_reachable(self):
+        """A post too thin to decide must be able to come back undetermined, not relevant."""
+        relevance = {k: answer("UNDETERMINED") for k in ER + BR}
+        out = run_layer1(SOURCE, sender(json.dumps(packet(relevance=relevance))))
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["layer"]["relevance"]["relevance"], "UNDETERMINED")
+        self.assertEqual(out["layer"]["relevance"]["pending"], ["ER", "BR"])
+        self.assertEqual(out["prompt_version"], PROMPT_VERSION)
 
     def test_possible_violation_surfaces(self):
         screening = {k: {q: answer() for q in SCREEN_QUESTIONS} for k in NAMED}

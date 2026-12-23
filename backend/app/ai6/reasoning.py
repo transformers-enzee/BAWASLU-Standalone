@@ -197,6 +197,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                     clean = candidate
                 else:
                     ordered_status = "ORDER_STILL_MISMATCHED"
+            elif ordered_status == "COMPLETE":
+                ordered_status = "MODEL_LANGUAGE_MISMATCH"
             if ordered_status != "COMPLETE":
                 # An unresolved contradictory legal timeline cannot be
                 # returned as a verified general procedure. Use only a

@@ -41,6 +41,13 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     # The prior context is retrieved from an owner- and grant-checked AI-6 table.
     # Client-supplied conversation history is ignored, never trusted.
     cfg["source_mode"] = "WEB_ONLY"
+    # AI5's generic recency heuristic flags every 2022 reference as recent.
+    # For an explicitly historical Perbawaslu 7/2022 comparison, this
+    # accidentally prevents owner-authorized READ source continuity.
+    # Keep genuine current-law and current-event questions recent.
+    stable_law = followup.is_stable_plenary_law_followup(cfg["question"])
+    if stable_law:
+        cfg["recent"] = False
     cfg["evidence_intent"] = ai5_web.evidence_intent(cfg["question"])
     previous = prior[-1] if prior else None
     public_query, antecedent = followup.research_query(cfg["question"], prior)
@@ -98,7 +105,9 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     cfg["qa04_plenary_comparison"] = followup.is_plenary_followup(
         cfg["question"])
     cfg["source_support_audit_required"] = synthesizer is None and search and bool(sources)
-    cfg["recent"] = cfg["recent"] or bool(ai5_web.needs_recent(cfg["question"]))
+    cfg["recent"] = bool(
+        cfg["recent"] or (not stable_law
+                          and ai5_web.needs_recent(cfg["question"])))
     status = "CURRENT_EVIDENCE_UNAVAILABLE" if cfg["recent"] and not sources else ""
     answer = None
     if not status:

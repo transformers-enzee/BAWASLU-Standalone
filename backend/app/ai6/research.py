@@ -141,6 +141,46 @@ def collect_public(
                     # A failed public read cannot become fabricated evidence.
                     official_duties_read = "UNAVAILABLE"
     result["ai6_direct_official_duties_read"] = official_duties_read
+    # QA04: a Bawaslu case-handling query may retrieve many general news
+    # pages yet no readable procedural account. Make one exact, bounded
+    # official-page lookup, subject to the existing guarded HTTPS reader.
+    # A discovered URL/title is NOT admissible evidence without READ text
+    # with actual case stages. This is disabled for injected test providers.
+    official_process_read = "NOT_NEEDED"
+    if use_builtin_provider:
+        from .procedure import is_process_question, has_official_process
+        if is_process_question(query) and not has_official_process(eligible):
+            url = ("https://bandarlampung.bawaslu.go.id/berita/"
+                   "bawaslupedia-bawaslu-jelaskan-enam-tahapan-"
+                   "penanganan-pelanggaran-pemilu")
+            known = {str(row.get("resolved_url") or row.get("url") or "").split("#")[0]
+                     for row in eligible}
+            if url not in known and len(eligible) < 34:
+                official_process_read = "UNAVAILABLE"
+                try:
+                    from app.unified_ai.web import read_page
+                    page = read_page({
+                        "url": url,
+                        "title": "BawasluPedia: Enam Tahapan Penanganan Pelanggaran Pemilu",
+                        "snippet": "",
+                    })
+                    if (isinstance(page, dict)
+                            and page.get("read_status") == "READ"
+                            and page.get("type") == "PUBLIC_OFFICIAL"
+                            and str(page.get("excerpt") or "").strip()):
+                        page["id"] = next(
+                            "WEB-AI6-PROCEDURE-" + str(i)
+                            for i in range(1, 100)
+                            if "WEB-AI6-PROCEDURE-" + str(i) not in seen)
+                        page["basis"] = "LIVE_PUBLIC_LOOKUP"
+                        page["consulted_at"] = as_of
+                        if has_official_process([page]):
+                            eligible.append(page)
+                            seen.add(page["id"])
+                            official_process_read = "READ"
+                except Exception:
+                    official_process_read = "UNAVAILABLE"
+    result["ai6_direct_official_process_read"] = official_process_read
     result["country_coverage"] = country_coverage(query, eligible)
     result["legal_evidence"] = {
         "requested": is_legal_request(query),

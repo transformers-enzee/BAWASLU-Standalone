@@ -87,7 +87,7 @@ def test_qa04_primary_pdf_text_verified_not_title_or_metadata():
 
 
 def test_qa04_primary_pdf_selected_pages_are_real_read_source(monkeypatch):
-    monkeypatch.setattr(law_sources, "_fetch_pdf_bytes", lambda: b"%PDF-synthetic")
+    monkeypatch.setattr(law_sources, "_fetch_pdf_bytes", lambda *args: b"%PDF-synthetic")
     monkeypatch.setattr(law_sources, "_pdf_page_text",
                         lambda raw: (IDENTITY, PROVISIONS))
     row = law_sources.read_primary_process_provisions()
@@ -106,9 +106,9 @@ def test_qa04_primary_pdf_selected_pages_are_real_read_source(monkeypatch):
 
 
 def test_qa04_unread_or_unavailable_primary_pdf_not_admitted(monkeypatch):
-    monkeypatch.setattr(law_sources, "_fetch_pdf_bytes", lambda: None)
+    monkeypatch.setattr(law_sources, "_fetch_pdf_bytes", lambda *args: None)
     assert law_sources.read_primary_process_provisions() is None
-    monkeypatch.setattr(law_sources, "_fetch_pdf_bytes", lambda: b"%PDF-synthetic")
+    monkeypatch.setattr(law_sources, "_fetch_pdf_bytes", lambda *args: b"%PDF-synthetic")
     monkeypatch.setattr(law_sources, "_pdf_page_text",
                         lambda raw: (IDENTITY, "Pasal 15 hanya judul dokumen"))
     assert law_sources.read_primary_process_provisions() is None

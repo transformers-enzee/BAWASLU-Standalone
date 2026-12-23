@@ -209,8 +209,9 @@ def test_qa04_direct_official_read_uses_existing_guarded_page_reader(monkeypatch
                             key="fixture-key", model="fixture-model",
                             base="https://example.invalid/v1")
     assert called[0] == OFFICIAL_URL
-    assert len(called) == 2  # National Pemilu example is also attempted.
+    assert len(called) == 3  # Two bounded national case URLs can be attempted.
     assert "sumenep.bawaslu.go.id" in called[1]
+    assert "sumsel.bawaslu.go.id" in called[2]
     assert result["ai6_direct_official_process_read"] == "READ"
     assert result["read_count"] == 2
     assert procedure.has_official_process(result["sources"])
@@ -256,10 +257,11 @@ def test_qa04_backup_official_page_recovers_when_primary_cannot_be_read(monkeypa
     result = collect_public(
         QA04, as_of="2026-12-23", key="fixture-key",
         model="fixture-model", base="https://example.invalid/v1")
-    assert len(calls) == 3  # Procedure fallback and national Pemilu example.
+    assert len(calls) == 4  # Two procedure and two national-case probes.
     assert "bandarlampung.bawaslu.go.id" in calls[0]
     assert "bojonegoro.bawaslu.go.id" in calls[1]
     assert "sumenep.bawaslu.go.id" in calls[2]
+    assert "sumsel.bawaslu.go.id" in calls[3]
     assert result["ai6_direct_official_process_read"] == "READ"
     assert result["read_count"] == 1
     assert result["sources"][0]["id"] == "WEB-AI6-PROCEDURE-1"

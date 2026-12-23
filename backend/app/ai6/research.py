@@ -141,28 +141,38 @@ def collect_public(
                     # A failed public read cannot become fabricated evidence.
                     official_duties_read = "UNAVAILABLE"
     result["ai6_direct_official_duties_read"] = official_duties_read
-    # QA04: a Bawaslu case-handling query may retrieve many general news
-    # pages yet no readable procedural account. Make one exact, bounded
-    # official-page lookup, subject to the existing guarded HTTPS reader.
-    # A discovered URL/title is NOT admissible evidence without READ text
-    # with actual case stages. This is disabled for injected test providers.
+    # QA04: general news retrieval can miss the actual procedural account.
+    # Attempt at most two known official URLs through the existing guarded
+    # HTTPS reader, and admit only independently READ text with real stages.
+    # An inaccessible URL, metadata or discovery snippet never counts.
+    # Injected test providers never trigger live network requests.
     official_process_read = "NOT_NEEDED"
     if use_builtin_provider:
         from .procedure import is_process_question, has_official_process
         if is_process_question(query) and not has_official_process(eligible):
-            url = ("https://bandarlampung.bawaslu.go.id/berita/"
-                   "bawaslupedia-bawaslu-jelaskan-enam-tahapan-"
-                   "penanganan-pelanggaran-pemilu")
+            procedure_urls = (
+                ("https://bandarlampung.bawaslu.go.id/berita/"
+                 "bawaslupedia-bawaslu-jelaskan-enam-tahapan-"
+                 "penanganan-pelanggaran-pemilu",
+                 "BawasluPedia: Enam Tahapan Penanganan Pelanggaran Pemilu"),
+                ("https://bojonegoro.bawaslu.go.id/berita/"
+                 "diskusi-ngopeni-bawaslu-bojonegoro-perdalam-kajian-awal-"
+                 "dan-alur-penanganan-pelanggaran",
+                 "Bawaslu Bojonegoro: Kajian Awal dan Alur Penanganan Pelanggaran"),
+            )
             known = {str(row.get("resolved_url") or row.get("url") or "").split("#")[0]
                      for row in eligible}
-            if url not in known and len(eligible) < 34:
+            for url, title in procedure_urls:
+                if has_official_process(eligible) or len(eligible) >= 34:
+                    break
+                if url in known:
+                    continue
+                known.add(url)
                 official_process_read = "UNAVAILABLE"
                 try:
                     from app.unified_ai.web import read_page
                     page = read_page({
-                        "url": url,
-                        "title": "BawasluPedia: Enam Tahapan Penanganan Pelanggaran Pemilu",
-                        "snippet": "",
+                        "url": url, "title": title, "snippet": "",
                     })
                     if (isinstance(page, dict)
                             and page.get("read_status") == "READ"
@@ -179,7 +189,8 @@ def collect_public(
                             seen.add(page["id"])
                             official_process_read = "READ"
                 except Exception:
-                    official_process_read = "UNAVAILABLE"
+                    # An inaccessible official page must not become evidence.
+                    continue
     result["ai6_direct_official_process_read"] = official_process_read
     result["country_coverage"] = country_coverage(query, eligible)
     result["legal_evidence"] = {

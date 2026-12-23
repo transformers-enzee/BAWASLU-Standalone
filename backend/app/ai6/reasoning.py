@@ -156,6 +156,61 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                     return None, "MODEL_LANGUAGE_MISMATCH"
         clean = presentation.remove_adjacent_exact_duplicate_prose(
             engine.sanitize(raw, sources, cfg, web_status))
+        # QA04: a case-report narrative cannot override an ACTUALLY READ
+        # enacted procedural sequence. If the answer reverses the order
+        # explicitly evidenced by primary law, attempt one source-grounded
+        # rewrite BEFORE the ordinary independent citation audit.
+        if procedure.report_timeline_misordered(clean, sources, cfg["question"]):
+            timeline_correction = {
+                **context,
+                "draft_to_correct_not_evidence": clean,
+                "correction_instruction": (
+                    "The proposed general Pemilu report timeline incorrectly "
+                    "places registration BEFORE kajian awal. Use ONLY the "
+                    "eligible READ primary law passages supplied above. "
+                    "If they establish the sequence, distinguish receipt, "
+                    "kajian awal, the initial plenary on its result, THEN "
+                    "registration, followed by the category-specific steps. "
+                    "Do not cite or invent articles, deadlines, or claims "
+                    "not actually contained in the READ text. Keep the "
+                    "supported case details, distinguish Pemilu and Pilkada, "
+                    "and preserve the required response language and "
+                    "original citations. Output the required JSON schema."
+                ),
+            }
+            with httpx.Client(timeout=httpx.Timeout(90, connect=8)) as order_client:
+                ordered_response = order_client.post(
+                    base.rstrip("/") + "/responses",
+                    json={**request, "input": [
+                        request["input"][0],
+                        {"role": "user", "content": json.dumps(
+                            timeline_correction, ensure_ascii=False)}]},
+                    headers={"Authorization": "Bearer " + key,
+                             "Content-Type": "application/json"})
+            ordered, ordered_status = parse_response(ordered_response)
+            if (ordered_status == "COMPLETE"
+                    and not strongly_mismatched(ordered, language)):
+                candidate = presentation.remove_adjacent_exact_duplicate_prose(
+                    engine.sanitize(ordered, sources, cfg, web_status))
+                if not procedure.report_timeline_misordered(
+                        candidate, sources, cfg["question"]):
+                    clean = candidate
+                else:
+                    ordered_status = "ORDER_STILL_MISMATCHED"
+            if ordered_status != "COMPLETE":
+                # An unresolved contradictory legal timeline cannot be
+                # returned as a verified general procedure. Use only a
+                # separately labelled READ official-source explanation.
+                recovered = legal_source_recovery({
+                    "status": "PROCEDURAL_ORDER_UNRESOLVED",
+                    "reason": "Model did not repair a source-backed timeline"})
+                if recovered is not None:
+                    return recovered, "COMPLETE"
+                cfg["source_verification"] = {
+                    "status": "EVIDENCE_LIMITED",
+                    "reason": "Procedural order could not be verified"}
+                return recovery.limited_answer(
+                    cfg["question"], language, "procedure_order_failed"), "COMPLETE"
         if cfg.get("source_support_audit_required") and sources:
             report = verification.review(
                 clean, sources, cfg["question"], key, model, base)

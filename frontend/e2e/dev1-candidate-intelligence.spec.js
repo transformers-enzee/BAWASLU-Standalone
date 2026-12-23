@@ -138,6 +138,10 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await expect.poll(()=>refreshed).toBe(true);
  await expect(spark('Trending Down')).toHaveAttribute('aria-label',/Engagement.*: 1234/);
  await dash.getByLabel('Trend metric').selectOption('sentiment');
+ // Previous overview checks end at 90 days. The new default is monthly;
+ // switch to 30 days to exercise the weekly default and daily alternative.
+ await expect(dash.getByTestId('candidate-trend-chart')).toHaveAttribute('data-grouping','monthly');
+ await dash.getByLabel('Reporting period').selectOption('30');
  await expect(spark('Trending Down')).toHaveAttribute('data-metric','engagement');
  const select=dash.getByLabel('Select candidate for sentiment trend');
  await expect(select).toHaveCount(1);

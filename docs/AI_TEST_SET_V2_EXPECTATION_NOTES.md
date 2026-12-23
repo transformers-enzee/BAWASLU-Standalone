@@ -34,6 +34,29 @@ recorded here for a future contract revision. It is deliberately not applied for
 the upcoming benchmark: the contract stays `LAYER1_20261223_COMPACT_2` with prompt
 `LAYER1_PROMPT_20261223_4`.
 
+## Empty-field checks (`unknown`)
+
+The expectation key `unknown` lists the context fields that must stay **empty**:
+the comparison reports a mismatch when a listed field is populated. It is not a
+list of fields that must be filled in.
+
+| Post | Fields that must stay empty |
+| --- | --- |
+| V2-01 | none |
+| V2-02 | incident_date, event_anchor, locations, possible_types |
+| V2-03 | locations, possible_types |
+| V2-04 | incident_date, event_anchor, locations, possible_types |
+| V2-05 | incident_date, event_anchor, locations, possible_types |
+
+V2-03 therefore keeps its election event anchor ("pemungutan suara 14 Februari
+2024"), which is allowed and expected, while a place or a violation type must not
+be invented.
+
+Checked offline with synthetic payloads through `compare()` (no AI call): the
+same payload returns `unknown: MISMATCH` with `incident: ASSERTED` when
+`event_anchor` is populated, and `unknown: MATCH` with `incident: NOT_ASSERTED`
+when the fields are empty.
+
 ## Review status of the five expectations
 
 All five records (V2-01 … V2-05) carry `status: CONFIRMED` in the durable history,

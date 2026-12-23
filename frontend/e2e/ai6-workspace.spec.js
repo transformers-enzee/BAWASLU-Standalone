@@ -21,6 +21,8 @@ async function mock(page,calls){
 test('AI-6 saves automatically, reopens history and renders safe citations',async({page})=>{
  const calls=[];await mock(page,calls);await page.goto(fixture);
  await expect(page.getByTestId('ai6-page')).toBeVisible();
+ await expect(page.getByTestId('ai6-readiness')).toHaveCount(0);
+ await expect(page.getByText('AI-5 reasoning engine · DANIA-inspired chat workspace')).toHaveCount(0);
  await page.getByLabel('Ask AI-6',{exact:true}).fill('Explain public oversight');
  await page.getByTestId('ai6-send').click();
  await expect(page.getByTestId('ai6-answer-body')).toContainText('Verified synthetic source');
@@ -70,7 +72,9 @@ test('AI-6 preflight prevents failed showcases when model setup is incomplete',a
 });
 test('AI-6 supports Enter-to-send and preserves Shift+Enter multiline input',async({page})=>{
  const calls=[];await mock(page,calls);await page.goto(fixture);
- await expect(page.getByTestId('ai6-readiness')).toContainText('Ready for public research');
+ await expect(page.getByTestId('ai6-readiness')).toHaveCount(0);
+ await expect(page.getByText('AI-5 reasoning engine · DANIA-inspired chat workspace')).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'AI-6 Assistant'})).toBeVisible();
  const textarea=page.getByLabel('Ask AI-6',{exact:true});
  await textarea.fill('Explain public oversight');
  await textarea.press('Shift+Enter');

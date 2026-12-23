@@ -188,15 +188,15 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
  return <main data-testid="ai6-page" data-i18n-exempt="true" className="dania-workspace mx-auto max-w-[1440px]">
   <header className="dania-workspace-header rounded-xl bg-[#173950] p-4 text-white">
    <div><h1 className="flex items-center gap-2 text-xl font-bold"><Sparkles size={21}/> AI-6 Assistant</h1>
-    <p className="mt-1 text-xs text-slate-200">AI-5 reasoning engine · DANIA-inspired chat workspace</p></div>
+   </div>
    <div className="flex flex-wrap items-center gap-2">
     <button type="button" data-testid="ai6-history-toggle" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(x=>!x)} className="inline-flex items-center gap-2 rounded-lg border border-white/40 px-3 py-2 text-xs"><History size={15}/> History <ChevronDown size={13}/></button>
     <button type="button" data-testid="ai6-new-chat" disabled={busy} onClick={clear} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#173950]"><Plus size={15}/> New chat</button>
     <span data-testid="ai6-save-indicator" className="inline-flex items-center gap-1 text-xs"><Check size={14}/>{saveStatus==='Saved'?'Saved automatically':saveStatus==='Saving…'?'Saving…':saveStatus==='Could not save'?'Not saved':'Auto-save on'}</span>
    </div>
   </header>
-  {readiness&&<div data-testid="ai6-readiness" role="status" className={'rounded-lg border p-3 text-xs '+(readiness.status==='READY'?'border-emerald-200 bg-emerald-50 text-emerald-900':'border-amber-200 bg-amber-50 text-amber-900')}>
-   {readiness.status==='READY'?'Ready for public research · AI-5-powered answers · private AI-6 history':readiness.status==='MODEL_NOT_CONFIGURED'?'AI-6 is not ready: the model credentials are not configured.': 'AI-6 is not ready: '+(readiness.detail||'Please verify the private chat database.')}
+  {readiness&&readiness.status!=='READY'&&<div data-testid="ai6-readiness" role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+   {readiness.status==='MODEL_NOT_CONFIGURED'?'AI-6 is not ready: the model credentials are not configured.': 'AI-6 is not ready: '+(readiness.detail||'Please verify the private chat database.')}
   </div>}
   {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
   <div data-testid="ai6-layout" className={'dania-workspace-grid '+(historyOpen?'dania-history-open':'')}>

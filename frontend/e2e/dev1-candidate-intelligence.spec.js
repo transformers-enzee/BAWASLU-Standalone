@@ -140,35 +140,22 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await dash.getByLabel('Trend metric').selectOption('sentiment');
  await expect(spark('Trending Down')).toHaveAttribute('data-metric','engagement');
  const select=dash.getByLabel('Select candidate for sentiment trend');
- await expect(select).toHaveCount(0);
+ await expect(select).toHaveCount(1);
  await expect(dash.getByTestId('candidate-trend-prototype')).not.toContainText('All candidates · 3');
  await expect(dash.getByTestId('candidate-trend-prototype').getByRole('button',{name:'Show all'})).toHaveCount(0);
  const chart=dash.getByTestId('candidate-trend-chart');
- await expect(chart.locator('.recharts-bar')).toHaveCount(3);
- await expect(chart.locator('.recharts-bar-rectangle path[fill="#358567"]').first()).toBeVisible();
- await expect(chart.locator('.recharts-bar-rectangle path[fill="#d2a23c"]').first()).toBeVisible();
- await expect(chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').first()).toBeVisible();
- await expect(chart.locator('.recharts-line')).toHaveCount(1);
- // The 90-day chart deliberately hides dense point markers.
- await expect(chart.locator('.recharts-line-dot')).toHaveCount(0);
- // The 30-day view shown by officers must render contrasting solid-blue dots.
- await dash.getByLabel('Reporting period').selectOption('30');
- const netDot=chart.locator('.recharts-line-dot').first();
- await expect(netDot).toHaveAttribute('fill','#365c9d');
- await expect(netDot).toHaveAttribute('stroke','#fff');
- await expect(netDot).toHaveAttribute('r','2.8');
+ await expect(chart.getByTestId('candidate-sentiment-zone-positive')).toBeVisible();
+ await expect(chart.getByTestId('candidate-sentiment-zone-negative')).toBeVisible();
+ await expect(chart.getByTestId('candidate-net-sentiment-bar').first()).toBeVisible();
+ await expect(dash.getByRole('group',{name:'Time grouping'}).getByRole('button',{name:'Weekly'})).toHaveAttribute('aria-pressed','true');
+ await dash.getByLabel('Reporting period').selectOption('7');
+ await expect(dash.getByRole('group',{name:'Time grouping'}).getByRole('button',{name:'Daily'})).toHaveAttribute('aria-pressed','true');
  await expect(chart.getByText('+100%',{exact:true})).toBeVisible();
  await expect(chart.getByText('0%',{exact:true})).toBeVisible();
  await expect(chart.getByText('-100%',{exact:true})).toBeVisible();
- const netToggle=dash.getByRole('button',{name:'Toggle net sentiment line'});
- await expect(netToggle).toHaveAttribute('aria-pressed','true');
- await netToggle.click();
- await expect(chart.locator('.recharts-line')).toHaveCount(0);
- await netToggle.click();
- await expect(chart.locator('.recharts-line')).toHaveCount(1);
  const wrapper=dash.getByTestId('candidate-sentiment-chart-with-popover');
  const sizeBefore=await wrapper.boundingBox();
- await chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').last().click();
+ await chart.getByTestId('candidate-sentiment-segment-negative').last().click();
  const popup=wrapper.getByTestId('candidate-sentiment-evidence');
  await expect(popup).toBeVisible();
  await expect(popup).toHaveAttribute('role','dialog');
@@ -176,7 +163,7 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await expect(popup.getByTestId('candidate-rank')).toHaveCount(3);
  // The evidence surface opens next to the selected bar, not far away.
  const popupRect=await popup.boundingBox();
- const barRect=await chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').last().boundingBox();
+ const barRect=await chart.getByTestId('candidate-sentiment-segment-negative').last().boundingBox();
  const gap=barRect.x+barRect.width<=popupRect.x
   ?popupRect.x-(barRect.x+barRect.width)
   :popupRect.x+popupRect.width<=barRect.x?barRect.x-(popupRect.x+popupRect.width):0;
@@ -206,9 +193,8 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  expect(Math.abs(sizeAfter.height-sizeBefore.height)).toBeLessThan(2);
  await page.keyboard.press('Escape');
  await expect(popup).toHaveCount(0);
- // Clicking a blue net sentiment point uses the same source panel, initially
- // filtered to the sentiment driving the score.
- await chart.locator('.recharts-line-dot').last().click();
+ // Clicking a net sentiment bar opens the same evidence surface.
+ await chart.getByTestId('candidate-net-sentiment-bar').last().click();
  await expect(popup).toBeVisible();
  await expect(popup.getByRole('button',{name:'Negative (3)'})).toHaveAttribute('aria-pressed','true');
  await expect(popup.getByTestId('candidate-sentiment-source')).toHaveCount(3);
@@ -261,12 +247,11 @@ test('all-candidate sentiment deduplicates shared source identities and follows 
  await dash.getByLabel('Trend metric').selectOption('sentiment');
  await expect(dash.getByTestId('candidate-trend-prototype')).not.toContainText('All candidates · 2');
  await expect(dash.getByTestId('candidate-trend-prototype')).not.toContainText('Blank dates: no classified posts');
- await expect(dash.getByLabel('Select candidate for sentiment trend')).toHaveCount(0);
+ await expect(dash.getByLabel('Select candidate for sentiment trend')).toHaveCount(1);
  const bars=dash.getByTestId('candidate-trend-chart');
- await expect(bars.locator('.recharts-bar')).toHaveCount(3);
+ await expect(bars.getByTestId('candidate-net-sentiment-bar').first()).toBeVisible();
  // Shared source contributes once, not once per candidate.
- const value=await bars.locator('.recharts-bar-rectangle').count();
- expect(value).toBeGreaterThan(0);
+ await expect(bars.getByTestId('candidate-sentiment-period-details')).toContainText('Net sentiment');
  await dash.getByLabel('Reporting period').selectOption('7');
  await expect(dash.getByTestId('candidate-trend-chart')).toBeVisible();
 });
@@ -382,13 +367,10 @@ test('prototype-aligned chart includes Sentiment, numbered sections and compact 
  const options=await root.getByLabel('Trend metric').locator('option').allTextContents();
  expect(options).toEqual(['Mentions','Engagement','Sentiment']);
  await root.getByLabel('Trend metric').selectOption('sentiment');
- await expect(root.getByLabel('Select candidate for sentiment trend')).toHaveCount(0);
- await expect(chart).toHaveAttribute('aria-label','Daily sentiment volume');
- await expect(trend.getByText('Daily sentiment volume',{exact:false})).toHaveCount(0);
- await expect(chart.locator('.recharts-bar')).toHaveCount(3);
- for(const color of ['#358567','#d2a23c','#bd5058']){
-  await expect(chart.locator(`.recharts-bar-rectangle path[fill="${color}"]`).first()).toBeVisible();
- }
+ await expect(root.getByLabel('Select candidate for sentiment trend')).toHaveCount(1);
+ await expect(chart.getByTestId('candidate-sentiment-zone-positive')).toBeVisible();
+ await expect(chart.getByTestId('candidate-sentiment-zone-negative')).toBeVisible();
+ await expect(chart.getByTestId('candidate-net-sentiment-bar').first()).toBeVisible();
  await expect(overview.getByRole('columnheader')).toHaveCount(6);
  await expect(overview.getByRole('row').filter({hasText:'QA Registered Candidate'}).getByTestId('candidate-sentiment-share')).toBeVisible();
  await root.getByLabel('Trend metric').selectOption('mentions');

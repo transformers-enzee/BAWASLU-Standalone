@@ -46,6 +46,13 @@ STAGES = (
      "Sumber resmi menyebut kajian awal atau pemeriksaan persyaratan laporan. "
      "Pada bagian ini perlu dibedakan antara informasi yang diajukan, "
      "kelengkapan yang dinilai, dan keputusan apakah laporan dapat diproses."),
+    ("initial_plenary", "Rapat pleno hasil kajian awal",
+     r"\b(?:hasil\s+kajian\s+awal.{0,170}diputuskan\s+melalui\s+rapat\s+pleno|"
+     r"pasal\s*16.{0,340}hasil\s+kajian\s+awal.{0,170}rapat\s+pleno)",
+     "Jika sumber primer secara eksplisit menjelaskan pleno atas hasil "
+     "kajian awal, pleno tersebut merupakan tahapan sebelum registrasi "
+     "laporan yang memenuhi syarat. Pleno awal ini tidak otomatis sama "
+     "dengan pembahasan hasil penanganan perkara."),
     ("register", "Registrasi",
      r"\b(?:registrasi|diregistrasi|nomor\s+registrasi|nomor\s+register)\b",
      "Sumber menjelaskan langkah registrasi. Nomor atau status registrasi "
@@ -171,6 +178,61 @@ def enrich_model_packet(cfg, sources, packet):
     return output
 
 
+def has_primary_report_sequence(sources):
+    """Require ACTUALLY READ primary legal clauses, not merely the law title."""
+    from urllib.parse import urlsplit
+    for source in sources:
+        if not isinstance(source, dict) or source.get("read_status") != "READ":
+            continue
+        if source.get("type") != "PUBLIC_OFFICIAL":
+            continue
+        host = (urlsplit(str(source.get("resolved_url") or source.get("url") or ""))
+                .hostname or "").lower()
+        if host not in ("peraturan.bpk.go.id", "jdih.bawaslu.go.id"):
+            continue
+        passage = " ".join(str(source.get("excerpt") or "").lower().split())
+        if (re.search(r"pasal\s*15\b", passage)
+                and re.search(r"pasal\s*16\b", passage)
+                and re.search(r"pasal\s*17\b", passage)
+                and "kajian awal" in passage
+                and "rapat pleno" in passage
+                and "registrasi" in passage):
+            return True
+    return False
+
+
+def report_timeline_misordered(answer, sources, question):
+    """Detect a generic registration-before-initial-review narrative.
+
+    Only when READ primary law explicitly establishes the order, and only for
+    questions on handling general Pemilu reports (not a Pilkada scenario).
+    """
+    if (not is_process_question(question)
+            or re.search(r"\b(?:pilkada|pemilihan\s+kepala\s+daerah)\b",
+                         question, re.I)
+            or not has_primary_report_sequence(sources)):
+        return False
+    body = str(answer.get("body") or "") if isinstance(answer, dict) else ""
+    # Look at the explanatory process, not case-specific examples or a quoted
+    # chronology from a real event.
+    beginning = re.split(
+        r"(?im)^#{2,6}\s+(?:contoh|ilustrasi|example|case study)\b",
+        body, maxsplit=1)[0]
+    headings = re.findall(
+        r"(?im)^#{2,6}\s+(?:\d+[.)]\s+)?"
+        r"(registrasi|kajian\s+awal)[^\n]*$",
+        beginning)
+    if ("registrasi" in [h.lower() for h in headings]
+            and "kajian awal" in [h.lower() for h in headings]
+            and [h.lower() for h in headings].index("registrasi")
+            < [h.lower() for h in headings].index("kajian awal")):
+        return True
+    return bool(re.search(
+        r"(?i)(?:alur|tahap|melalui|urutan)[^\n]{0,110}"
+        r"registrasi\s*(?:,|→|->|kemudian|lalu)\s*"
+        r"(?:\w+\s+){0,2}kajian\s+awal", beginning))
+
+
 def read_source_process(question, sources, language):
     """Recover Indonesian QA04 from READ official passages when audits fail.
 
@@ -225,6 +287,7 @@ def read_source_process(question, sources, language):
     example_words = {
         "intake": "laporan atau informasi awal dicatat untuk ditelaah",
         "initial": "persyaratan dan isi informasi ditinjau dalam kajian awal",
+        "initial_plenary": "hasil kajian awal dibahas dalam pleno jika sumber primer menjelaskan tahapan itu",
         "register": "laporan yang memenuhi kondisi relevan dapat diregistrasi",
         "examine": "pihak atau bukti terkait diklarifikasi dan diperiksa",
         "plenary": "hasil pemeriksaan dapat dibahas dalam pleno sesuai jalur perkara",

@@ -24,6 +24,7 @@ import AssessmentQAWorkbench from '@/pages/AssessmentQAWorkbench';
 import Dev1ReferenceReview from '@/pages/Dev1ReferenceReview';
 import Dev1PublicDocumentDemo from '@/pages/Dev1PublicDocumentDemo';
 import AssessmentQADiagnostics from '@/pages/AssessmentQADiagnostics';
+import AITestSetV1 from '@/pages/AITestSetV1';
 import Watchlist from '@/pages/Watchlist';
 import WatchlistPosts from '@/pages/WatchlistPosts';
 import Inbox from '@/pages/Inbox';
@@ -204,6 +205,7 @@ const AuthenticatedApp = () => {
             <Route path="/administration/integration" element={<IntegrationReadiness />} />
             <Route path="/administration/governance-review" element={<GovernanceReview />} />
             <Route path="/administration/assessment-qa" element={<AssessmentQAWorkbench />} />
+            <Route path="/administration/assessment-qa/test-set" element={<AITestSetV1 />} />
             <Route path="/administration/reference-registry" element={<Dev1ReferenceReview />} />
             {!demoLocation && <Route path="/administration/quota" element={<WorkspaceSamplePages section="quota"/>} />}
             <Route path="/administration/public-document-evaluation" element={<Dev1PublicDocumentDemo />} />

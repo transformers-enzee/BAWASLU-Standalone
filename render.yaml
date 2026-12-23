@@ -42,6 +42,14 @@ services:
         value: "20"
       - key: BAWASLU_AI_LIFETIME_REQUEST_LIMIT_PER_CAMPAIGN
         value: "1000"
+      # Developer-run AI test set (five real posts). Manual only, at most five
+      # paid requests per run, and a hard ceiling on paid calls in total.
+      - key: BAWASLU_AI_TEST_SET_ENABLED
+        value: "1"
+      - key: BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT
+        value: "3"
+      - key: BAWASLU_AI_TEST_SET_TOTAL_CALL_LIMIT
+        value: "60"
       - key: CORS_ORIGINS
         sync: false
       - key: UPLOAD_DIR

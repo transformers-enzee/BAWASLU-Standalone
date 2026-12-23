@@ -149,18 +149,20 @@ def _combined_usage(usages):
             "cost_status": "NOT_REPORTED_BY_PROVIDER"}
 
 
-def run_layer1(post_text, send, cache=None, system_prompt=None):
+def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMPTS):
     """Execute one Layer 1 pass. Returns ok/False with an explicit error on failure.
 
     A provider or transport failure is never retried. A contract or JSON rejection is
     re-asked once with the rejection reason appended, because the validator's quoting
     rules are strict and a good answer is otherwise thrown away; the validator itself
-    stays unchanged.
+    stays unchanged. A caller that must bound its own spend (the developer test set)
+    passes max_attempts=1 and gets exactly one provider request per post.
     """
     cache = cache or DraftRegistryCache()
     messages = build_messages(post_text, cache, system_prompt)
     usages = []
-    for attempt in range(MAX_ATTEMPTS):
+    allowed = max(1, int(max_attempts))
+    for attempt in range(allowed):
         try:
             raw = send(messages)
         except Exception as exc:  # provider or transport failure: never retried
@@ -173,7 +175,7 @@ def run_layer1(post_text, send, cache=None, system_prompt=None):
             parsed = json.loads(content) if isinstance(content, str) else content
             result = validate_contextual_phase1(parsed, post_text, cache)
         except ValueError as exc:  # JSON or contract failure: repairable once
-            if attempt + 1 >= MAX_ATTEMPTS:
+            if attempt + 1 >= allowed:
                 return {"ok": False, "contract": CONTRACT, "error": type(exc).__name__,
                         "detail": str(exc)[:300], "usage": _combined_usage(usages),
                         "layer": None, "attempts": attempt + 1}

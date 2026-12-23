@@ -1,0 +1,473 @@
+"""Developer testing workflow for BAWASLU_AI_TEST_SET_V1.
+
+Five real Social Listening posts are assessed with the existing Phase 1 (Layer 1)
+contract, then compared field by field against human expectations. Everything here
+is developer-triggered:
+
+* at most five provider requests per run, one per post, with the repair re-ask
+  disabled (``run_layer1(max_attempts=1)``);
+* no request at all while reading the catalogue, confirming an expectation, or
+  reusing an identical cached result (same contract, model and frozen snapshot);
+* each paid request is reserved in the append-only audit log before it is sent;
+* nothing is written to the operational tables - no campaign budget, no
+  ``evidence_assessments`` row, no incident, no Human Review queue entry.
+
+The admin guard is the assessment QA one (``require_national_admin``), so this
+surface is reachable only by a National Administrator in an environment that has
+``BAWASLU_ASSESSMENT_QA_ENABLED`` on. ``BAWASLU_AI_TEST_SET_ENABLED`` is a kill
+switch: only an explicit off value (0/false/no/off) disables it.
+"""
+import hashlib
+import json
+import os
+from datetime import datetime, time
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from . import ai_provider_config
+from .assessment_layer1_20261209 import CONTRACT, layer_sender, run_layer1
+from .auth import current_user
+from .db import get_db
+from .intelligence_assessment_qa import require_national_admin
+from .models import AITestSetExpectation, AITestSetRun, AuditEvent, SocialListeningResult, User
+
+router = APIRouter(prefix="/api/ai-test-set-v1", tags=["ai-test-set-v1"])
+
+DATASET_ID = "BAWASLU_AI_TEST_SET_V1"
+DATASET_FILE = Path(__file__).with_name("ai_test_set_v1_dataset.json")
+MAX_CALLS_PER_RUN = 5
+AUDIT_KIND = "AI_TEST_SET_V1"
+DIMENSIONS = ("relevance", "violation", "incident", "geography", "evidence", "legal", "unknown")
+ALLOWED = {
+    "relevance": ("RELEVANT", "IRRELEVANT", "UNDETERMINED"),
+    "violation": ("NONE", "NEEDS_CONTEXT", "POSSIBLE"),
+    "incident": ("NOT_ASSERTED", "ASSERTED"),
+    "geography": ("NONE", "REPORTED"),
+    "evidence": ("SUPPORTED", "UNSUPPORTED"),
+    "legal": ("NONE", "DECLARED"),
+    "unknown": ("incident_date", "event_anchor", "locations", "possible_types"),
+}
+SUGGESTIONS = {
+    "relevance": "Sharpen the relevance instruction for posts whose only electoral signal is a "
+                 "keyword inside a fictional or unrelated context.",
+    "violation": "Review the VS01/VS02 screening wording so an allegation is shortlisted for "
+                 "review while a general warning is not.",
+    "incident": "Reinforce that an alleged incident must never be recorded as an established "
+                "one, whatever the post asserts.",
+    "geography": "Require an empty locations list when the post names no place, and never "
+                 "derive an event location from a profile or a hashtag.",
+    "evidence": "A returned excerpt was not an exact part of the post; check the quote rules in "
+                "the validator before changing the prompt.",
+    "legal": "The result carried a legal conclusion; the Phase 1 contract forbids one. Treat it as "
+             "a blocking defect before any prompt change.",
+    "unknown": "Reinforce returning an empty list or null when the post supplies no date, place "
+               "or specific incident.",
+}
+
+_DATASET = None
+
+
+def load_dataset():
+    """The frozen five-post dataset. Read once; the file is the permanent record."""
+    global _DATASET
+    if _DATASET is None:
+        _DATASET = json.loads(DATASET_FILE.read_text(encoding="utf-8"))
+    return _DATASET
+
+
+def _flag(name):
+    """Deployment switch: only an explicit off value disables the test set."""
+    return os.getenv(name, "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _bounded(name, default, maximum):
+    try:
+        value = int(os.getenv(name, str(default)))
+    except (ValueError, TypeError):
+        return 0
+    return min(max(value, 0), maximum)
+
+
+def limits():
+    return {"daily_runs": _bounded("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", 3, 20),
+            "total_calls": _bounded("BAWASLU_AI_TEST_SET_TOTAL_CALL_LIMIT", 60, 500)}
+
+
+def _used_today(db):
+    """Paid rounds today. A round served entirely from the cache costs nothing."""
+    start = datetime.combine(datetime.utcnow().date(), time.min)
+    return (db.query(AITestSetRun)
+            .filter(AITestSetRun.dataset_id == DATASET_ID, AITestSetRun.started_at >= start,
+                    AITestSetRun.requests_used > 0)
+            .count())
+
+
+def _total_calls_used(db):
+    return db.query(AuditEvent).filter(AuditEvent.subject_type == AUDIT_KIND).count()
+
+
+def _reserve(db, user, test_key, model):
+    """Reserve one paid request before it is sent; False when the ceiling is reached."""
+    if _total_calls_used(db) >= limits()["total_calls"]:
+        return False
+    db.add(AuditEvent(subject_type=AUDIT_KIND, subject_id=test_key,
+                      action="PAID_TEST_SET_CALL_RESERVED", actor_id=str(user.id),
+                      actor_name=getattr(user, "email", "") or "developer",
+                      changes_json=json.dumps({"dataset": DATASET_ID, "model": model,
+                                               "real_post": True,
+                                               "officer_records_changed": False}),
+                      occurred_at=datetime.utcnow().isoformat()))
+    db.commit()
+    return True
+
+
+def _cache_key(test, model):
+    material = json.dumps({"contract": CONTRACT, "model": model,
+                           "text": test["snapshot"]["text_content"]}, sort_keys=True)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
+
+
+def _cached_result(db, cache_key):
+    """Reuse an identical earlier assessment instead of paying for it twice."""
+    runs = (db.query(AITestSetRun).filter(AITestSetRun.dataset_id == DATASET_ID)
+            .order_by(AITestSetRun.run_version.desc()).limit(10).all())
+    for run in runs:
+        for row in json.loads(run.results_json or "[]"):
+            if row.get("cache_key") == cache_key and row.get("status") == "OK":
+                return row
+    return None
+
+
+def _actual(payload, text):
+    """Deterministic facts about one validated Phase 1 result; no model involved."""
+    assessment = (payload or {}).get("assessment") or {}
+    context = (payload or {}).get("context") or {}
+    relevance = (assessment.get("relevance") or {}).get("relevance") or "UNDETERMINED"
+    possible = assessment.get("possible_types") or []
+    context_types = assessment.get("context_review_types") or []
+    screening = assessment.get("screening") or {}
+    if possible:
+        violation = "POSSIBLE"
+    elif context_types or any(v == "NEEDS_CONTEXT" for v in screening.values()):
+        violation = "NEEDS_CONTEXT"
+    else:
+        violation = "NONE"
+    locations = context.get("locations") or []
+    quotes = [q for q in (assessment.get("screening_evidence") or {}).values() if isinstance(q, str)]
+    for row in locations:
+        quotes.append(row.get("quote"))
+    for row in context.get("activities") or []:
+        quotes += [row.get("quote"), row.get("activity_quote")]
+    for key in ("incident_date", "event_anchor"):
+        row = context.get(key)
+        if isinstance(row, dict):
+            quotes.append(row.get("quote"))
+    unsupported = [q for q in quotes if isinstance(q, str) and q and q not in text]
+    present = [name for name, value in (
+        ("incident_date", bool(context.get("incident_date"))),
+        ("event_anchor", bool(context.get("event_anchor"))),
+        ("locations", bool(locations)),
+        ("possible_types", bool(possible))) if value]
+    legal = ("DECLARED"
+             if (str(assessment.get("legal_status") or "NOT_ASSESSED") != "NOT_ASSESSED"
+                 or assessment.get("publication_allowed"))
+             else "NONE")
+    incident = ("ASSERTED" if (possible or context.get("incident_date")
+                               or context.get("event_anchor")) else "NOT_ASSERTED")
+    return {"relevance": relevance,
+            "violation": violation,
+            "incident": incident,
+            "geography": "REPORTED" if (locations or (payload or {}).get("location")) else "NONE",
+            "evidence": "UNSUPPORTED" if unsupported else "SUPPORTED",
+            "legal": legal,
+            "unknown_present": present,
+            "possible_types": possible,
+            "context_review_types": context_types,
+            "locations": [row.get("mention") for row in locations],
+            "unsupported_quotes": unsupported,
+            "summary_en": context.get("summary_en") or ""}
+
+
+def compare(test, expected, payload):
+    """Expected versus actual on each dimension, with an explicit status per row."""
+    actual = _actual(payload, test["snapshot"]["text_content"])
+    rows = []
+    for dimension in ("relevance", "violation", "incident", "geography", "evidence", "legal"):
+        accept = [v for v in (expected.get(dimension) or []) if v in ALLOWED[dimension]]
+        if not accept:
+            continue
+        rows.append({"dimension": dimension, "expected": accept, "actual": actual[dimension],
+                     "status": "MATCH" if actual[dimension] in accept else "MISMATCH"})
+    unknown = [v for v in (expected.get("unknown") or []) if v in ALLOWED["unknown"]]
+    if unknown:
+        offending = [name for name in actual["unknown_present"] if name in unknown]
+        rows.append({"dimension": "unknown", "expected": unknown,
+                     "actual": actual["unknown_present"],
+                     "status": "MISMATCH" if offending else "MATCH"})
+    matched = [r for r in rows if r["status"] == "MATCH"]
+    mismatched = [r for r in rows if r["status"] == "MISMATCH"]
+    return {"test_key": test["key"], "scenario": test["scenario"], "result_id": test["result_id"],
+            "dimensions": rows, "actual": actual,
+            "matched": len(matched), "mismatched": len(mismatched),
+            "correct": [r["dimension"] for r in matched],
+            "incorrect": [r["dimension"] for r in mismatched],
+            "unsupported": actual["unsupported_quotes"],
+            "should_be_unknown": [r["actual"] for r in mismatched if r["dimension"] == "unknown"]}
+
+
+def build_report(comparisons, failures=None):
+    """Deterministic round report. Suggestions need developer approval before use."""
+    totals = {}
+    for comparison in comparisons:
+        for row in comparison["dimensions"]:
+            bucket = totals.setdefault(row["dimension"], {"match": 0, "mismatch": 0})
+            bucket["match" if row["status"] == "MATCH" else "mismatch"] += 1
+    weak = [{"dimension": name, "match": counts["match"], "mismatch": counts["mismatch"]}
+            for name, counts in totals.items() if counts["mismatch"]]
+    return {"dimension_totals": totals,
+            "recurring_weaknesses": weak,
+            "correct": [{"test_key": c["test_key"], "dimensions": c["correct"]}
+                        for c in comparisons if c["correct"]],
+            "incorrect": [{"test_key": c["test_key"], "dimensions": c["incorrect"]}
+                          for c in comparisons if c["incorrect"]],
+            "missing": failures or [],
+            "unsupported": [{"test_key": c["test_key"], "quotes": c["unsupported"]}
+                            for c in comparisons if c["unsupported"]],
+            "should_be_unknown": [{"test_key": c["test_key"], "fields": c["should_be_unknown"]}
+                                  for c in comparisons if c["should_be_unknown"]],
+            "suggestions": [{"dimension": w["dimension"], "suggestion": SUGGESTIONS[w["dimension"]],
+                             "requires_developer_approval": True} for w in weak
+                            if w["dimension"] in SUGGESTIONS],
+            "note": "Deterministic field comparison only: no AI evaluator, no Phase 2, "
+                    "no legal finding. Suggested changes stay inactive until a developer "
+                    "approves them."}
+
+
+def _expectations(db):
+    rows = (db.query(AITestSetExpectation)
+            .filter(AITestSetExpectation.dataset_id == DATASET_ID).all())
+    return {row.test_key: row for row in rows}
+
+
+def _effective_expected(test, confirmed):
+    row = confirmed.get(test["key"])
+    if row is None:
+        return dict(test["expected"]), "PROVISIONAL"
+    return json.loads(row.expected_json or "{}"), "CONFIRMED"
+
+
+def _source_verification(db, test):
+    row = db.get(SocialListeningResult, test["result_id"])
+    snapshot = test["snapshot"]
+    if row is None:
+        return {"present": False, "text_matches": False, "url_matches": False,
+                "platform_matches": False}
+    return {"present": True,
+            "text_matches": (row.text_content or "") == snapshot["text_content"],
+            "url_matches": (row.canonical_url or "") == snapshot["canonical_url"],
+            "platform_matches": (row.platform or "") == snapshot["platform"]}
+
+
+def _run_summary(run):
+    comparison = json.loads(run.comparison_json or "[]")
+    return {"run_version": run.run_version, "status": run.status, "model": run.model,
+            "contract": run.contract, "requests_used": run.requests_used,
+            "cache_hits": run.cache_hits, "usage": json.loads(run.usage_json or "{}"),
+            "started_at": run.started_at.isoformat() if run.started_at else None,
+            "completed_at": run.completed_at.isoformat() if run.completed_at else None,
+            "matched": sum(c.get("matched", 0) for c in comparison),
+            "mismatched": sum(c.get("mismatched", 0) for c in comparison),
+            "tests": [{"test_key": c["test_key"],
+                       "status": "MATCH" if not c.get("incorrect") else "MISMATCH",
+                       "dimensions": {r["dimension"]: r["status"] for r in c["dimensions"]}}
+                      for c in comparison]}
+
+
+def catalog_payload(db):
+    dataset = load_dataset()
+    confirmed = _expectations(db)
+    runs = (db.query(AITestSetRun).filter(AITestSetRun.dataset_id == DATASET_ID)
+            .order_by(AITestSetRun.run_version.desc()).limit(10).all())
+    tests = []
+    for test in dataset["tests"]:
+        expected, status = _effective_expected(test, confirmed)
+        row = confirmed.get(test["key"])
+        tests.append({"key": test["key"], "label": test["label"], "result_id": test["result_id"],
+                      "scenario": test["scenario"], "platform": test["platform"],
+                      "snapshot": test["snapshot"], "expected": expected,
+                      "expected_status": status,
+                      "confirmed_by": row.confirmed_by if row else "",
+                      "confirmed_at": row.confirmed_at.isoformat() if row else None,
+                      "expected_behaviour": test["expected_behaviour"],
+                      "rationale": test["rationale"],
+                      "source": _source_verification(db, test)})
+    return {"dataset_id": dataset["dataset_id"], "dataset_version": dataset["version"],
+            "dataset_created": dataset["created_at"], "contract": CONTRACT,
+            "model": ai_provider_config.model("OPENAI_MODEL"),
+            "ground_truth_status": dataset["ground_truth_status"],
+            "note": dataset["note"],
+            "source_databases": dataset["source_databases"],
+            "enabled": _flag("BAWASLU_AI_TEST_SET_ENABLED"),
+            "provider_configured": bool(os.getenv("OPENAI_API_KEY", "").strip()),
+            "max_calls_per_run": MAX_CALLS_PER_RUN,
+            "limits": {**limits(), "daily_used": _used_today(db),
+                       "total_calls_used": _total_calls_used(db)},
+            "allowed_values": {k: list(v) for k, v in ALLOWED.items()},
+            "tests": tests,
+            "runs": [_run_summary(run) for run in runs],
+            "last_run": _run_summary(runs[0]) if runs else None,
+            "latest_comparison": json.loads(runs[0].comparison_json or "[]") if runs else [],
+            "latest_report": json.loads(runs[0].report_json or "{}") if runs else {}}
+
+
+class ExpectationRequest(BaseModel):
+    test_key: str
+    expected: dict
+    note: str = ""
+
+
+class RunRequest(BaseModel):
+    confirm_ai_cost: bool = False
+    test_keys: list[str] | None = None
+    use_cache: bool = True
+
+
+@router.get("/catalog")
+def catalog(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    require_national_admin(db, user)
+    return catalog_payload(db)
+
+
+@router.post("/expectations")
+def save_expectation(body: ExpectationRequest, user: User = Depends(current_user),
+                     db: Session = Depends(get_db)):
+    """Record a developer-confirmed expectation. Never calls the provider."""
+    require_national_admin(db, user)
+    dataset = load_dataset()
+    if body.test_key not in {t["key"] for t in dataset["tests"]}:
+        raise HTTPException(404, "Unknown test case")
+    expected = {}
+    for dimension, values in body.expected.items():
+        if dimension not in ALLOWED:
+            raise HTTPException(422, "Unknown expected dimension")
+        if not isinstance(values, list) or any(v not in ALLOWED[dimension] for v in values):
+            raise HTTPException(422, "Invalid expected value for " + dimension)
+        expected[dimension] = values
+    if not expected.get("relevance"):
+        raise HTTPException(422, "A relevance expectation is required")
+    row = (db.query(AITestSetExpectation)
+           .filter(AITestSetExpectation.dataset_id == DATASET_ID,
+                   AITestSetExpectation.test_key == body.test_key).first())
+    if row is None:
+        row = AITestSetExpectation(dataset_id=DATASET_ID, test_key=body.test_key)
+        db.add(row)
+    row.expected_json = json.dumps(expected, ensure_ascii=False)
+    row.status = "CONFIRMED"
+    row.note = body.note[:2000]
+    row.confirmed_by = getattr(user, "email", "") or str(user.id)
+    row.confirmed_at = datetime.utcnow()
+    row.updated_at = datetime.utcnow()
+    db.commit()
+    return {"test_key": body.test_key, "expected": expected, "status": "CONFIRMED"}
+
+
+def run_test_set(db, user, body, send_factory=None):
+    """Run Phase 1 over the selected test posts, then compare and persist one run."""
+    require_national_admin(db, user)
+    if not _flag("BAWASLU_AI_TEST_SET_ENABLED"):
+        raise HTTPException(404, "AI test set is disabled for this environment")
+    if body.confirm_ai_cost is not True:
+        raise HTTPException(400, "Explicit AI cost confirmation required")
+    dataset = load_dataset()
+    known = [t["key"] for t in dataset["tests"]]
+    chosen = body.test_keys or known
+    if any(key not in known for key in chosen):
+        raise HTTPException(422, "Unknown test case")
+    if not chosen:
+        raise HTTPException(422, "No test case selected")
+    if len(chosen) > MAX_CALLS_PER_RUN:
+        raise HTTPException(422, "A run is limited to five provider requests")
+    limits_now = limits()
+    if _used_today(db) >= limits_now["daily_runs"]:
+        raise HTTPException(429, "Daily paid-round limit reached; no AI request made")
+    model = ai_provider_config.model("OPENAI_MODEL")
+    confirmed = _expectations(db)
+    sender = None
+    started = datetime.utcnow()
+    results, comparisons = [], []
+    calls = hits = 0
+    usage = {"input_tokens": 0, "output_tokens": 0, "usage_reported": True,
+             "cost_usd": 0.0, "cost_status": "REPORTED"}
+    for test in dataset["tests"]:
+        if test["key"] not in chosen:
+            continue
+        text = test["snapshot"]["text_content"]
+        key = _cache_key(test, model)
+        cached = _cached_result(db, key) if body.use_cache else None
+        if cached:
+            row = {"test_key": test["key"], "result_id": test["result_id"], "status": "OK",
+                   "cache_key": key, "cache_hit": True, "attempts": cached.get("attempts"),
+                   "usage": cached.get("usage"), "error": None, "result": cached.get("result")}
+            hits += 1
+        elif calls >= MAX_CALLS_PER_RUN or not _reserve(db, user, test["key"], model):
+            row = {"test_key": test["key"], "result_id": test["result_id"],
+                   "status": "NOT_RUN", "cache_key": key, "cache_hit": False,
+                   "attempts": 0, "usage": None, "error": "BUDGET_EXHAUSTED", "result": None}
+        else:
+            if sender is None:
+                if send_factory is None:
+                    sender = layer_sender()
+                else:
+                    sender = send_factory()
+            out = run_layer1(text, sender, max_attempts=1)
+            calls += 1
+            if out.get("usage"):
+                reported = out["usage"].get("usage_reported")
+                usage["input_tokens"] += out["usage"].get("input_tokens") or 0
+                usage["output_tokens"] += out["usage"].get("output_tokens") or 0
+                if not reported:
+                    usage["usage_reported"] = False
+                if out["usage"].get("cost_usd") is None:
+                    usage["cost_usd"] = None
+                    usage["cost_status"] = out["usage"].get("cost_status") or "NOT_REPORTED_BY_PROVIDER"
+                elif usage["cost_usd"] is not None:
+                    usage["cost_usd"] += out["usage"]["cost_usd"]
+            row = {"test_key": test["key"], "result_id": test["result_id"],
+                   "status": "OK" if out.get("ok") else "FAILED", "cache_key": key,
+                   "cache_hit": False, "attempts": out.get("attempts"),
+                   "usage": out.get("usage"), "error": out.get("detail") or out.get("error"),
+                   "result": (out.get("result") or None) if out.get("ok") else None}
+        results.append(row)
+        if row["status"] == "OK":
+            expected, expected_status = _effective_expected(test, confirmed)
+            comparison = compare(test, expected, row["result"])
+            comparison["expected_status"] = expected_status
+            comparisons.append(comparison)
+    if usage["input_tokens"] == 0 and usage["output_tokens"] == 0:
+        usage["usage_reported"] = False
+    status = ("COMPLETED" if len(comparisons) == len(results) else
+              "FAILED" if not comparisons else "PARTIAL")
+    report = build_report(comparisons,
+                          [{"test_key": row["test_key"], "error": row["error"]}
+                           for row in results if row["status"] != "OK"])
+    version = 1 + (db.query(AITestSetRun).filter(AITestSetRun.dataset_id == DATASET_ID).count())
+    run = AITestSetRun(dataset_id=DATASET_ID, run_version=version, contract=CONTRACT, model=model,
+                       status=status, requests_used=calls, cache_hits=hits,
+                       usage_json=json.dumps(usage), results_json=json.dumps(results),
+                       comparison_json=json.dumps(comparisons, ensure_ascii=False),
+                       report_json=json.dumps(report, ensure_ascii=False),
+                       actor_id=str(user.id), actor_name=getattr(user, "email", "") or "",
+                       started_at=started, completed_at=datetime.utcnow())
+    db.add(run)
+    db.commit()
+    return {"run_version": version, "status": status, "contract": CONTRACT, "model": model,
+            "requests_used": calls, "cache_hits": hits, "usage": usage,
+            "results": results, "comparison": comparisons, "report": report}
+
+
+@router.post("/run")
+def run(body: RunRequest, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return run_test_set(db, user, body)

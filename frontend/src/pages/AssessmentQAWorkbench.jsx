@@ -73,6 +73,7 @@ export default function AssessmentQAWorkbench(){
       <button data-testid="assessment-try-free-example" className={secondary} disabled={!!busy} onClick={preview}>{busy==='demo'?'Checking…':selected.id==='approved-override'?'Test correction rules (free)':'Preview example (free)'}</button>
      </div>
      <p className="text-xs text-slate-600">Running AI assessment on saved posts happens in Social Listening → a project → Collected posts, where officers select the posts and confirm the cost.</p>
+     <p className="text-xs text-slate-600">Testing the real Phase 1 model on five saved posts is in the <Link className="font-semibold underline text-[#851b29]" to="/administration/assessment-qa/test-set">five-post test set V1</Link>.</p>
     </section>}
     {result&&<section data-testid="assessment-qa-results" aria-live="polite" className={panel+' space-y-4'}>
      <h2 className="font-semibold">4. What did the assessment get right or wrong?</h2>

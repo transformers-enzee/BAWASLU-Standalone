@@ -32,6 +32,7 @@ from .smart_radar_synthesis import router as smart_radar_synthesis_router
 from .smart_radar_qa import router as smart_radar_qa_router
 from .intelligence_assessment_qa import router as intelligence_assessment_qa_router
 from .intelligence_assessment_live_qa import router as intelligence_assessment_live_qa_router
+from .ai_test_set_v1 import router as ai_test_set_v1_router
 from .smart_radar_calibration import router as smart_radar_calibration_router
 from .smart_radar_qa_v2 import router as smart_radar_qa_v2_router
 from .smart_radar_qa_tuning import router as smart_radar_qa_tuning_router
@@ -105,6 +106,7 @@ app.include_router(smart_radar_synthesis_router)
 app.include_router(smart_radar_qa_router)
 app.include_router(intelligence_assessment_qa_router)
 app.include_router(intelligence_assessment_live_qa_router)
+app.include_router(ai_test_set_v1_router)
 app.include_router(smart_radar_calibration_router)
 app.include_router(smart_radar_qa_v2_router)
 app.include_router(smart_radar_qa_tuning_router)

@@ -675,6 +675,47 @@ class GovernanceInsight(Base):
     reviewed_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
 
 
+class AITestSetExpectation(Base):
+    """Developer-confirmed expected answer for one BAWASLU_AI_TEST_SET_V1 post.
+
+    The frozen post snapshot lives in the bundled dataset file; only the human
+    expectation is editable here, so a test run never depends on a mutable row.
+    """
+    __tablename__ = 'ai_test_set_expectations'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    dataset_id: Mapped[str] = mapped_column(String(64), default='BAWASLU_AI_TEST_SET_V1', index=True)
+    test_key: Mapped[str] = mapped_column(String(16), nullable=False)
+    expected_json: Mapped[str] = mapped_column(Text, default='{}', nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default='CONFIRMED', nullable=False)
+    note: Mapped[str] = mapped_column(Text, default='')
+    confirmed_by: Mapped[str] = mapped_column(String(128), default='')
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    __table_args__=(UniqueConstraint('dataset_id','test_key',name='uq_ai_test_set_expectation'),)
+
+
+class AITestSetRun(Base):
+    """One developer-triggered Phase 1 test run over the BAWASLU_AI_TEST_SET_V1 posts."""
+    __tablename__ = 'ai_test_set_runs'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    dataset_id: Mapped[str] = mapped_column(String(64), default='BAWASLU_AI_TEST_SET_V1', index=True)
+    run_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    contract: Mapped[str] = mapped_column(String(64), default='')
+    model: Mapped[str] = mapped_column(String(100), default='')
+    status: Mapped[str] = mapped_column(String(32), default='COMPLETED', nullable=False)
+    requests_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cache_hits: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    usage_json: Mapped[str] = mapped_column(Text, default='{}')
+    results_json: Mapped[str] = mapped_column(Text, default='[]')
+    comparison_json: Mapped[str] = mapped_column(Text, default='[]')
+    report_json: Mapped[str] = mapped_column(Text, default='{}')
+    actor_id: Mapped[str] = mapped_column(String(128), default='')
+    actor_name: Mapped[str] = mapped_column(String(255), default='')
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    completed_at: Mapped[datetime|None] = mapped_column(DateTime, nullable=True)
+    __table_args__=(UniqueConstraint('dataset_id','run_version',name='uq_ai_test_set_run_version'),)
+
+
 class ElectoralBriefingCache(Base):
     """One durable result per authorized geographic selection plus a global lease/budget."""
     __tablename__ = "electoral_briefing_cache"

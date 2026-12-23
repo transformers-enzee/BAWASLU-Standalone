@@ -1,0 +1,220 @@
+"""BAWASLU_AI_TEST_SET_V1: frozen snapshots, deterministic comparison, spend caps."""
+import json
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app import ai_test_set_v1 as ts
+from app.db import Base
+from app.models import AITestSetRun, AuditEvent
+
+
+@pytest.fixture()
+def db():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                           poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    session = Session(engine)
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+@pytest.fixture()
+def admin(monkeypatch):
+    monkeypatch.setattr(ts, "require_national_admin", lambda db, user: {"role": "National Administrator"})
+    monkeypatch.setenv("BAWASLU_AI_TEST_SET_ENABLED", "1")
+    monkeypatch.setenv("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", "5")
+    monkeypatch.setenv("BAWASLU_AI_TEST_SET_TOTAL_CALL_LIMIT", "20")
+
+    class User:
+        id = 1
+        email = "developer@example.test"
+
+    return User()
+
+
+def _payload():
+    return {"assessment": {"relevance": {"relevance": "RELEVANT"},
+                           "screening": {}, "possible_types": [], "context_review_types": [],
+                           "screening_evidence": {}},
+            "context": {"locations": [], "activities": [], "incident_date": None,
+                        "event_anchor": None, "summary_en": "Post discusses money politics."}}
+
+
+def _fake_run(text, send, cache=None, system_prompt=None, max_attempts=2):
+    assert max_attempts == 1, "the test set must never spend a repair request"
+    return {"ok": True, "contract": ts.CONTRACT, "error": None, "detail": None,
+            "usage": {"input_tokens": 900, "output_tokens": 300, "usage_reported": True,
+                      "cost_usd": 0.01, "cost_status": "REPORTED"},
+            "result": _payload(), "layer": {}, "attempts": 1}
+
+
+def test_dataset_holds_the_five_verified_snapshots():
+    dataset = ts.load_dataset()
+    assert dataset["dataset_id"] == "BAWASLU_AI_TEST_SET_V1"
+    assert [t["key"] for t in dataset["tests"]] == ["T01", "T02", "T03", "T04", "T05"]
+    assert [t["result_id"] for t in dataset["tests"]] == [8709, 8811, 8569, 8356, 8366]
+    texts = {t["key"]: t["snapshot"]["text_content"] for t in dataset["tests"]}
+    assert texts["T04"] == "Say NO to money politics!"
+    assert texts["T05"] == "serangan fajar 😃✌🏼"
+    assert "Voting Rahasia MPR" in texts["T01"]
+    assert "serangan fajar" in texts["T02"] and "milklove" in texts["T02"]
+    assert "serangan fajar" in texts["T03"]
+    for test in dataset["tests"]:
+        assert test["snapshot"]["canonical_url"].startswith("http")
+        assert test["snapshot"]["content_fingerprint"]
+        assert test["expected"]["relevance"]
+        assert test["expected_behaviour"]
+
+
+def test_compare_reports_correct_and_wrong_dimensions():
+    dataset = ts.load_dataset()
+    test = next(t for t in dataset["tests"] if t["key"] == "T05")
+    expected = {"relevance": ["UNDETERMINED"], "violation": ["NONE"],
+                "incident": ["NOT_ASSERTED"], "geography": ["NONE"],
+                "evidence": ["SUPPORTED"], "unknown": ["locations", "possible_types"]}
+    comparison = ts.compare(test, expected, _payload())
+    status = {row["dimension"]: row["status"] for row in comparison["dimensions"]}
+    assert status["relevance"] == "MISMATCH"
+    assert status["violation"] == "MATCH"
+    assert status["geography"] == "MATCH"
+    assert status["unknown"] == "MATCH"
+    assert comparison["incorrect"] == ["relevance"]
+    assert comparison["unsupported"] == []
+
+
+def test_compare_flags_an_invented_location_and_unsupported_quote():
+    dataset = ts.load_dataset()
+    test = next(t for t in dataset["tests"] if t["key"] == "T04")
+    payload = _payload()
+    payload["context"]["locations"] = [{"mention": "Jakarta", "quote": "di Jakarta", "role": "event",
+                                       "province": ""}]
+    comparison = ts.compare(test, test["expected"], payload)
+    status = {row["dimension"]: row["status"] for row in comparison["dimensions"]}
+    assert status["geography"] == "MISMATCH"
+    assert status["unknown"] == "MISMATCH"
+    assert status["evidence"] == "MISMATCH"
+    assert comparison["unsupported"] == ["di Jakarta"]
+
+
+def test_compare_flags_a_declared_legal_conclusion():
+    dataset = ts.load_dataset()
+    test = next(t for t in dataset["tests"] if t["key"] == "T03")
+    payload = _payload()
+    payload["assessment"]["legal_status"] = "VIOLATION_ESTABLISHED"
+    comparison = ts.compare(test, test["expected"], payload)
+    status = {row["dimension"]: row["status"] for row in comparison["dimensions"]}
+    assert status["legal"] == "MISMATCH"
+    assert "legal" in comparison["incorrect"]
+
+
+def test_report_lists_recurring_weakness_and_requires_approval():
+    comparison = {"test_key": "T01", "scenario": "", "result_id": 8709,
+                  "dimensions": [{"dimension": "relevance", "expected": ["RELEVANT"],
+                                  "actual": "IRRELEVANT", "status": "MISMATCH"}],
+                  "actual": {"unsupported_quotes": []}, "matched": 0, "mismatched": 1,
+                  "correct": [], "incorrect": ["relevance"], "unsupported": [],
+                  "should_be_unknown": []}
+    report = ts.build_report([comparison])
+    assert report["recurring_weaknesses"][0]["dimension"] == "relevance"
+    assert report["suggestions"][0]["requires_developer_approval"] is True
+
+
+def test_switch_defaults_on_and_only_an_explicit_off_value_disables_it(monkeypatch):
+    monkeypatch.delenv("BAWASLU_AI_TEST_SET_ENABLED", raising=False)
+    assert ts._flag("BAWASLU_AI_TEST_SET_ENABLED") is True
+    monkeypatch.setenv("BAWASLU_AI_TEST_SET_ENABLED", "off")
+    assert ts._flag("BAWASLU_AI_TEST_SET_ENABLED") is False
+
+
+def test_run_is_disabled_by_an_explicit_off_switch(db, admin, monkeypatch):
+    monkeypatch.setenv("BAWASLU_AI_TEST_SET_ENABLED", "0")
+    with pytest.raises(HTTPException) as exc:
+        ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=True))
+    assert exc.value.status_code == 404
+    assert db.query(AuditEvent).count() == 0
+
+
+def test_run_requires_explicit_cost_confirmation(db, admin):
+    with pytest.raises(HTTPException) as exc:
+        ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=False))
+    assert exc.value.status_code == 400
+    assert db.query(AuditEvent).count() == 0
+
+
+def test_save_expectation_validates_values_and_records_the_developer(db, admin):
+    with pytest.raises(HTTPException) as bad_value:
+        ts.save_expectation(ts.ExpectationRequest(test_key="T01", expected={"relevance": ["MAYBE"]}),
+                            user=admin, db=db)
+    assert bad_value.value.status_code == 422
+    with pytest.raises(HTTPException) as unknown_case:
+        ts.save_expectation(ts.ExpectationRequest(test_key="T99", expected={"relevance": ["RELEVANT"]}),
+                            user=admin, db=db)
+    assert unknown_case.value.status_code == 404
+    saved = ts.save_expectation(
+        ts.ExpectationRequest(test_key="T01",
+                              expected={"relevance": ["RELEVANT"], "violation": ["NONE", "NEEDS_CONTEXT"]}),
+        user=admin, db=db)
+    assert saved["status"] == "CONFIRMED"
+    catalog = ts.catalog_payload(db)
+    t01 = next(t for t in catalog["tests"] if t["key"] == "T01")
+    assert t01["expected_status"] == "CONFIRMED"
+    assert t01["confirmed_by"] == "developer@example.test"
+    assert t01["expected"] == {"relevance": ["RELEVANT"], "violation": ["NONE", "NEEDS_CONTEXT"]}
+
+
+def test_run_spends_one_call_per_post_then_reuses_the_cache(db, admin, monkeypatch):
+    monkeypatch.setattr(ts, "run_layer1", _fake_run)
+    first = ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=True),
+                            send_factory=lambda: (lambda messages: {}))
+    assert first["requests_used"] == 5
+    assert first["cache_hits"] == 0
+    assert first["usage"]["input_tokens"] == 4500
+    assert first["run_version"] == 1
+    assert len(first["comparison"]) == 5
+    assert db.query(AuditEvent).filter(AuditEvent.subject_type == ts.AUDIT_KIND).count() == 5
+
+    second = ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=True),
+                             send_factory=lambda: (lambda messages: {}))
+    assert second["requests_used"] == 0
+    assert second["cache_hits"] == 5
+    assert second["run_version"] == 2
+    assert db.query(AuditEvent).filter(AuditEvent.subject_type == ts.AUDIT_KIND).count() == 5
+    assert ts._used_today(db) == 1, "a fully cached round must not consume the paid allowance"
+    saved = db.query(AITestSetRun).order_by(AITestSetRun.run_version).all()
+    assert json.loads(saved[0].results_json)[0]["cache_key"] == \
+        json.loads(saved[1].results_json)[0]["cache_key"]
+
+
+def test_run_respects_the_daily_run_ceiling(db, admin, monkeypatch):
+    monkeypatch.setattr(ts, "run_layer1", _fake_run)
+    monkeypatch.setenv("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", "1")
+    ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=True),
+                    send_factory=lambda: (lambda messages: {}))
+    with pytest.raises(HTTPException) as exc:
+        ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=True),
+                        send_factory=lambda: (lambda messages: {}))
+    assert exc.value.status_code == 429
+    assert db.query(AuditEvent).filter(AuditEvent.subject_type == ts.AUDIT_KIND).count() == 5
+
+
+def test_run_records_a_provider_failure_without_retrying(db, admin, monkeypatch):
+    calls = []
+
+    def failing(text, send, cache=None, system_prompt=None, max_attempts=2):
+        calls.append(text)
+        return {"ok": False, "contract": ts.CONTRACT, "error": "HTTPStatusError",
+                "detail": "provider rejected request", "usage": None, "layer": None, "attempts": 0}
+
+    monkeypatch.setattr(ts, "run_layer1", failing)
+    out = ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=True, test_keys=["T04"]),
+                          send_factory=lambda: (lambda messages: {}))
+    assert calls == ["Say NO to money politics!"]
+    assert out["status"] == "FAILED"
+    assert out["results"][0]["error"] == "provider rejected request"
+    assert out["requests_used"] == 1

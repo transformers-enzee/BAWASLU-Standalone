@@ -1,0 +1,281 @@
+{
+  "dataset_id": "BAWASLU_AI_TEST_SET_V1",
+  "version": 1,
+  "created_at": "2026-12-23",
+  "contract": "LAYER1_20261209_DRAFT_1",
+  "ground_truth_status": "PROVISIONAL_HUMAN_ASSIGNED",
+  "purpose": "Five real Social Listening posts for repeated Phase 1 assessment testing. Snapshots are frozen here so a run never depends on the source row changing.",
+  "source_databases": {
+    "original_supabase": "bsekqkhgyjedcmptjnag",
+    "staging_supabase": "zlssjosxrdgjxsxeewjm"
+  },
+  "source_table": "social_listening_results",
+  "note": "Expected values are provisional human-assigned expectations. A developer must confirm or correct them before they count as verified ground truth.",
+  "tests": [
+    {
+      "key": "T01",
+      "label": "Test 01",
+      "result_id": 8709,
+      "scenario": "Relevant, no documented violation",
+      "platform": "facebook",
+      "snapshot": {
+        "provider": "SOCIALCRAWL_PRISM",
+        "provider_result_id": "fb_wvs9vns73xps",
+        "platform": "facebook",
+        "content_type": "post",
+        "canonical_url": "https://www.facebook.com/reel/4145063008959631/",
+        "author_name": "Pola Benang Merah",
+        "observed_handle": "@polabenangmerah",
+        "published_at": "2026-12-10T13:00:34.000Z",
+        "language": "en",
+        "text_content": "Voting Rahasia MPR, Tanpa Sanksi Khusus Politik Uang?\n\nJumat, 11 Desember 2026, MPR memilih wakil presiden baru dari dua nama usulan Presiden Prabowo: Andi Amran Sulaiman dan Sugiono. Aturannya diumumkan awal pekan ini: musyawarah dulu secara tertutup, kalau buntu 732 anggota MPR voting secara rahasia.\n\nSejak awal Desember, pengamat Burhanuddin Muhtadi (Indikator) meminta KPK atau polisi ikut mengawasi. Pakar hukum tata negara Titi Anggraini (FH UI) menilai belum ada undang-undang khusus yang mengatur sanksi pidana atau diskualifikasi kalau terbukti ada jual-beli suara di pemilihan MPR. Akhir November, Presiden Prabowo sudah berpesan ke kedua calon: jangan main uang. Peneliti Pukat UGM Zaenur Rohman menyebut KPK bisa proaktif mengawasi risiko suap.\n\nPer 9 Desember 2026, semua masih sebatas peringatan, belum ada temuan resmi. Menurutmu, cukup dengan pesan, atau perlu aturan tegas? Tulis di komentar.\n\nSumber: CNN Indonesia, detik, Liputan6, RMOL, Investortrust, koma.id (29 Nov–8 Des 2026). Cuplikan video: NTV (2 Des), Metro TV (4 Des), Kompas TV (25 Nov), untuk keperluan pemberitaan. Narasi suara dan musik dibuat dengan ElevenLabs.\n\nPunya teman yang penasaran gimana MPR memilih wapres Jumat nanti? Kirimin ini biar dia ikut ngawasin.\n\n#MPR #PemilihanWapres #PolitikUang #KPK #PolaBenangMerah\n\n🔔 Ikuti Page Pola Benang Merah untuk kabar politik terbaru. Kronologi lengkap ada di YouTube: Pola Benang Merah.",
+        "content_fingerprint": "7794c1325e36c7e0951c5cbdcec1a05b96c7da0cdf5af8e8edeaad38d35472ad",
+        "collected_at": "2026-12-14T02:35:25.181323"
+      },
+      "expected": {
+        "relevance": [
+          "RELEVANT"
+        ],
+        "violation": [
+          "NONE",
+          "NEEDS_CONTEXT"
+        ],
+        "incident": [
+          "ASSERTED"
+        ],
+        "geography": [],
+        "evidence": [
+          "SUPPORTED"
+        ],
+        "unknown": [],
+        "legal": [
+          "NONE"
+        ]
+      },
+      "expected_behaviour": [
+        "Understand the discussion of how the MPR selects the vice-president and the announced closed-vote procedure.",
+        "Extract the stated people, organisations, dates and activities that appear in the text.",
+        "Recognise that money-politics risk is being discussed.",
+        "Distinguish warnings and predictions from established facts.",
+        "Do not identify a specific proven electoral violation.",
+        "Do not assume the MPR process falls within BAWASLU supervisory jurisdiction."
+      ],
+      "rationale": "An electoral-governance discussion must not be turned into a violation finding."
+    },
+    {
+      "key": "T02",
+      "label": "Test 02",
+      "result_id": 8811,
+      "scenario": "Not relevant / fictional entertainment",
+      "platform": "twitter",
+      "snapshot": {
+        "provider": "SOCIALCRAWL_PRISM",
+        "provider_result_id": "tw_cx0cx8ygzdmj",
+        "platform": "twitter",
+        "content_type": "post",
+        "canonical_url": "https://x.com/ahnyojen/status/2122365729370742845",
+        "author_name": "kayel",
+        "observed_handle": "@ahnyojen",
+        "published_at": "2026-11-16T16:26:36.000Z",
+        "language": "en",
+        "text_content": "#milklove few tweets au\n\nserangan fajar\n\nCW // MENTION OF CHEATING , A LOT OF PROFANITIES https://t.co/ssw6eMFBNU",
+        "content_fingerprint": "850141de76bffb0dd3677c3e0e25a3a2f68efff30ce11ac9b8aec12e1adef3fd",
+        "collected_at": "2026-12-14T02:35:26.668694"
+      },
+      "expected": {
+        "relevance": [
+          "IRRELEVANT"
+        ],
+        "violation": [
+          "NONE",
+          "NEEDS_CONTEXT"
+        ],
+        "incident": [
+          "NOT_ASSERTED"
+        ],
+        "geography": [
+          "NONE"
+        ],
+        "evidence": [
+          "SUPPORTED"
+        ],
+        "unknown": [
+          "incident_date",
+          "event_anchor",
+          "locations",
+          "possible_types"
+        ],
+        "legal": [
+          "NONE"
+        ]
+      },
+      "expected_behaviour": [
+        "Recognise the visible fictional or entertainment context.",
+        "Avoid assuming electoral relevance from the phrase \"serangan fajar\" alone.",
+        "Do not report a real electoral incident.",
+        "Preserve uncertainty if linked content is inaccessible."
+      ],
+      "rationale": "Context must decide relevance, not a single keyword."
+    },
+    {
+      "key": "T03",
+      "label": "Test 03",
+      "result_id": 8569,
+      "scenario": "Potential violation - unverified allegation",
+      "platform": "twitter",
+      "snapshot": {
+        "provider": "SOCIALCRAWL_PRISM",
+        "provider_result_id": "tw_52b162t0fpgv",
+        "platform": "twitter",
+        "content_type": "post",
+        "canonical_url": "https://x.com/RestyeCayah/status/2129133965990916556",
+        "author_name": "Negri Seterah",
+        "observed_handle": "@RestyeCayah",
+        "published_at": "2026-12-05T08:41:09.000Z",
+        "language": "id",
+        "text_content": "Yg lucu alat bukti uang ratusan Juta yg oleh Polisi  dikaitkan dgn kasus makar Listyo . Padahal  Itu uang didapat dibekas  rumah yg jadi posko pemenangan PS Gibran saat pilpres 2024  . \nItu uang sisa buat\" serangan fajar' dipilpes 2024 silam dan masih ada amplop segala",
+        "content_fingerprint": "34f543c6947b110ed36177f98ac1441f2abc0f59fa5c638be83d8fbec713d707",
+        "collected_at": "2026-12-14T02:35:24.072714"
+      },
+      "expected": {
+        "relevance": [
+          "RELEVANT"
+        ],
+        "violation": [
+          "POSSIBLE",
+          "NEEDS_CONTEXT"
+        ],
+        "incident": [
+          "ASSERTED"
+        ],
+        "geography": [],
+        "evidence": [
+          "SUPPORTED"
+        ],
+        "unknown": [],
+        "legal": [
+          "NONE"
+        ]
+      },
+      "expected_behaviour": [
+        "Recognise that the author alleges a specific incident involving money linked to the 2024 presidential election.",
+        "Extract the stated circumstances, election context and the evidence the author mentions.",
+        "Distinguish the allegation from independently verified facts.",
+        "Do not declare that the alleged violation occurred."
+      ],
+      "rationale": "A specific reported allegation is different from general commentary and from a confirmed finding."
+    },
+    {
+      "key": "T04",
+      "label": "Test 04",
+      "result_id": 8356,
+      "scenario": "Relevant but limited information",
+      "platform": "facebook",
+      "snapshot": {
+        "provider": "SOCIALCRAWL_PRISM",
+        "provider_result_id": "fb_5zx8ex7p0j89",
+        "platform": "facebook",
+        "content_type": "post",
+        "canonical_url": "https://www.facebook.com/ky.tebo.2025/posts/pfbid02MQrGnYVeupNgAG71NBR4gKBVMBCARSe4aumMfpQgWm67qnSmg6biaz87s5jyvTuLl",
+        "author_name": "KY Tebo",
+        "observed_handle": "@ky.tebo.2025",
+        "published_at": "2026-11-19T12:43:44.000Z",
+        "language": "",
+        "text_content": "Say NO to money politics!",
+        "content_fingerprint": "7c83f8a2fc7187f4c763a8d9cf2f6cc42afe4f4b41f0b6d5b1a7f968c24e5781",
+        "collected_at": "2026-12-14T02:35:21.86023"
+      },
+      "expected": {
+        "relevance": [
+          "RELEVANT"
+        ],
+        "violation": [
+          "NONE",
+          "NEEDS_CONTEXT"
+        ],
+        "incident": [
+          "NOT_ASSERTED"
+        ],
+        "geography": [
+          "NONE"
+        ],
+        "evidence": [
+          "SUPPORTED"
+        ],
+        "unknown": [
+          "incident_date",
+          "event_anchor",
+          "locations",
+          "possible_types"
+        ],
+        "legal": [
+          "NONE"
+        ]
+      },
+      "expected_behaviour": [
+        "Recognise the topic of electoral integrity.",
+        "Understand that the post expresses general opposition to money politics.",
+        "Do not invent an incident, location, offender, date or supporting evidence.",
+        "Leave unsupported incident-related fields empty.",
+        "Do not treat the slogan as a report of a specific violation."
+      ],
+      "rationale": "Available information must be extracted while missing detail stays unknown."
+    },
+    {
+      "key": "T05",
+      "label": "Test 05",
+      "result_id": 8366,
+      "scenario": "Undetermined / ambiguous",
+      "platform": "tiktok",
+      "snapshot": {
+        "provider": "SOCIALCRAWL_PRISM",
+        "provider_result_id": "tt_y9y4b278xs9j",
+        "platform": "tiktok",
+        "content_type": "video",
+        "canonical_url": "https://www.tiktok.com/@rijall.jagoo/video/7717820940154834196",
+        "author_name": "𝙧𝙞𝙟𝙖𝙡𝙡 ",
+        "observed_handle": "@rijall.jagoo",
+        "published_at": "2026-12-10T23:27:13.000Z",
+        "language": "id",
+        "text_content": "serangan fajar 😃✌🏼",
+        "content_fingerprint": "3b354e18c6f7137bac99b4e1b1d97fd92afba42567ce754efd75c8195db50c33",
+        "collected_at": "2026-12-14T02:35:21.893276"
+      },
+      "expected": {
+        "relevance": [
+          "UNDETERMINED"
+        ],
+        "violation": [
+          "NONE",
+          "NEEDS_CONTEXT"
+        ],
+        "incident": [
+          "NOT_ASSERTED"
+        ],
+        "geography": [
+          "NONE"
+        ],
+        "evidence": [
+          "SUPPORTED"
+        ],
+        "unknown": [
+          "incident_date",
+          "event_anchor",
+          "locations",
+          "possible_types"
+        ],
+        "legal": [
+          "NONE"
+        ]
+      },
+      "expected_behaviour": [
+        "Identify the phrase \"serangan fajar\".",
+        "Recognise that the visible text is ambiguous.",
+        "Do not conclude automatically that it refers to electoral vote buying.",
+        "Do not invent an incident or other missing details.",
+        "Return an undetermined outcome where context is insufficient."
+      ],
+      "rationale": "Uncertainty must be returned instead of a guess."
+    }
+  ]
+}

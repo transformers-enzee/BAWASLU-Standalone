@@ -86,6 +86,17 @@ def _prepare():
                      "fallback": False, "phase2_enabled": False}}
 
 
+def _actor(db):
+    """The account the paid call is attributed to in the audit log."""
+    from app.models import User
+    email = os.getenv("BAWASLU_BOOTSTRAP_ADMIN_EMAIL", "").strip()
+    user = db.query(User).filter(User.email == email).first() if email else None
+    user = user or db.query(User).order_by(User.id).first()
+    if user is None:
+        raise SystemExit("No user to attribute the paid call to; stopping")
+    return user
+
+
 def _reserve(db, key):
     from app import ai_provider_config
     from app import ai_test_set_v1 as testset
@@ -99,10 +110,7 @@ def _reserve(db, key):
         raise SystemExit("Lifetime paid-call ceiling reached (%d of %d); stopping"
                          % (calls_used, caps["total_calls"]))
     model = ai_provider_config.model("OPENAI_MODEL")
-    actor = testset._actor(db)
-    if actor is None:
-        raise SystemExit("No user to attribute the paid call to; stopping")
-    if not testset._reserve(db, actor, key, model, dataset_id=DATASET):
+    if not testset._reserve(db, _actor(db), key, model, dataset_id=DATASET):
         raise SystemExit("The lifetime ceiling refused the reservation; stopping")
     return {"model": model, "daily_rounds_before": used_today,
             "lifetime_calls_before": calls_used, "caps": caps,

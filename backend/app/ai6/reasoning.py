@@ -6,7 +6,7 @@ the BAWASLU topic. Retry once on a strongly detected wrong-language draft.
 import json
 
 from .language import preferred_language, strongly_mismatched
-from . import legal, presentation, recovery, verification
+from . import legal, presentation, procedure, recovery, verification
 
 
 def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
@@ -77,8 +77,10 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "response_language_required": language,
         "presentation_contract": contract,
         "prior_conversation_not_independent_evidence": list(history)[-7:],
-        "sources": legal.enrich_model_packet(
-            cfg, sources, engine.model_sources(cfg, sources)),
+        "sources": procedure.enrich_model_packet(
+            cfg, sources,
+            legal.enrich_model_packet(
+                cfg, sources, engine.model_sources(cfg, sources))),
         "approval_required": True,
     }
     request = {"model": model, "store": False, "max_output_tokens": 6500,
@@ -99,18 +101,24 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         return raw, "COMPLETE"
 
     def legal_source_recovery(report):
-        # Rare last resort after two failed source checks: conservatively
-        # surface duties directly attested in READ official passages.
-        # Never re-label this as an independently model-verified legal ruling.
-        overview = legal.read_source_outline(
-            cfg["question"], sources, language)
+        # Last resort after two failed source checks. Recover only concrete
+        # duties or procedural stages actually evidenced by READ official
+        # Bawaslu passages. Never treat this as model-verified legal advice.
+        overview = legal.read_source_outline(cfg["question"], sources, language)
+        status = "SOURCE_BOUNDED_OFFICIAL_OVERVIEW"
+        basis = "literal_duty_signals_in_read_official_passages"
+        if overview is None:
+            overview = procedure.read_source_process(
+                cfg["question"], sources, language)
+            status = "SOURCE_BOUNDED_OFFICIAL_PROCEDURE"
+            basis = "literal_procedure_signals_in_read_official_passages"
         if overview is None:
             return None
         cfg["source_verification"] = {
             **report,
-            "status": "SOURCE_BOUNDED_OFFICIAL_OVERVIEW",
+            "status": status,
             "correction_attempted": True,
-            "recovery_basis": "literal_duty_signals_in_read_official_passages",
+            "recovery_basis": basis,
             "independently_model_verified": False,
         }
         return overview

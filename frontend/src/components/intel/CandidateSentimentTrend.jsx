@@ -150,7 +150,7 @@ export default function CandidateSentimentTrend({
   {!hasData&&<p className="mt-2 text-xs text-slate-500">{copy.none}</p>}
   <style>{'.candidate-sentiment-scroll{scrollbar-width:none;-ms-overflow-style:none}.candidate-sentiment-scroll::-webkit-scrollbar{display:none;width:0;height:0}'}</style>
   <div className="candidate-sentiment-scroll mt-3 w-full overflow-x-auto rounded-lg border border-[#e1e5e9]"
-   data-testid="candidate-trend-chart" data-grouping={group} data-zoomed={zoom?'true':'false'}
+   data-testid="candidate-trend-chart" data-grouping={group} data-zoomed={drillStack.length>0?'true':'false'}
    style={{scrollbarWidth:'none',msOverflowStyle:'none'}}>
    <svg viewBox={'0 0 '+W+' 365'} style={{minWidth:W,width:'100%',height:'auto',display:'block'}}
     role="img" aria-label={t.netSentiment+'; '+copy.hint}>

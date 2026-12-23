@@ -47,10 +47,20 @@ def prepare_draft_reference(cache):
             "registry_digest":cache.identity[1],"active":False,
             "reference":compact_review(snapshot)}
 
-def _diag(diagnostics,code,path,detail=""):
-    """Record what a tolerant pass dropped, without inventing any information."""
-    if diagnostics is not None:
-        diagnostics.append({"code":code,"path":path,"detail":str(detail)[:200]})
+def _diag(diagnostics,code,path,detail="",**extra):
+    """Record what a tolerant pass dropped, without inventing any information.
+
+    ``extra`` carries structured facts for a diagnostic a review has to act on (the
+    field, the reference that should have supported it, why it did not, and the states
+    before and after). Absent values are left out rather than written as blanks.
+    """
+    if diagnostics is None:
+        return
+    row={"code":code,"path":path,"detail":str(detail)[:200]}
+    for key,value in extra.items():
+        if value not in (None,""):
+            row[key]=value
+    diagnostics.append(row)
 
 def _norm_ws(value):
     return " ".join(str(value).split())
@@ -140,8 +150,13 @@ def _answer(value, source, path="", tolerant=False, diagnostics=None):
     if not isinstance(state,str) or state not in STATES:
         raise ValueError((path+": " if path else "")+"Invalid three-state answer")
     quote=value["quote"]
+    # Why a YES loses its support, recorded with the downgrade itself: a review must not
+    # have to reconstruct the reason from the raw answer.
+    quote_reason=("no supporting quote supplied" if quote is None
+                  else "quote is not a verbatim part of the post")
     if quote is not None:
         if not isinstance(quote,str) or not quote.strip() or len(quote)>1200:
+            quote_reason="quote is empty or longer than 1200 characters"
             if not tolerant:
                 raise ValueError((path+": " if path else "")+"Evidence must be an exact source excerpt")
             _diag(diagnostics,"QUOTE_UNUSABLE",path)
@@ -162,8 +177,13 @@ def _answer(value, source, path="", tolerant=False, diagnostics=None):
         if not tolerant:
             raise ValueError((path+": " if path else "")+"YES requires supporting source excerpt")
         # The claim is kept, its unverifiable support is not: it stays unresolved
-        # rather than becoming an unsupported YES or a silent NO.
-        _diag(diagnostics,"YES_DOWNGRADED_TO_UNDETERMINED",path)
+        # rather than becoming an unsupported YES or a silent NO. The diagnostic names
+        # the field, the reference that should have carried the excerpt, why it did not,
+        # the original answer and the accepted state.
+        _diag(diagnostics,"YES_DOWNGRADED_TO_UNDETERMINED",path,
+              "original YES, accepted UNDETERMINED: "+quote_reason,
+              field=path,reference=path,reason=quote_reason,
+              original_state="YES",final_state="UNDETERMINED")
         state="UNDETERMINED"
         value["state"]=state
     _reason(value,"reason_en",state,path,tolerant,diagnostics)

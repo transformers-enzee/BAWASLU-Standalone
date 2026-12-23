@@ -222,6 +222,87 @@ class TestDiagnostics:
         assert entry["rejected"][0]["code"] == "INCIDENT_DATE_DROPPED"
         assert entry["evidence_refs"] == [{"field": "V08", "quote": "BAWASLU di hack"}]
 
+    def test_a_downgrade_names_its_field_reference_reason_and_states(self):
+        found = []
+        c2.validate_compact_phase1_c2(packet(others="YYY"), TEXT, CACHE, found)
+        rows = [item for item in found if item["code"] == "YES_DOWNGRADED_TO_UNDETERMINED"]
+        assert rows
+        row = rows[0]
+        assert row["field"] == "others.specific_conduct"
+        assert row["reference"] == "others.specific_conduct"
+        assert row["reason"] == "no supporting quote supplied"
+        assert row["original_state"] == "YES"
+        assert row["final_state"] == "UNDETERMINED"
+        assert "original YES" in row["detail"]
+
+    def test_a_downgrade_names_a_quote_that_is_not_in_the_post(self):
+        body = packet(others="YYY")
+        body["support"] = body["support"] + [
+            {"ref": "others.specific_conduct", "reason_en": "x", "reason_id": "y",
+             "quote": "tidak ada di dalam postingan"}]
+        found = []
+        c2.validate_compact_phase1_c2(body, TEXT, CACHE, found)
+        row = next(item for item in found
+                   if item["code"] == "YES_DOWNGRADED_TO_UNDETERMINED"
+                   and item["reference"] == "others.specific_conduct")
+        assert row["reason"] == "quote is not a verbatim part of the post"
+
+    def test_the_stored_record_keeps_the_downgrade_detail(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("BAWASLU_ASSESSMENT_DIAGNOSTICS", "1")
+        monkeypatch.setenv("BAWASLU_DURABLE_HISTORY_DIR", str(tmp_path))
+        found = []
+        c2.validate_compact_phase1_c2(packet(others="YYY"), TEXT, CACHE, found)
+        diagnostics.record(source=TEXT, contract=c2.WIRE_CONTRACT, prompt_version="p",
+                           schema_mode="STRICT_JSON_SCHEMA", ok=True, diagnostics=found)
+        entry = json.loads((tmp_path / diagnostics.FILE_NAME).read_text().splitlines()[-1])
+        row = next(item for item in entry["rejected"]
+                   if item["code"] == "YES_DOWNGRADED_TO_UNDETERMINED")
+        assert row["reference"] == "others.specific_conduct"
+        assert row["reason"] == "no supporting quote supplied"
+        assert row["original_state"] == "YES"
+        assert row["final_state"] == "UNDETERMINED"
+
+    def test_the_store_keeps_only_the_newest_entries(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("BAWASLU_ASSESSMENT_DIAGNOSTICS", "1")
+        monkeypatch.setenv("BAWASLU_DURABLE_HISTORY_DIR", str(tmp_path))
+        monkeypatch.setenv("BAWASLU_ASSESSMENT_DIAGNOSTICS_MAX_ENTRIES", "2")
+        for index in range(4):
+            diagnostics.record(source=TEXT, contract="c", prompt_version="p%d" % index,
+                               schema_mode="m", ok=True)
+        lines = (tmp_path / diagnostics.FILE_NAME).read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 2
+        assert json.loads(lines[-1])["prompt_version"] == "p3"
+        assert oct((tmp_path / diagnostics.FILE_NAME).stat().st_mode & 0o777) == "0o600"
+
+    def test_an_entry_older_than_the_retention_window_is_dropped(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("BAWASLU_ASSESSMENT_DIAGNOSTICS", "1")
+        monkeypatch.setenv("BAWASLU_DURABLE_HISTORY_DIR", str(tmp_path))
+        monkeypatch.setenv("BAWASLU_ASSESSMENT_DIAGNOSTICS_MAX_AGE_DAYS", "1")
+        path = tmp_path / diagnostics.FILE_NAME
+        path.write_text(json.dumps({"recorded_at": "2020-01-01T00:00:00",
+                                    "prompt_version": "old"}) + "\n", encoding="utf-8")
+        diagnostics.record(source=TEXT, contract="c", prompt_version="new",
+                           schema_mode="m", ok=True)
+        versions = [json.loads(line)["prompt_version"]
+                    for line in path.read_text(encoding="utf-8").splitlines()]
+        assert versions == ["new"]
+
+    def test_no_application_module_publishes_the_diagnostic_store(self):
+        app_dir = Path(__file__).resolve().parents[1] / "app"
+        importers = sorted(path.name for path in app_dir.glob("*.py")
+                           if "assessment_diagnostics_20261223" in
+                           path.read_text(encoding="utf-8")
+                           and path.name != "assessment_diagnostics_20261223.py")
+        assert importers == ["assessment_layer1_20261209.py"], \
+            "only the layer may write diagnostics; no API or export module reads it"
+
+    def test_the_store_lives_outside_the_repository(self, monkeypatch):
+        monkeypatch.delenv("BAWASLU_DURABLE_HISTORY_DIR", raising=False)
+        root = Path(__file__).resolve().parents[2]
+        store = diagnostics.directory().resolve()
+        assert str(store).startswith("/data/")
+        assert not str(store).startswith(str(root))
+
     def test_the_store_is_off_unless_enabled(self, tmp_path, monkeypatch):
         monkeypatch.delenv("BAWASLU_ASSESSMENT_DIAGNOSTICS", raising=False)
         monkeypatch.setenv("BAWASLU_DURABLE_HISTORY_DIR", str(tmp_path))

@@ -20,6 +20,10 @@ DEFAULT_DIR = "/data/uploads/history"
 FILE_NAME = "ai_assessment_diagnostics.jsonl"
 _REJECTED = ("REJECT", "DROPPED", "UNEXPECTED", "DOWNGRADED")
 _NORMALISED = ("NORMALISED", "FILLED", "STRIPPED")
+# Bounded retention: the store holds model-produced excerpts, so it keeps a fixed window
+# instead of growing without limit. Both bounds are env-overridable.
+MAX_ENTRIES = 500
+MAX_AGE_DAYS = 30
 
 
 def enabled():
@@ -36,7 +40,8 @@ def _fields(diagnostics):
     for item in diagnostics or []:
         code = str(item.get("code") or "")
         row = {"code": code, "path": item.get("path")}
-        for key in ("detail", "value", "normalised"):
+        for key in ("detail", "value", "normalised", "field", "reference", "reason",
+                    "original_state", "final_state"):
             if item.get(key) not in (None, ""):
                 row[key] = item[key]
         if any(token in code for token in _REJECTED):
@@ -64,6 +69,40 @@ def evidence_refs(validated):
         if isinstance(row, dict):
             refs.append({"field": key, "quote": row.get("quote")})
     return refs
+
+
+def _setting(name, default):
+    try:
+        return max(1, int(os.getenv(name) or default))
+    except ValueError:
+        return default
+
+
+def _prune(path):
+    """Keep the newest MAX_ENTRIES lines and drop anything older than MAX_AGE_DAYS."""
+    limit = _setting("BAWASLU_ASSESSMENT_DIAGNOSTICS_MAX_ENTRIES", MAX_ENTRIES)
+    days = _setting("BAWASLU_ASSESSMENT_DIAGNOSTICS_MAX_AGE_DAYS", MAX_AGE_DAYS)
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    cutoff = datetime.utcnow().timestamp() - days * 86400
+    kept = []
+    for line in lines[-limit:]:
+        try:
+            stamp = json.loads(line).get("recorded_at")
+            if stamp and datetime.fromisoformat(stamp).timestamp() < cutoff:
+                continue
+        except (ValueError, TypeError, AttributeError):
+            pass
+        kept.append(line)
+    if len(kept) == len(lines):
+        return 0
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    descriptor = os.open(temporary, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+    try:
+        os.write(descriptor, "".join(line + "\n" for line in kept).encode("utf-8"))
+    finally:
+        os.close(descriptor)
+    os.replace(temporary, path)
+    return len(lines) - len(kept)
 
 
 def record(*, source, contract, prompt_version, schema_mode, ok, error=None, detail=None,
@@ -96,4 +135,8 @@ def record(*, source, contract, prompt_version, schema_mode, ok, error=None, det
             os.close(descriptor)
     except OSError:
         return None
+    try:
+        _prune(path)
+    except OSError:
+        pass
     return {"file": str(path), "bytes": len(line.encode("utf-8"))}

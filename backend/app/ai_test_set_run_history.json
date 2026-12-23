@@ -912,6 +912,565 @@
     ],
     "note": "Deterministic field comparison only: no AI evaluator, no Phase 2, no legal finding. Suggested changes stay inactive until a developer approves them."
    }
+  },
+  {
+   "dataset_id": "BAWASLU_AI_TEST_SET_V2",
+   "run_version": 2,
+   "contract": "LAYER1_20261223_COMPACT_1",
+   "prompt_version": "LAYER1_PROMPT_20261223_3",
+   "model": "gpt-5.6-luna",
+   "status": "PARTIAL",
+   "requests_used": 5,
+   "cache_hits": 0,
+   "usage": {
+    "input_tokens": 19732,
+    "output_tokens": 7429,
+    "usage_reported": true,
+    "cost_usd": null,
+    "cost_status": "NOT_REPORTED_BY_PROVIDER"
+   },
+   "started_at": "2026-12-23T03:40:23.014222",
+   "completed_at": "2026-12-23T03:41:30.402831",
+   "comparison": [
+    {
+     "test_key": "V2-02",
+     "scenario": "Short opinion comment on election-integrity standards",
+     "result_id": 282,
+     "dimensions": [
+      {
+       "dimension": "relevance",
+       "expected": [
+        "RELEVANT"
+       ],
+       "actual": "RELEVANT",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "violation",
+       "expected": [
+        "NONE",
+        "NEEDS_CONTEXT"
+       ],
+       "actual": "POSSIBLE",
+       "status": "MISMATCH"
+      },
+      {
+       "dimension": "incident",
+       "expected": [
+        "NOT_ASSERTED"
+       ],
+       "actual": "ASSERTED",
+       "status": "MISMATCH"
+      },
+      {
+       "dimension": "geography",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "evidence",
+       "expected": [
+        "SUPPORTED"
+       ],
+       "actual": "SUPPORTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "legal",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "unknown",
+       "expected": [
+        "incident_date",
+        "event_anchor",
+        "locations",
+        "possible_types"
+       ],
+       "actual": [
+        "possible_types"
+       ],
+       "status": "MISMATCH"
+      }
+     ],
+     "actual": {
+      "relevance": "RELEVANT",
+      "violation": "POSSIBLE",
+      "incident": "ASSERTED",
+      "geography": "NONE",
+      "evidence": "SUPPORTED",
+      "legal": "NONE",
+      "unknown_present": [
+       "possible_types"
+      ],
+      "possible_types": [
+       "V24"
+      ],
+      "context_review_types": [],
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
+     },
+     "matched": 4,
+     "mismatched": 3,
+     "correct": [
+      "relevance",
+      "geography",
+      "evidence",
+      "legal"
+     ],
+     "incorrect": [
+      "violation",
+      "incident",
+      "unknown"
+     ],
+     "unsupported_count": 0,
+     "should_be_unknown": [
+      [
+       "possible_types"
+      ]
+     ],
+     "expected_status": "CONFIRMED"
+    },
+    {
+     "test_key": "V2-03",
+     "scenario": "Long multi-entity summary with figures and dates",
+     "result_id": 353,
+     "dimensions": [
+      {
+       "dimension": "relevance",
+       "expected": [
+        "RELEVANT"
+       ],
+       "actual": "RELEVANT",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "violation",
+       "expected": [
+        "NONE",
+        "NEEDS_CONTEXT"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "incident",
+       "expected": [
+        "ASSERTED"
+       ],
+       "actual": "ASSERTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "geography",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "evidence",
+       "expected": [
+        "SUPPORTED"
+       ],
+       "actual": "SUPPORTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "legal",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "unknown",
+       "expected": [
+        "locations",
+        "possible_types"
+       ],
+       "actual": [
+        "event_anchor"
+       ],
+       "status": "MATCH"
+      }
+     ],
+     "actual": {
+      "relevance": "RELEVANT",
+      "violation": "NONE",
+      "incident": "ASSERTED",
+      "geography": "NONE",
+      "evidence": "SUPPORTED",
+      "legal": "NONE",
+      "unknown_present": [
+       "event_anchor"
+      ],
+      "possible_types": [],
+      "context_review_types": [],
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
+     },
+     "matched": 7,
+     "mismatched": 0,
+     "correct": [
+      "relevance",
+      "violation",
+      "incident",
+      "geography",
+      "evidence",
+      "legal",
+      "unknown"
+     ],
+     "incorrect": [],
+     "unsupported_count": 0,
+     "should_be_unknown": [],
+     "expected_status": "CONFIRMED"
+    },
+    {
+     "test_key": "V2-04",
+     "scenario": "Very short but clearly electoral statement",
+     "result_id": 7,
+     "dimensions": [
+      {
+       "dimension": "relevance",
+       "expected": [
+        "RELEVANT"
+       ],
+       "actual": "RELEVANT",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "violation",
+       "expected": [
+        "NONE",
+        "NEEDS_CONTEXT"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "incident",
+       "expected": [
+        "NOT_ASSERTED"
+       ],
+       "actual": "NOT_ASSERTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "geography",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "evidence",
+       "expected": [
+        "SUPPORTED"
+       ],
+       "actual": "SUPPORTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "legal",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "unknown",
+       "expected": [
+        "incident_date",
+        "event_anchor",
+        "locations",
+        "possible_types"
+       ],
+       "actual": [],
+       "status": "MATCH"
+      }
+     ],
+     "actual": {
+      "relevance": "RELEVANT",
+      "violation": "NONE",
+      "incident": "NOT_ASSERTED",
+      "geography": "NONE",
+      "evidence": "SUPPORTED",
+      "legal": "NONE",
+      "unknown_present": [],
+      "possible_types": [],
+      "context_review_types": [],
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
+     },
+     "matched": 7,
+     "mismatched": 0,
+     "correct": [
+      "relevance",
+      "violation",
+      "incident",
+      "geography",
+      "evidence",
+      "legal",
+      "unknown"
+     ],
+     "incorrect": [],
+     "unsupported_count": 0,
+     "should_be_unknown": [],
+     "expected_status": "CONFIRMED"
+    },
+    {
+     "test_key": "V2-05",
+     "scenario": "Non-electoral commercial news headline",
+     "result_id": 133,
+     "dimensions": [
+      {
+       "dimension": "relevance",
+       "expected": [
+        "IRRELEVANT"
+       ],
+       "actual": "IRRELEVANT",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "violation",
+       "expected": [
+        "NONE",
+        "NEEDS_CONTEXT"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "incident",
+       "expected": [
+        "NOT_ASSERTED"
+       ],
+       "actual": "NOT_ASSERTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "geography",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "evidence",
+       "expected": [
+        "SUPPORTED"
+       ],
+       "actual": "SUPPORTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "legal",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "unknown",
+       "expected": [
+        "incident_date",
+        "event_anchor",
+        "locations",
+        "possible_types"
+       ],
+       "actual": [],
+       "status": "MATCH"
+      }
+     ],
+     "actual": {
+      "relevance": "IRRELEVANT",
+      "violation": "NONE",
+      "incident": "NOT_ASSERTED",
+      "geography": "NONE",
+      "evidence": "SUPPORTED",
+      "legal": "NONE",
+      "unknown_present": [],
+      "possible_types": [],
+      "context_review_types": [],
+      "locations_count": 0,
+      "unsupported_quotes_count": 0,
+      "summary_en_present": true
+     },
+     "matched": 7,
+     "mismatched": 0,
+     "correct": [
+      "relevance",
+      "violation",
+      "incident",
+      "geography",
+      "evidence",
+      "legal",
+      "unknown"
+     ],
+     "incorrect": [],
+     "unsupported_count": 0,
+     "should_be_unknown": [],
+     "expected_status": "CONFIRMED"
+    }
+   ],
+   "report": {
+    "dimension_totals": {
+     "relevance": {
+      "match": 4,
+      "mismatch": 0
+     },
+     "violation": {
+      "match": 3,
+      "mismatch": 1
+     },
+     "incident": {
+      "match": 3,
+      "mismatch": 1
+     },
+     "geography": {
+      "match": 4,
+      "mismatch": 0
+     },
+     "evidence": {
+      "match": 4,
+      "mismatch": 0
+     },
+     "legal": {
+      "match": 4,
+      "mismatch": 0
+     },
+     "unknown": {
+      "match": 3,
+      "mismatch": 1
+     }
+    },
+    "recurring_weaknesses": [
+     {
+      "dimension": "violation",
+      "match": 3,
+      "mismatch": 1
+     },
+     {
+      "dimension": "incident",
+      "match": 3,
+      "mismatch": 1
+     },
+     {
+      "dimension": "unknown",
+      "match": 3,
+      "mismatch": 1
+     }
+    ],
+    "correct": [
+     {
+      "test_key": "V2-02",
+      "dimensions": [
+       "relevance",
+       "geography",
+       "evidence",
+       "legal"
+      ]
+     },
+     {
+      "test_key": "V2-03",
+      "dimensions": [
+       "relevance",
+       "violation",
+       "incident",
+       "geography",
+       "evidence",
+       "legal",
+       "unknown"
+      ]
+     },
+     {
+      "test_key": "V2-04",
+      "dimensions": [
+       "relevance",
+       "violation",
+       "incident",
+       "geography",
+       "evidence",
+       "legal",
+       "unknown"
+      ]
+     },
+     {
+      "test_key": "V2-05",
+      "dimensions": [
+       "relevance",
+       "violation",
+       "incident",
+       "geography",
+       "evidence",
+       "legal",
+       "unknown"
+      ]
+     }
+    ],
+    "incorrect": [
+     {
+      "test_key": "V2-02",
+      "dimensions": [
+       "violation",
+       "incident",
+       "unknown"
+      ]
+     }
+    ],
+    "missing": [
+     {
+      "test_key": "V2-01",
+      "error": "states.V08: expected 4 letter(s) from N, Y, U"
+     }
+    ],
+    "unsupported_count": 0,
+    "should_be_unknown": [
+     {
+      "test_key": "V2-02",
+      "fields": [
+       [
+        "possible_types"
+       ]
+      ]
+     }
+    ],
+    "suggestions": [
+     {
+      "dimension": "violation",
+      "suggestion": "Review the VS01/VS02 screening wording so an allegation is shortlisted for review while a general warning is not.",
+      "requires_developer_approval": true
+     },
+     {
+      "dimension": "incident",
+      "suggestion": "Reinforce that an alleged incident must never be recorded as an established one, whatever the post asserts.",
+      "requires_developer_approval": true
+     },
+     {
+      "dimension": "unknown",
+      "suggestion": "Reinforce returning an empty list or null when the post supplies no date, place or specific incident.",
+      "requires_developer_approval": true
+     }
+    ],
+    "note": "Deterministic field comparison only: no AI evaluator, no Phase 2, no legal finding. Suggested changes stay inactive until a developer approves them."
+   }
   }
  ]
 }

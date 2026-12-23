@@ -184,6 +184,8 @@ def test_qa04_enriches_only_eligible_official_read_passages():
 
 def test_qa04_direct_official_read_uses_existing_guarded_page_reader(monkeypatch):
     from app.unified_ai import web as safe_reader
+    from app.ai6 import law_sources
+    monkeypatch.setattr(law_sources, "read_primary_process_provisions", lambda: None)
 
     irrelevant = {
         "id": "WEB-IRRELEVANT", "type": "PUBLIC_REPORT",
@@ -215,6 +217,8 @@ def test_qa04_direct_official_read_uses_existing_guarded_page_reader(monkeypatch
 
 def test_qa04_unread_direct_result_is_never_used(monkeypatch):
     from app.unified_ai import web as safe_reader
+    from app.ai6 import law_sources
+    monkeypatch.setattr(law_sources, "read_primary_process_provisions", lambda: None)
     monkeypatch.setattr(ai5_web, "research",
                         lambda *args: {"status": "READ_SOURCES_AVAILABLE",
                                        "sources": []})
@@ -232,6 +236,8 @@ def test_qa04_unread_direct_result_is_never_used(monkeypatch):
 
 def test_qa04_backup_official_page_recovers_when_primary_cannot_be_read(monkeypatch):
     from app.unified_ai import web as safe_reader
+    from app.ai6 import law_sources
+    monkeypatch.setattr(law_sources, "read_primary_process_provisions", lambda: None)
     monkeypatch.setattr(ai5_web, "research",
                         lambda *args: {"status": "NO_READABLE_PAGES", "sources": []})
     monkeypatch.setattr(ai5_web, "fill_answer_gaps",

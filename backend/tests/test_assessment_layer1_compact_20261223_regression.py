@@ -6,8 +6,9 @@ Two defects are pinned here:
   and the run kept only the validator message (``states.V08: expected 4 letter(s) from
   N, Y, U``), because the offending value was never carried into the error. The literal
   is therefore unrecoverable; what is pinned instead is the behaviour: only letter case
-  and surrounding space are normalised, every other shape is rejected and quoted, and a
-  failed round now keeps the value that caused it.
+  and whitespace are normalised (the first V3 round's "YYY N" is the same four answers
+  as "YYYN"), every other shape is rejected and quoted, and a failed round now keeps
+  the value that caused it.
 * V2-02 - a general opinion about election-organiser standards was read as a specific
   allegation (violation POSSIBLE, incident ASSERTED). The prompt now asks for the post's
   register first; the encoding that carries the expected answer is pinned.
@@ -84,12 +85,12 @@ class TestMalformedStatusCodes:
         ("NnUy", ["NO", "NO", "UNDETERMINED", "YES"]),
         ("NNNN\n", ["NO", "NO", "NO", "NO"]),
     ])
-    def test_case_and_space_are_the_only_tolerated_deviations(self, value, expected):
+    def test_case_and_whitespace_are_the_only_tolerated_deviations(self, value, expected):
         expanded = expand(wire(states_value=states(V08=value)))
         answers = expanded["assessment"]["named_screening"]["V08"]
         assert [answers[question]["state"] for question in SCREEN_QUESTIONS] == expected
 
-    @pytest.mark.parametrize("value", ["NNN", "NNNNN", "", " ", "NXNN", "N N N N",
+    @pytest.mark.parametrize("value", ["NNN", "NNNNN", "", " ", "NXNN",
                                        None, 4, ["N", "N", "N", "N"],
                                        {"VS01": "N"}])
     def test_every_other_shape_is_rejected_with_its_value(self, value):

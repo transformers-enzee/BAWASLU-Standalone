@@ -202,14 +202,21 @@ class TestEvidence:
         assert "ER01" in str(exc.value)
 
     def test_one_bad_context_entry_no_longer_discards_the_rest(self):
-        """V2-03: an unsupported contextual proposal discarded a usable post."""
+        """V2-03: an unsupported contextual proposal discarded a usable post.
+
+        The packet answers ER01 YES, so the post is in electoral scope and an incident
+        place may be recorded at all; an irrelevant post no longer keeps one (see
+        ``test_ai_test_set_v3_replay.TestV305OutOfScopeContext``).
+        """
         context = empty_context()
         context["locations"] = [{"mention": "Jakarta", "quote": "Jakarta",
                                  "role": "INCIDENT", "province": ""}]
         context["activities"] = [{"mention": "membagikan uang",
                                   "quote": "membagikan uang",
                                   "activity_type": "CAMPAIGN_EVENT", "activity_quote": "uang"}]
-        packet = canonical_packet(context=context)
+        relevance = {**{k: answer() for k in CRITERIA},
+                     "ER01": answer("YES", "pemilu")}
+        packet = canonical_packet(relevance=relevance, context=context)
         diagnostics = []
         result = validate_contextual_phase1(packet, SOURCE, CACHE, tolerant=True,
                                             diagnostics=diagnostics)

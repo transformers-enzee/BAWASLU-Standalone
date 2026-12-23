@@ -82,9 +82,40 @@ def _locate(quote,source):
     start=index[found];end=index[found+len(target)-1]+1
     return source[start:end]
 
-def _keys(value, expected, path=""):
-    if not isinstance(value,dict) or set(value)!=set(expected):
-        raise ValueError((path+": " if path else "")+"Missing or unexpected contract fields")
+def _brief(value,max_length=60):
+    """A bounded rendering of one value, for an error message and its diagnostic."""
+    text=" ".join(str(value if isinstance(value,str) else repr(value)).split())
+    if len(text)>max_length:
+        text=text[:max_length]+"..."
+    return '"'+text+'"' if isinstance(value,str) else text
+
+def _keys(value, expected, path="", diagnostics=None):
+    """Exact key set. A mismatch names every missing and unexpected key, with its value.
+
+    The names and values are what makes a failed round diagnosable: they reach the
+    caller and the diagnostic, so a rejected answer no longer has to be guessed at.
+    Nothing here adds, drops or fills a field.
+    """
+    missing=[];unexpected=[]
+    if isinstance(value,dict):
+        missing=[key for key in expected if key not in value]
+        unexpected=[key for key in value if key not in expected]
+        if not missing and not unexpected:
+            return
+        parts=[]
+        if missing:
+            parts.append("missing "+", ".join(str(key) for key in missing))
+        if unexpected:
+            parts.append("unexpected "+", ".join(str(key)+"="+_brief(value[key])
+                                                 for key in unexpected))
+        detail="; ".join(parts)
+    elif value is None:
+        detail="no object returned; expected "+", ".join(str(key) for key in expected)
+    else:
+        detail="not an object: "+_brief(value)
+    _diag(diagnostics,"CONTRACT_KEYS_INVALID",path or "root",detail)
+    raise ValueError((path+": " if path else "")+"Missing or unexpected contract fields"
+                     +" ("+detail+")")
 
 def _reason(value, key, state, path, tolerant, diagnostics):
     reason=value.get(key)

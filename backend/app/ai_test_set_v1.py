@@ -231,27 +231,55 @@ def _actual(payload, text):
         if isinstance(row, dict):
             quotes.append(row.get("quote"))
     unsupported = [q for q in quotes if isinstance(q, str) and q and q not in text]
+    # A field the model filled and validation rejected is still a claim it made, so it
+    # keeps counting here: the comparison reports it instead of quietly forgetting it.
+    rejected = {item.get("field") for item in context.get("rejected_unsupported") or []}
     present = [name for name, value in (
-        ("incident_date", bool(context.get("incident_date"))),
-        ("event_anchor", bool(context.get("event_anchor"))),
-        ("locations", bool(locations)),
+        ("incident_date", bool(context.get("incident_date")) or "incident_date" in rejected),
+        ("event_anchor", bool(context.get("event_anchor")) or "event_anchor" in rejected),
+        ("locations", bool(locations) or "locations" in rejected),
         ("possible_types", bool(possible))) if value]
+    # A post outside electoral scope cannot carry an electoral incident. An anchor, a
+    # date or an INCIDENT place the model attached to such a post is unsupported
+    # context, not evidence: it is named below instead of being counted as one, and it
+    # is never dropped from the record silently.
+    out_of_scope = relevance == "IRRELEVANT"
+    incident_date = None if out_of_scope else context.get("incident_date")
+    event_anchor = None if out_of_scope else context.get("event_anchor")
+    unsupported_context = list(context.get("rejected_unsupported") or [])
+    if out_of_scope:
+        claimed = [("incident_date", context.get("incident_date")),
+                   ("event_anchor", context.get("event_anchor"))]
+        claimed += [("locations", row) for row in locations]
+        for field, row in claimed:
+            if not row:
+                continue
+            value = row.get("mention") if field == "locations" else row.get("value")
+            if any(item.get("field") == field and item.get("value") == value
+                   for item in unsupported_context):
+                continue
+            unsupported_context.append({"field": field, "value": value,
+                                        "quote": row.get("quote"),
+                                        "reason": "POST_OUT_OF_ELECTORAL_SCOPE"})
     legal = ("DECLARED"
              if (str(assessment.get("legal_status") or "NOT_ASSESSED") != "NOT_ASSESSED"
                  or assessment.get("publication_allowed"))
              else "NONE")
-    incident = ("ASSERTED" if (possible or context.get("incident_date")
-                               or context.get("event_anchor")) else "NOT_ASSERTED")
+    incident = ("ASSERTED" if (possible or incident_date or event_anchor)
+                else "NOT_ASSERTED")
     return {"relevance": relevance,
             "violation": violation,
             "incident": incident,
-            "geography": "REPORTED" if (locations or (payload or {}).get("location")) else "NONE",
+            "geography": "REPORTED" if (not out_of_scope
+                                        and (locations
+                                             or (payload or {}).get("location"))) else "NONE",
             "evidence": "UNSUPPORTED" if unsupported else "SUPPORTED",
             "legal": legal,
             "unknown_present": present,
             "possible_types": possible,
             "context_review_types": context_types,
             "locations": [row.get("mention") for row in locations],
+            "unsupported_context": unsupported_context,
             "unsupported_quotes": unsupported,
             "summary_en": context.get("summary_en") or ""}
 
@@ -280,6 +308,7 @@ def compare(test, expected, payload):
             "correct": [r["dimension"] for r in matched],
             "incorrect": [r["dimension"] for r in mismatched],
             "unsupported": actual["unsupported_quotes"],
+            "unsupported_context": actual["unsupported_context"],
             "should_be_unknown": [r["actual"] for r in mismatched if r["dimension"] == "unknown"]}
 
 
@@ -320,7 +349,13 @@ def build_report(comparisons, failures=None, results=None):
                                        "reason": r.get("error") or "not assessed"}
                                       for r in failed],
                "invented_information": [{"test_key": c["test_key"], "fields": c["should_be_unknown"]}
-                                        for c in comparisons if c["should_be_unknown"]]}
+                                        for c in comparisons if c["should_be_unknown"]],
+               "unsupported_context": [{"test_key": c["test_key"],
+                                        "fields": [item.get("field")
+                                                   for item in c.get("unsupported_context") or []],
+                                        "values": [item.get("value")
+                                                   for item in c.get("unsupported_context") or []]}
+                                       for c in comparisons if c.get("unsupported_context")]}
     return {"dimension_totals": totals,
             "metrics": metrics,
             "recurring_weaknesses": weak,

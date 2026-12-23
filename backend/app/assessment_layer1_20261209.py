@@ -311,9 +311,13 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
                       if COMPACT else validate_contextual_phase1(parsed, post_text, cache))
         except ValueError as exc:  # JSON or contract failure: repairable once
             if attempt + 1 >= allowed:
+                # The diagnostics collected before the rejection name the field, the
+                # value and any normalisation, so a failed round is diagnosable even
+                # though the raw answer itself is never stored.
                 return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "error": type(exc).__name__,
                         "detail": str(exc)[:300], "usage": _combined_usage(usages),
-                        "layer": None, "attempts": attempt + 1}
+                        "layer": None, "attempts": attempt + 1,
+                        "diagnostics": diagnostics}
             messages = [messages[0], {"role": "user",
                                       "content": messages[1]["content"]
                                       + REPAIR_NOTE.format(reason=str(exc)[:200])}]

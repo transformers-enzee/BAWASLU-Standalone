@@ -140,6 +140,42 @@ def _validate_context(raw,source,tolerant=False,diagnostics=None):
             "summary_en":_text(raw["summary_en"],800),"summary_id":_text(raw["summary_id"],800),
             "clues":copy.deepcopy(kept_clues)}
 
+def reject_out_of_scope_context(context,relevance,diagnostics=None):
+    """An electorally irrelevant post cannot report an electoral incident.
+
+    The model can still fill an event anchor, a date or a place for the ordinary
+    economic or administrative event the post is really about - the first V3 round did
+    exactly that with a central-bank meeting and the country name. Those fields are not
+    electoral incident information, so they leave the accepted context.
+    They are not discarded: every rejected field, its value and its quote stay under
+    ``rejected_unsupported`` and in ``diagnostics``, so the QA comparison still sees
+    what the model claimed while nothing downstream reads it as an incident.
+    """
+    rejected=list(context.get("rejected_unsupported") or [])
+    if relevance!="IRRELEVANT":
+        if rejected:
+            context["rejected_unsupported"]=rejected
+        return context
+    for key in ("incident_date","event_anchor"):
+        row=context.get(key)
+        if not row:
+            continue
+        rejected.append({"field":key,"value":row.get("value"),"quote":row.get("quote"),
+                         "reason":"POST_OUT_OF_ELECTORAL_SCOPE"})
+        context[key]=None
+    for row in context.get("locations") or []:
+        rejected.append({"field":"locations","value":row.get("mention"),
+                         "quote":row.get("quote"),
+                         "reason":"POST_OUT_OF_ELECTORAL_SCOPE"})
+    context["locations"]=[]
+    if rejected:
+        # Nothing in this context describes an electoral incident any more.
+        context["incident_geography"]=None
+        context["rejected_unsupported"]=rejected
+        _diag(diagnostics,"CONTEXT_REJECTED_OUT_OF_SCOPE","context",
+              "; ".join(sorted({str(item["field"]) for item in rejected})))
+    return context
+
 def prepare_phase2(result,cache):
     """Generate a bounded review plan, never execute it or grant permission."""
     if result.get("active") is not False or result.get("status")!="DRAFT_OFFLINE_ONLY":
@@ -189,6 +225,7 @@ def validate_contextual_phase1(raw,source,cache,tolerant=False,diagnostics=None)
         raise ValueError("Wrong contextual contract")
     a=validate_phase1(raw["assessment"],source,tolerant,diagnostics)
     c=_validate_context(raw["context"],source,tolerant,diagnostics)
+    c=reject_out_of_scope_context(c,a["relevance"]["relevance"],diagnostics)
     result={"status":"DRAFT_OFFLINE_ONLY","active":False,"assessment":a,"context":c,
             "registry_version":cache.identity[0],"registry_digest":cache.identity[1],
             "publication_allowed":False}

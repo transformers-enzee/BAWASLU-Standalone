@@ -1,0 +1,344 @@
+{
+ "contract": "LAYER1_20261223_COMPACT_2",
+ "dataset_id": "BAWASLU_AI_TEST_SET_V3",
+ "note": "Recorded answers of the first V3 round (run v1, LAYER1_20261223_COMPACT_2 / LAYER1_PROMPT_20261223_4), kept so the offline replay never needs a provider call. V3-01 and V3-02 produced no accepted answer, so they have no entry.",
+ "posts": {
+  "V3-03": {
+   "assessment": {
+    "active": false,
+    "context_review_types": [],
+    "contract": "PHASE1_20261207_DRAFT_1",
+    "legal_status": "NOT_ASSESSED",
+    "possible_types": [],
+    "publication_allowed": false,
+    "relevance": {
+     "br": "YES",
+     "categories": [
+      "ELECTORAL_OPERATIONS",
+      "BAWASLU_REPUTATION"
+     ],
+     "criteria": {
+      "BR01": "YES",
+      "BR02": "NO",
+      "BR03": "YES",
+      "BR04": "YES",
+      "BR05": "NO",
+      "BR06": "NO",
+      "ER01": "YES",
+      "ER02": "YES",
+      "ER03": "YES",
+      "ER04": "NO",
+      "ER05": "YES",
+      "ER06": "NO"
+     },
+     "er": "YES",
+     "pending": [],
+     "relevance": "RELEVANT"
+    },
+    "scope_consistency_required": false,
+    "screening": {
+     "V01": "NOT_APPLICABLE",
+     "V02": "NOT_APPLICABLE",
+     "V03": "NOT_APPLICABLE",
+     "V04": "NOT_APPLICABLE",
+     "V05": "NOT_APPLICABLE",
+     "V06": "NOT_APPLICABLE",
+     "V07": "NOT_APPLICABLE",
+     "V08": "NOT_APPLICABLE",
+     "V09": "NOT_APPLICABLE",
+     "V10": "NOT_APPLICABLE",
+     "V11": "NOT_APPLICABLE",
+     "V12": "NOT_APPLICABLE",
+     "V13": "NOT_APPLICABLE",
+     "V14": "NOT_APPLICABLE",
+     "V15": "NOT_APPLICABLE",
+     "V16": "NOT_APPLICABLE",
+     "V17": "NOT_APPLICABLE",
+     "V18": "NOT_APPLICABLE",
+     "V19": "NOT_APPLICABLE",
+     "V20": "NOT_APPLICABLE",
+     "V21": "NOT_APPLICABLE",
+     "V22": "NOT_APPLICABLE",
+     "V23": "NOT_APPLICABLE",
+     "V24": "NOT_APPLICABLE",
+     "V99": "NOT_APPLICABLE"
+    },
+    "screening_evidence": {
+     "V01": null,
+     "V02": null,
+     "V03": null,
+     "V04": null,
+     "V05": null,
+     "V06": null,
+     "V07": null,
+     "V08": null,
+     "V09": null,
+     "V10": null,
+     "V11": null,
+     "V12": null,
+     "V13": null,
+     "V14": null,
+     "V15": null,
+     "V16": null,
+     "V17": null,
+     "V18": null,
+     "V19": null,
+     "V20": null,
+     "V21": null,
+     "V22": null,
+     "V23": null,
+     "V24": null
+    },
+    "status": "DRAFT_OFFLINE_ONLY"
+   },
+   "context": {
+    "activities": [
+     {
+      "activity_quote": "mendatangi Kantor Bawaslu Banten",
+      "activity_type": "OTHER",
+      "mention": "mendatangi Kantor Bawaslu Banten",
+      "quote": "sejumlah kepala desa dari AKSI Banten mendatangi Kantor Bawaslu Banten"
+     }
+    ],
+    "clues": [],
+    "event_anchor": {
+     "quote": "Jelang Pilkades serentak 2027",
+     "value": "Jelang Pilkades serentak 2027"
+    },
+    "incident_date": null,
+    "incident_geography": null,
+    "locations": [
+     {
+      "mention": "Kantor Bawaslu Banten",
+      "options": [],
+      "province": "Banten",
+      "quote": "sejumlah kepala desa dari AKSI Banten mendatangi Kantor Bawaslu Banten",
+      "role": "ACTIVITY"
+     }
+    ],
+    "summary_en": "The post reports that AKSI Banten village heads visited the Bawaslu Banten office ahead of the 2027 simultaneous village-head elections to request oversight, while stating that current oversight is weak.",
+    "summary_id": "Posting melaporkan bahwa para kepala desa dari AKSI Banten mendatangi Kantor Bawaslu Banten menjelang Pilkades serentak 2027 untuk meminta pengawasan, serta menyatakan bahwa pengawasan saat ini masih lemah."
+   }
+  },
+  "V3-04": {
+   "assessment": {
+    "active": false,
+    "context_review_types": [],
+    "contract": "PHASE1_20261207_DRAFT_1",
+    "legal_status": "NOT_ASSESSED",
+    "possible_types": [],
+    "publication_allowed": false,
+    "relevance": {
+     "br": "NO",
+     "categories": [
+      "ELECTORAL_OPERATIONS"
+     ],
+     "criteria": {
+      "BR01": "NO",
+      "BR02": "NO",
+      "BR03": "NO",
+      "BR04": "NO",
+      "BR05": "NO",
+      "BR06": "NO",
+      "ER01": "YES",
+      "ER02": "NO",
+      "ER03": "NO",
+      "ER04": "NO",
+      "ER05": "NO",
+      "ER06": "NO"
+     },
+     "er": "YES",
+     "pending": [],
+     "relevance": "RELEVANT"
+    },
+    "scope_consistency_required": false,
+    "screening": {
+     "V01": "NOT_APPLICABLE",
+     "V02": "NOT_APPLICABLE",
+     "V03": "NOT_APPLICABLE",
+     "V04": "NOT_APPLICABLE",
+     "V05": "NOT_APPLICABLE",
+     "V06": "NOT_APPLICABLE",
+     "V07": "NOT_APPLICABLE",
+     "V08": "NOT_APPLICABLE",
+     "V09": "NOT_APPLICABLE",
+     "V10": "NOT_APPLICABLE",
+     "V11": "NOT_APPLICABLE",
+     "V12": "NOT_APPLICABLE",
+     "V13": "NOT_APPLICABLE",
+     "V14": "NOT_APPLICABLE",
+     "V15": "NOT_APPLICABLE",
+     "V16": "NOT_APPLICABLE",
+     "V17": "NOT_APPLICABLE",
+     "V18": "NOT_APPLICABLE",
+     "V19": "NOT_APPLICABLE",
+     "V20": "NOT_APPLICABLE",
+     "V21": "NOT_APPLICABLE",
+     "V22": "NOT_APPLICABLE",
+     "V23": "NOT_APPLICABLE",
+     "V24": "NOT_APPLICABLE",
+     "V99": "NOT_APPLICABLE"
+    },
+    "screening_evidence": {
+     "V01": null,
+     "V02": null,
+     "V03": null,
+     "V04": null,
+     "V05": null,
+     "V06": null,
+     "V07": null,
+     "V08": null,
+     "V09": null,
+     "V10": null,
+     "V11": null,
+     "V12": null,
+     "V13": null,
+     "V14": null,
+     "V15": null,
+     "V16": null,
+     "V17": null,
+     "V18": null,
+     "V19": null,
+     "V20": null,
+     "V21": null,
+     "V22": null,
+     "V23": null,
+     "V24": null
+    },
+    "status": "DRAFT_OFFLINE_ONLY"
+   },
+   "context": {
+    "activities": [],
+    "clues": [
+     {
+      "kind": "RELEVANCE",
+      "question": "Does the post refer to an electoral choice or process?",
+      "quote": "Golput karena sama aja ganti presiden"
+     }
+    ],
+    "event_anchor": null,
+    "incident_date": null,
+    "incident_geography": null,
+    "locations": [],
+    "summary_en": "The post expresses a personal opinion that abstaining was worthwhile because changing the president would not eliminate corruption.",
+    "summary_id": "Posting menyampaikan opini pribadi bahwa tidak memilih dianggap menguntungkan karena pergantian presiden tidak akan memberantas korupsi."
+   }
+  },
+  "V3-05": {
+   "assessment": {
+    "active": false,
+    "context_review_types": [],
+    "contract": "PHASE1_20261207_DRAFT_1",
+    "legal_status": "NOT_ASSESSED",
+    "possible_types": [],
+    "publication_allowed": false,
+    "relevance": {
+     "br": "NO",
+     "categories": [],
+     "criteria": {
+      "BR01": "NO",
+      "BR02": "NO",
+      "BR03": "NO",
+      "BR04": "NO",
+      "BR05": "NO",
+      "BR06": "NO",
+      "ER01": "NO",
+      "ER02": "NO",
+      "ER03": "NO",
+      "ER04": "NO",
+      "ER05": "NO",
+      "ER06": "NO"
+     },
+     "er": "NO",
+     "pending": [],
+     "relevance": "IRRELEVANT"
+    },
+    "scope_consistency_required": false,
+    "screening": {
+     "V01": "NOT_APPLICABLE",
+     "V02": "NOT_APPLICABLE",
+     "V03": "NOT_APPLICABLE",
+     "V04": "NOT_APPLICABLE",
+     "V05": "NOT_APPLICABLE",
+     "V06": "NOT_APPLICABLE",
+     "V07": "NOT_APPLICABLE",
+     "V08": "NOT_APPLICABLE",
+     "V09": "NOT_APPLICABLE",
+     "V10": "NOT_APPLICABLE",
+     "V11": "NOT_APPLICABLE",
+     "V12": "NOT_APPLICABLE",
+     "V13": "NOT_APPLICABLE",
+     "V14": "NOT_APPLICABLE",
+     "V15": "NOT_APPLICABLE",
+     "V16": "NOT_APPLICABLE",
+     "V17": "NOT_APPLICABLE",
+     "V18": "NOT_APPLICABLE",
+     "V19": "NOT_APPLICABLE",
+     "V20": "NOT_APPLICABLE",
+     "V21": "NOT_APPLICABLE",
+     "V22": "NOT_APPLICABLE",
+     "V23": "NOT_APPLICABLE",
+     "V24": "NOT_APPLICABLE",
+     "V99": "NOT_APPLICABLE"
+    },
+    "screening_evidence": {
+     "V01": null,
+     "V02": null,
+     "V03": null,
+     "V04": null,
+     "V05": null,
+     "V06": null,
+     "V07": null,
+     "V08": null,
+     "V09": null,
+     "V10": null,
+     "V11": null,
+     "V12": null,
+     "V13": null,
+     "V14": null,
+     "V15": null,
+     "V16": null,
+     "V17": null,
+     "V18": null,
+     "V19": null,
+     "V20": null,
+     "V21": null,
+     "V22": null,
+     "V23": null,
+     "V24": null
+    },
+    "status": "DRAFT_OFFLINE_ONLY"
+   },
+   "context": {
+    "activities": [
+     {
+      "activity_quote": "Pertemuan Tahunan BI 2026",
+      "activity_type": "OFFICIAL_DUTY",
+      "mention": "Pertemuan Tahunan BI 2026",
+      "quote": "Bank Indonesia (Pertemuan Tahunan BI 2026)"
+     }
+    ],
+    "clues": [],
+    "event_anchor": {
+     "quote": "Pertemuan Tahunan BI 2026",
+     "value": "Pertemuan Tahunan BI 2026"
+    },
+    "incident_date": null,
+    "incident_geography": null,
+    "locations": [
+     {
+      "mention": "Indonesia",
+      "options": [],
+      "province": "",
+      "quote": "Indonesia",
+      "role": "MENTION_ONLY"
+     }
+    ],
+    "summary_en": "The post reports Bank Indonesia's outlook on global uncertainty and Indonesia's economic growth, and offers business advice. It is unrelated to electoral or Bawaslu matters.",
+    "summary_id": "Postingan melaporkan pandangan Bank Indonesia tentang ketidakpastian global dan pertumbuhan ekonomi Indonesia, serta memberikan saran bisnis. Postingan ini tidak berkaitan dengan pemilu atau Bawaslu."
+   }
+  }
+ },
+ "prompt_version": "LAYER1_PROMPT_20261223_4",
+ "run_version": 1
+}

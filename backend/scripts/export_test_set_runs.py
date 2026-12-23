@@ -30,9 +30,11 @@ from app.models import AITestSetRun  # noqa: E402
 TARGET = Path(__file__).resolve().parents[1] / "app" / "ai_test_set_run_history.json"
 
 # Keys that carry post text or a model-written quote. A count keeps the shape of the
-# record auditable without publishing the words.
+# record auditable without publishing the words. ``value`` is here because the
+# unsupported-context diagnostic names the claim the model made (a quoted event anchor
+# or place), and that claim is post text.
 QUOTE_KEYS = ("unsupported", "unsupported_quotes", "quote", "quotes", "summary_en",
-              "summary_id", "locations", "text", "text_content")
+              "summary_id", "locations", "text", "text_content", "value")
 
 # Who ran the round is operational information, not part of the public record: the
 # run version, contract, prompt version and usage identify it well enough.

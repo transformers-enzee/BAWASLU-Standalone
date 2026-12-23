@@ -26,9 +26,11 @@ Deployment switch: ``BAWASLU_LAYER1_COMPACT_CONTRACT`` (off unless set to 1/true
 
 The provider is called in JSON-object mode, so the letter pattern in the schema is
 advisory and the provider never enforces it. Two deviations that carry no meaning are
-therefore accepted (letter case, surrounding whitespace) and recorded as a diagnostic;
-anything else - a wrong length, an unknown letter, a non-string - is rejected with the
-offending value, so the repair re-ask can name it and a failed run keeps the evidence.
+therefore accepted (letter case, whitespace anywhere in the string - ``"YYY N"`` is the
+same four answers as ``"YYYN"``) and recorded as a diagnostic; anything else - a wrong
+length, an unknown letter, a non-string - is rejected with the offending value, so the
+repair re-ask can name it and a failed run keeps the evidence. A key set that does not
+match the schema is rejected naming every missing and unexpected key with its value.
 """
 import json
 
@@ -132,18 +134,22 @@ def _shown(value):
     return json.dumps(text[:40]+("..." if len(text)>40 else ""))
 
 def _letters(value,length,path,diagnostics=None):
-    """Letters for one code. Case and surrounding space are tolerated, nothing else.
+    """Letters for one code. Letter case and whitespace are tolerated, nothing else.
 
-    A wrong length, an unknown letter or a non-string is never padded, guessed or read as
-    "no": it raises with the path and the offending value, so the caller can re-ask with
-    that reason and a failed run keeps the evidence of what the model wrote.
+    Whitespace is removed wherever it sits, because "YYY N" and "YYYN" are the same four
+    answers and the space carries no meaning: the first V3 round lost a whole post to
+    that space alone. Only the length and the letters are judged afterwards, so a
+    missing, extra or unknown letter is still never padded, guessed or read as "no":
+    it raises with the path and the offending value, so the caller can re-ask with that
+    reason and a failed run keeps the evidence of what the model wrote.
     """
-    text=value.strip().upper() if isinstance(value,str) else None
+    text="".join(value.split()).upper() if isinstance(value,str) else None
     if text is None or len(text)!=length or any(c not in LETTERS for c in text):
         raise ValueError(path+": expected "+str(length)+" letter(s) from N, Y, U, got "
                          +_shown(value))
     if text!=value and diagnostics is not None:
-        diagnostics.append({"code":"LETTERS_NORMALISED","path":path,"value":_shown(value)})
+        diagnostics.append({"code":"LETTERS_NORMALISED","path":path,"value":_shown(value),
+                            "normalised":text})
     return [LETTERS[c] for c in text]
 
 def _support_index(entries):
@@ -180,11 +186,11 @@ def expand(parsed,diagnostics=None):
     Raises ValueError with an explicit path when the wire answer is incomplete, so a
     missing code is reported as a contract problem instead of being read as 'no'.
     """
-    _keys(parsed,("contract","states","others","support","context"))
+    _keys(parsed,("contract","states","others","support","context"),"",diagnostics)
     if parsed["contract"]!=COMPACT_CONTRACT:
         raise ValueError("Wrong compact contract")
     states=parsed["states"]
-    _keys(states,CRITERIA+NAMED,"states")
+    _keys(states,CRITERIA+NAMED,"states",diagnostics)
     support=_support_index(parsed["support"])
     known=set(CRITERIA)|{c+"."+q for c in NAMED for q in SCREEN_QUESTIONS}| \
           {"others."+k for k in OTHERS}

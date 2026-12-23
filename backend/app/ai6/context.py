@@ -24,6 +24,51 @@ STOPWORDS = frozenset(
 )
 PUBLIC_FOCUS = " Focus this public research on Bawaslu election supervision in Indonesia."
 
+# Precise Indonesian QA04B follow-up: do not infer other legal or private
+# context from a generic "previously" phrase. The comparison must concern
+# both plenary stages of the same public Pemilu reporting procedure.
+PLENARY_FOLLOWUP = re.compile(
+    r"\\b(?:rapat\\s+pleno|pleno)\\b", re.I)
+INITIAL_REVIEW = re.compile(r"\\bkajian\\s+awal\\b", re.I)
+EXAMINATION = re.compile(
+    r"\\b(?:hasil\\s+pemeriksaan|hasil\\s+kajian|pemeriksaan|klarifikasi)\\b",
+    re.I)
+PRIOR_REFERENCE = re.compile(
+    r"\\b(?:berdasarkan\\s+(?:penjelasan|jawaban|pembahasan)\\s+sebelumnya|"
+    r"seperti\\s+(?:yang\\s+)?dijelaskan\\s+sebelumnya|"
+    r"lanjutan\\s+(?:dari|penjelasan)|sebelumnya)\\b", re.I)
+
+
+def is_plenary_followup(question):
+    text = str(question or "")
+    return bool(
+        PLENARY_FOLLOWUP.search(text)
+        and INITIAL_REVIEW.search(text)
+        and EXAMINATION.search(text)
+        and re.search(r"\\b(?:pemilu|perbawaslu|pelanggaran)\\b", text, re.I))
+
+
+def _matching_plenary_antecedent(question, prior):
+    """Only the immediate owner-authorized public Bawaslu reporting turn.
+
+    Never copy the prior user's question, sources, or answer into a web query.
+    Historical source reuse is handled separately and still checks READ/public.
+    """
+    if not is_plenary_followup(question) or not PRIOR_REFERENCE.search(question):
+        return None
+    if not isinstance(prior, (list, tuple)) or not prior:
+        return None
+    recent = prior[-1]
+    previous_question = recent.get("question") if isinstance(recent, dict) else ""
+    if (not isinstance(previous_question, str)
+            or not re.search(r"\\bbawaslu\\b", previous_question, re.I)
+            or not re.search(r"\\b(?:pemilu|pelanggaran)\\b", previous_question, re.I)
+            or not re.search(r"\\b(?:laporan|penanganan|menangani|tahap)\\b",
+                             previous_question, re.I)
+            or not safe_for_public(previous_question)):
+        return None
+    return recent
+
 
 def research_query(question, prior):
     """Return (safe_public_query, matching_owned_turn_or_None).
@@ -32,7 +77,17 @@ def research_query(question, prior):
     Bawaslu question. A new geography or standalone request keeps its own
     scope. The older question text is never copied into a public request.
     """
-    if not isinstance(question, str) or not FOLLOWUP.search(question):
+    if not isinstance(question, str):
+        return question, None
+    # A substantive Indonesian follow-up can have a complete question and
+    # still be explicitly deictic ("berdasarkan penjelasan sebelumnya").
+    # Preserve only the immediately matching verified public topic.
+    matched = _matching_plenary_antecedent(question, prior)
+    if matched is not None and not OTHER_LOCATION.search(question):
+        focused = question.strip() + PUBLIC_FOCUS
+        if safe_for_public(focused):
+            return focused, matched
+    if not FOLLOWUP.search(question):
         return question, None
     if re.search(r"\bbawaslu\b", question, re.I) or OTHER_LOCATION.search(question):
         return question, None

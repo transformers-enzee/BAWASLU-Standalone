@@ -1,0 +1,53 @@
+name: AI6 QA03 focused regression (no image, no deployment)
+
+on:
+  push:
+    branches:
+      - feat/dev3-ai-knowledge
+    paths:
+      - "backend/app/ai6/**"
+      - "backend/tests/test_ai6_*.py"
+      - ".github/workflows/ai6-qa03-no-deploy.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ai6-qa03:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OPENAI_API_KEY: ""
+      SOCIALCRAWL_API_KEY: ""
+      DATABASE_URL: "sqlite:///:memory:"
+      CI: "true"
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Dev3 AI6 change isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only c2bfa8182e27863892afbbb6ce38b76e0f9fa9a0 HEAD | while IFS= read -r path; do
+            case "$path" in
+              backend/app/ai6/*|backend/tests/test_ai6_*|.github/workflows/ai6-qa03-no-deploy.yml) ;;
+              *) echo "Prohibited non-AI6 change: $path"; exit 1 ;;
+            esac
+          done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend test dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Compile AI6 package
+        run: python -m compileall -q backend/app/ai6
+      - name: Run AI6 offline regression tests
+        working-directory: backend
+        run: python -m pytest -q --tb=short tests/test_ai6_*.py
+      - name: Confirm QA-only run
+        run: echo "QA only. No Docker build, image publication or deployment."

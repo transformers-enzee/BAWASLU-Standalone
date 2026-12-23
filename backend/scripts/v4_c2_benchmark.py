@@ -43,8 +43,13 @@ FROZEN = {"contract": "LAYER1_20261223_COMPACT_3",
 MAX_REQUESTS = 5
 
 
-def _prepare(group):
-    """Everything the round needs before a request, and no request itself."""
+def _prepare(group, confirmed):
+    """Everything the round needs before a request, and no request itself.
+
+    ``confirmed`` is the set of test keys a developer has confirmed on the test-set
+    page. The frozen dataset file keeps ``expected`` empty on purpose, so the gate has
+    to read the confirmation the page stored, never the file.
+    """
     os.environ["BAWASLU_LAYER1_COMPACT_CONTRACT"] = "1"
     os.environ["BAWASLU_LAYER1_STRICT_SCHEMA"] = "1"
     os.environ["BAWASLU_LAYER1_CONTEXT_CONTRACT"] = "C2"
@@ -82,10 +87,11 @@ def _prepare(group):
     if missing:
         raise SystemExit("Dataset is missing %s" % ", ".join(missing))
     posts = [{"key": key, "scenario": cases[key]["scenario"],
-              "confirmed": bool(cases[key].get("expected"))} for key in chosen]
+              "confirmed": key in confirmed} for key in chosen]
     return {"group": group, "title": groups[group]["title"], "keys": chosen,
             "posts": posts, "problems": problems, "running": running,
             "plan": {"dataset": DATASET, "group": group, "posts": chosen,
+                     "unconfirmed": [p["key"] for p in posts if not p["confirmed"]],
                      "versions": running, "strict_schema_problems": problems,
                      "max_provider_requests": MAX_REQUESTS, "retries": False,
                      "fallback": False, "phase2_enabled": False}}
@@ -114,11 +120,13 @@ def main():
     parser.add_argument("--authorize-paid-requests", action="store_true",
                         help="actually send the group's five paid requests")
     args = parser.parse_args()
-    prepared = _prepare(args.group.strip().upper())
 
+    from app import ai_test_set_v1 as testset
     from app.db import SessionLocal
     db = SessionLocal()
     try:
+        prepared = _prepare(args.group.strip().upper(),
+                            set(testset._expectations(db, DATASET)))
         ceilings = _ceilings(db)
         plan = dict(prepared["plan"], ceilings=ceilings,
                     all_expectations_confirmed=all(p["confirmed"] for p in prepared["posts"]))
@@ -133,7 +141,6 @@ def main():
             raise SystemExit("Daily paid-round ceiling reached; no request made")
         if ceilings["lifetime_used"] >= ceilings["caps"]["total_calls"]:
             raise SystemExit("Lifetime paid-call ceiling reached; no request made")
-        from app import ai_test_set_v1 as testset
         body = testset.RunRequest(dataset_id=DATASET, confirm_ai_cost=True,
                                   test_keys=prepared["keys"], use_cache=True)
         out = testset.run_test_set(db, _actor(db), body)

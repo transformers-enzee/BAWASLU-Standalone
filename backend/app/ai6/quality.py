@@ -28,7 +28,7 @@ LEGAL = re.compile(
     r"ketentuan\s+hukum|perundangan|akta|bidang kuasa)\b", re.I)
 LEGAL_TEXT = re.compile(
     r"\b(?:law no\.?|act \d|article \d|regulation no\.?|"
-    r"undang[\s-]undang|pasal\s*\d|peraturan|akta\s+\w|"
+    r"undang[\s-]undang|pasal\s*\d+[a-z]?|peraturan|akta\s+\w|"
     r"ordinance|putusan)\b", re.I)
 # A law title or generic mention of "peraturan" is not the enacted
 # provision itself. Article-level claims need actual readable provisions.

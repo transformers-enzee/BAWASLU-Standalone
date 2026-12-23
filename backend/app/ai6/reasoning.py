@@ -139,11 +139,12 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                     {"role": "user", "content": json.dumps(
                         correction, ensure_ascii=False)},
                 ]}
-                revised = client.post(
-                    base.rstrip("/") + "/responses",
-                    json=corrected_request,
-                    headers={"Authorization": "Bearer " + key,
-                             "Content-Type": "application/json"})
+                with httpx.Client(timeout=httpx.Timeout(90, connect=8)) as correction_client:
+                    revised = correction_client.post(
+                        base.rstrip("/") + "/responses",
+                        json=corrected_request,
+                        headers={"Authorization": "Bearer " + key,
+                                 "Content-Type": "application/json"})
                 revised_raw, revised_status = parse_response(revised)
                 if (revised_status != "COMPLETE"
                         or strongly_mismatched(revised_raw, language)):

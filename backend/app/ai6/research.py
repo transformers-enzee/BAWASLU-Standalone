@@ -101,6 +101,46 @@ def collect_public(
             # A search provider failure is not evidence that the country or
             # law has no information. Keep the original independently read pages.
             recovery_status = "UNAVAILABLE"
+    # Legal QA02: the official Bawaslu duty profile is known and has a
+    # stable public URL. When discovery fails to produce substantive duties,
+    # read that URL through the EXISTING SSRF-hardened HTTPS page reader.
+    # Its title/URL alone never counts: only a successful READ passage enters
+    # the evidence packet. This never runs with injected test providers.
+    official_duties_read = "NOT_NEEDED"
+    if use_builtin_provider and is_legal_request(query):
+        from .legal import is_duties_question, has_official_duties
+        if is_duties_question(query) and not has_official_duties(eligible):
+            url = "https://bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban"
+            known = {str(row.get("resolved_url") or row.get("url") or "").split("#")[0]
+                     for row in eligible}
+            if url not in known and len(eligible) < 34:
+                official_duties_read = "UNAVAILABLE"
+                try:
+                    from app.unified_ai.web import read_page
+                    page = read_page({
+                        "url": url,
+                        "title": "Tugas, Wewenang, dan Kewajiban Bawaslu",
+                        "snippet": "",
+                    })
+                    if (isinstance(page, dict)
+                            and page.get("read_status") == "READ"
+                            and page.get("type") == "PUBLIC_OFFICIAL"
+                            and str(page.get("excerpt") or "").strip()):
+                        # Check actual content, not merely domain status.
+                        page["id"] = next(
+                            "WEB-AI6-DUTIES-" + str(index)
+                            for index in range(1, 100)
+                            if "WEB-AI6-DUTIES-" + str(index) not in seen)
+                        page["basis"] = "LIVE_PUBLIC_LOOKUP"
+                        page["consulted_at"] = as_of
+                        if has_official_duties([page]):
+                            eligible.append(page)
+                            seen.add(page["id"])
+                            official_duties_read = "READ"
+                except Exception:
+                    # A failed public read cannot become fabricated evidence.
+                    official_duties_read = "UNAVAILABLE"
+    result["ai6_direct_official_duties_read"] = official_duties_read
     result["country_coverage"] = country_coverage(query, eligible)
     result["legal_evidence"] = {
         "requested": is_legal_request(query),

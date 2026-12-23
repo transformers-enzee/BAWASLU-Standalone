@@ -132,3 +132,53 @@ def test_bawaslu_official_duties_recovery_runs_even_with_statute_metadata():
     assert has_official_duties(result["sources"]) is True
     assert "Tugas Wewenang dan Kewajiban" in " ".join(filler.call_args.args[1])
     assert result["ai6_gap_research"] == "ATTEMPTED"
+
+
+
+def test_live_default_provider_reads_verified_bawaslu_profile_if_search_misses(
+        monkeypatch):
+    from app.ai5 import web as public_web
+    from app.unified_ai import web as reader
+    official = page("WEB-TEMP", "Tugas, Wewenang, dan Kewajiban Bawaslu",
+                    "Bawaslu bertugas menyusun standar tata laksana pengawasan "
+                    "dan melakukan pencegahan dan penindakan terhadap pelanggaran "
+                    "Pemilu. Bawaslu mengawasi tahapan pemilu.",
+                    "https://bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban")
+    opened = []
+
+    monkeypatch.setattr(public_web, "research", lambda *a: {
+        "status": "NO_READABLE_PAGES", "sources": [], "attempts": []})
+    monkeypatch.setattr(public_web, "fill_answer_gaps", lambda *a: {
+        "sources": [], "attempts": []})
+
+    def read_page(record):
+        opened.append(record["url"])
+        return dict(official)
+
+    monkeypatch.setattr(reader, "read_page", read_page)
+    result = collect_public(
+        LEGAL, as_of="2026-12-23", key="synthetic", model="offline",
+        base="https://example.invalid/v1", public_guard=lambda x: True)
+    assert result["ai6_direct_official_duties_read"] == "READ"
+    assert result["status"] == "READ_SOURCES_AVAILABLE"
+    assert result["sources"][0]["id"].startswith("WEB-AI6-DUTIES-")
+    assert "Bawaslu bertugas" in result["sources"][0]["excerpt"]
+    assert opened == ["https://bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban"]
+
+
+def test_unsafe_unread_duties_page_never_enters_evidence(monkeypatch):
+    from app.ai5 import web as public_web
+    from app.unified_ai import web as reader
+    monkeypatch.setattr(public_web, "research", lambda *a: {
+        "status": "NO_READABLE_PAGES", "sources": []})
+    monkeypatch.setattr(public_web, "fill_answer_gaps", lambda *a: {
+        "sources": []})
+    monkeypatch.setattr(reader, "read_page", lambda *a: {
+        "read_status": "SNIPPET_ONLY", "type": "PUBLIC_OFFICIAL",
+        "excerpt": "Bawaslu bertugas menyusun standar tata laksana pengawasan"})
+    result = collect_public(
+        LEGAL, as_of="2026-12-23", key="synthetic", model="offline",
+        base="https://example.invalid/v1", public_guard=lambda x: True)
+    assert result["ai6_direct_official_duties_read"] == "UNAVAILABLE"
+    assert result["sources"] == []
+    assert result["status"] == "NO_READABLE_PAGES"

@@ -54,6 +54,16 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "specific limitation rather than inventing a comparison. "
         "Place exact eligible citations next to the claims they support, "
         "including legal and numerical claims, not solely in a sources list. "
+        "When a PUBLIC_OFFICIAL case source has been READ and explicitly "
+        "identified as a national Pemilu case in the priority_evidence "
+        "field, use its actual documented case details to illustrate the "
+        "procedure if the user asks for a real case. Cite that source for "
+        "each case-specific claim. Do not claim no national Pemilu case is "
+        "available if it is included in the eligible source packet, and "
+        "do not infer a criminal conviction or final court outcome from "
+        "a Bawaslu referral. If no national case source was actually "
+        "read, never invent a case; keep Pilkada comparisons separately "
+        "labelled if they are used. "
         "AI-6 editorial quality: lead with a direct substantive answer, "
         "then organize distinct supported findings and practical implications. "
         "Avoid repeated introductions, overlapping sections, oversized "
@@ -73,6 +83,19 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "comparative_coverage": cfg.get("comparative_coverage"),
         "country_coverage": cfg.get("country_coverage", {}),
         "primary_legal_evidence_status": cfg.get("legal_evidence", {}),
+        "priority_evidence": {
+            "primary_law_source_ids": [
+                s["id"] for s in sources
+                if s.get("read_status") == "READ"
+                and s.get("document_type") == "PDF_VERIFIED_SELECTED_ARTICLE_PAGES"
+                and str(s.get("url") or "").startswith(
+                    "https://peraturan.bpk.go.id/Download/311279/")][:2],
+            "national_pemilu_case_source_ids": [
+                s["id"] for s in sources
+                if s.get("read_status") == "READ"
+                and s.get("type") == "PUBLIC_OFFICIAL"
+                and s.get("ai6_verified_pemilu_case") is True][:2],
+        },
         "requested_evidence_type": cfg.get("evidence_intent", "GENERAL"),
         "response_language_required": language,
         "presentation_contract": contract,

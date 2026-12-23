@@ -80,3 +80,57 @@ test('AI-6 supports Enter-to-send and preserves Shift+Enter multiline input',asy
  await expect(page.getByTestId('ai6-answer')).toHaveCount(1);
  expect(calls).toHaveLength(1);
 });
+
+
+test('AI-6 DANIA-style citation opens verified original source in a new tab',async({page})=>{
+ const calls=[];await mock(page,calls);
+ await page.context().route('https://example.org/**',route=>route.fulfill({
+  status:200,contentType:'text/html',body:'<html><title>Original public source</title></html>'
+ }));
+ await page.goto(fixture);
+ await page.getByLabel('Ask AI-6',{exact:true}).fill('Explain public oversight');
+ await page.getByTestId('ai6-send').click();
+ const chip=page.getByTestId('ai6-inline-citation').first();
+ await expect(chip).toContainText('W1 · example.org');
+ await expect(chip).toHaveAttribute('href','https://example.org/report');
+ await expect(chip).toHaveAttribute('target','_blank');
+ await expect(chip).toHaveAttribute('rel','noopener noreferrer');
+ const popupPromise=page.waitForEvent('popup');
+ await chip.click();
+ const popup=await popupPromise;
+ await expect(popup).toHaveURL('https://example.org/report');
+ await popup.close();
+ await page.getByTestId('ai6-new-chat').click();
+ await page.getByTestId('ai6-saved-item').locator('.dania-history-open-button').click();
+ await expect(page.getByTestId('ai6-inline-citation').first()).toHaveAttribute('href','https://example.org/report');
+});
+
+test('AI-6 only links original HTTPS evidence and removes unverified model URLs',async({page})=>{
+ await page.route('**/api/ai-6/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/ai-6/readiness')return route.fulfill({json:{status:'READY'}});
+  if(path==='/api/ai-6/saved')return route.fulfill({json:{saved_chats:[]}});
+  if(path==='/api/ai-6/chat'){
+   const b=route.request().postDataJSON(),r=answer(b);
+   r.sources=[
+    {id:'WEB-BAWASLU',type:'PUBLIC_REPORT',title:'BAWASLU official guidance',
+      url:'https://www.bawaslu.go.id/guidance',read_status:'READ'},
+    {id:'WEB-BAD',type:'PUBLIC_REPORT',title:'Unusable URL',
+      url:'javascript:alert(1)',read_status:'READ'}
+   ];
+   r.answer.body='Read [[WEB-BAWASLU]]. Missing [[WEB-MADE-UP]]. Unsafe [[WEB-BAD]].';
+   return route.fulfill({json:r});
+  }
+  throw Error('Unexpected AI-6 fixture request '+path);
+ });
+ await page.goto(fixture);
+ await page.getByLabel('Ask AI-6',{exact:true}).fill('Explain public oversight');
+ await page.getByTestId('ai6-send').click();
+ const chip=page.getByTestId('ai6-inline-citation');
+ await expect(chip).toHaveCount(1);
+ await expect(chip).toContainText('W1 · BAWASLU');
+ await expect(chip).toHaveAttribute('href','https://www.bawaslu.go.id/guidance');
+ await expect(page.getByTestId('ai6-source-unavailable')).toContainText('Link unavailable');
+ await expect(page.getByTestId('ai6-answer-body')).toContainText('[unverified citation]');
+ await expect(page.getByTestId('ai6-answer-body').locator('a[href^="javascript:"]')).toHaveCount(0);
+});

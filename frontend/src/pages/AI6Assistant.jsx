@@ -1,8 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
 import {useOutletContext} from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
-import {BookOpen,Check,ChevronDown,Globe2,History,Loader2,MessageSquare,Plus,Search,Send,ShieldCheck,Sparkles,Trash2,Pencil,Copy} from 'lucide-react';
+import {BookOpen,Check,ChevronDown,Globe2,History,Loader2,MessageSquare,Plus,Search,Send,ShieldCheck,Sparkles,Trash2,Pencil,Copy,ExternalLink} from 'lucide-react';
 import '../components/dania/workspace.css';
+import {citationCatalog,citationName} from '../lib/daniaCitations.js';
 
 /* DANIA visual vocabulary; AI-6 has distinct API, chat state and persistence. */
 const API='/api/ai-6';
@@ -26,18 +27,47 @@ async function request(path,options={}){
 function safeUrl(raw){
  try{const u=new URL(raw);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null}
 }
+// Only cite verified source records; model-authored URLs never create links.
+function sourceUrl(source){
+ for(const raw of [source?.resolved_url,source?.url]){
+  const url=safeUrl(raw);
+  if(url)return url;
+ }
+ return null;
+}
+function sourceTip(source){
+ const url=sourceUrl(source);
+ let domain='';
+ try{domain=url?new URL(url).hostname.replace(/^www\./,''):'';}catch{}
+ return [source?.title,domain,source?.published_at].filter(Boolean).join(' · ')||'Verified public source';
+}
+function SourceChip({source}){
+ const label=source.label+' · '+citationName(source);
+ const href=sourceUrl(source);
+ if(!href)return <span data-testid="ai6-source-unavailable" className="dania-inline-citation cursor-not-allowed" title="Source link unavailable">{label} · Link unavailable</span>;
+ return <a data-testid="ai6-inline-citation" data-citation-id={source.label} className="dania-inline-citation"
+  href={href} target="_blank" rel="noopener noreferrer" title={sourceTip(source)}>
+  {label} <ExternalLink size={10} className="inline-block align-middle" aria-hidden="true"/>
+ </a>;
+}
 function Markdown({value,sources}){
- const byId=new Map((sources||[]).filter(s=>s.id).map(s=>[s.id,s]));
- const links=new Set((sources||[]).map(s=>safeUrl(s.resolved_url||s.url)).filter(Boolean));
+ const catalog=citationCatalog(sources||[]);
+ const {byId,byUrl}=catalog;
+ // Retain the evidence ID in a controlled local marker. The renderer below
+ // resolves it into a direct original-site link; it does NOT navigate in-page.
  const formatted=String(value||'').replace(/\[\[([A-Z0-9:_-]{3,80})\]\]/g,(_,id)=>
   byId.has(id)?'['+id+'](#ai6-source-'+id+')':'[unverified citation]');
+ const resolve=href=>{
+  if(typeof href!=='string')return null;
+  for(const prefix of ['#ai6-source-','#ai5-source-','#dania-source-']){
+   if(href.startsWith(prefix))return byId.get(href.slice(prefix.length))||null;
+  }
+  return byUrl.get(href)||null;
+ };
  return <ReactMarkdown skipHtml components={{
   a:({href,children})=>{
-   const internal=href?.startsWith('#ai6-source-')&&byId.has(href.slice(12));
-   const outside=safeUrl(href);
-   return internal||links.has(outside)?
-    <a href={internal?href:outside} target={internal?undefined:'_blank'} rel={internal?undefined:'noopener noreferrer'} className="text-[#1b6587] underline">{children}</a>:
-    <span>{children}</span>;
+   const entry=resolve(href);
+   return entry?<SourceChip source={entry}/>:<span>{children}</span>;
   },img:()=>null
  }}>{formatted}</ReactMarkdown>;
 }
@@ -64,9 +94,11 @@ function Answer({result}){
   <details data-testid="ai6-research-trail" className="rounded-lg border p-3">
    <summary className="cursor-pointer text-sm font-semibold">Sources · {sources.length} public pages</summary>
    {!sources.length&&<p className="mt-2 text-sm">No readable public sources were retrieved.</p>}
-   {sources.map(s=><section id={'ai6-source-'+s.id} key={s.id} className="mt-2 border-t pt-2 text-sm">
-    <strong>{s.title||s.id}</strong><p className="text-xs text-slate-500">{s.id} · {s.published_at||'Date unknown'}</p>
-    {safeUrl(s.resolved_url||s.url)&&<a href={safeUrl(s.resolved_url||s.url)} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">Open source</a>}
+   {citationCatalog(sources).rows.map(s=><section id={'ai6-source-'+s.id} key={s.id} data-testid="ai6-source-row" className="mt-2 border-t pt-2 text-sm">
+    <span className="text-xs font-semibold text-slate-500">{s.label} · {citationName(s)}</span>
+    <div className="font-medium">{s.title||s.id}</div>
+    <p className="text-xs text-slate-500">{s.published_at||'Publication date unavailable'}</p>
+    {sourceUrl(s)?<a href={sourceUrl(s)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-800 underline" title={sourceTip(s)}>Open source <ExternalLink size={12} aria-hidden="true"/></a>:<span className="text-xs text-amber-700">Source link unavailable</span>}
    </section>)}
   </details>
   <p className="text-xs text-slate-500">Research: {result.research_status||'unknown'} · Answer: {result.synthesis_status||'unknown'}. Human review required for official conclusions.</p>
@@ -139,7 +171,8 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
      CURRENT_EVIDENCE_UNAVAILABLE:'No readable current sources were found. Try a broader question or verify the source directly.',
      MODEL_TIMEOUT:'The answer model timed out. Please retry your question.',
      MODEL_NOT_CONFIGURED:'The AI model is not configured. Ask the administrator to check the server credentials.',
-     MODEL_NETWORK_ERROR:'The answer service is temporarily unreachable. Retry after checking connectivity.'
+     MODEL_NETWORK_ERROR:'The answer service is temporarily unreachable. Retry after checking connectivity.',
+     MODEL_LANGUAGE_MISMATCH:'AI-6 could not produce a reliable answer in the requested language. Please retry.'
     };
     setError(reason[r.synthesis_status]||'AI-6 could not complete this answer ('+(r.synthesis_status||'unavailable')+'). Your question is preserved for retry.');
     setSaveStatus('Ready');return;

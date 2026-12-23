@@ -29,6 +29,10 @@ LEGAL_TEXT = re.compile(
     r"\b(?:law no\.?|act \d|article \d|regulation no\.?|"
     r"undang[\s-]undang|pasal\s*\d|peraturan|akta\s+\w|"
     r"ordinance|putusan)\b", re.I)
+# A law title or generic mention of "peraturan" is not the enacted
+# provision itself. Article-level claims need actual readable provisions.
+LAW_SECTION_TEXT = re.compile(
+    r"\b(?:pasal|article|section)\s*(?:\d+[a-z]?|[ivxlcdm]+)\b|§\s*\d+", re.I)
 # Narrow allowlist of primary government publication or legislative hosts.
 PRIMARY_HOST = re.compile(
     r"(?:^|\.)(?:peraturan\.bpk\.go\.id|jdih\.bawaslu\.go\.id|"
@@ -95,7 +99,10 @@ def primary_legal_evidence(sources):
         excerpt = str(source.get("excerpt") or "")
         if (PRIMARY_HOST.search(host)
                 or (host.endswith(".go.id") and PRIMARY_PATH.search(path))):
-            if LEGAL_TEXT.search(title + " " + excerpt):
+            # Require an actual readable provision in the page excerpt.
+            # A metadata page entitled "Law No. 7/2017" is NOT a
+            # verified source for an individual article.
+            if LEGAL_TEXT.search(title + " " + excerpt) and LAW_SECTION_TEXT.search(excerpt):
                 return True
     return False
 
@@ -124,4 +131,14 @@ def gaps_to_research(question, sources):
         else:
             gaps.append("Current official primary legal text law regulation "
                         "statutory articles amendments government legal database")
+    # A general duties question also needs readable authoritative descriptions.
+    # A law's metadata page does not satisfy this separate requirement.
+    if re.search(r"\bbawaslu\b", question, re.I) and re.search(
+            r"\b(?:responsibilit\w*|duties|powers|obligations|tugas|"
+            r"wewenang|kewajiban|mandate)\b", question, re.I):
+        from .legal import has_official_duties
+        if not has_official_duties(sources):
+            gaps.append("Bawaslu official Tugas Wewenang dan Kewajiban "
+                        "pengawasan pelanggaran sengketa pemilu "
+                        "site:bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban")
     return gaps[:4]

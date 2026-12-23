@@ -6,7 +6,7 @@ the BAWASLU topic. Retry once on a strongly detected wrong-language draft.
 import json
 
 from .language import preferred_language, strongly_mismatched
-from . import presentation, recovery, verification
+from . import legal, presentation, recovery, verification
 
 
 def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
@@ -34,6 +34,14 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "and direct quotations in their original language when necessary. "
         "If the latest question requests translation, follow its stated "
         "target language, not the language of the question itself. "
+        "On BAWASLU RESPONSIBILITIES questions, explain concrete supported "
+        "duties, powers and obligations using the ACTUALLY READ official "
+        "Bawaslu duty descriptions even if a consolidated statute cannot "
+        "be read. Do not withhold documented general duties merely because "
+        "an exact article or latest amendment is unavailable. Cite the "
+        "official description for supported duties. Do not assert article "
+        "numbers, amendments, criminal convictions or current legal effects "
+        "unless the cited READ enacted text specifically supports them. "
         "For LEGAL questions, separate duties, legal powers and obligations; "
         "give exact articles and amendments ONLY when the READ primary legal "
         "text supports them. Agency overviews and news are not substitutes "
@@ -69,7 +77,9 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "response_language_required": language,
         "presentation_contract": contract,
         "prior_conversation_not_independent_evidence": list(history)[-7:],
-        "sources": engine.model_sources(cfg, sources), "approval_required": True,
+        "sources": legal.enrich_model_packet(
+            cfg, sources, engine.model_sources(cfg, sources)),
+        "approval_required": True,
     }
     request = {"model": model, "store": False, "max_output_tokens": 6500,
                "text": {"format": {"type": "json_schema", "name": "ai6_answer",
@@ -87,6 +97,23 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         if not isinstance(raw, dict) or not isinstance(raw.get("body"), str):
             return None, "INVALID_MODEL_REPLY"
         return raw, "COMPLETE"
+
+    def legal_source_recovery(report):
+        # Rare last resort after two failed source checks: conservatively
+        # surface duties directly attested in READ official passages.
+        # Never re-label this as an independently model-verified legal ruling.
+        overview = legal.read_source_outline(
+            cfg["question"], sources, language)
+        if overview is None:
+            return None
+        cfg["source_verification"] = {
+            **report,
+            "status": "SOURCE_BOUNDED_OFFICIAL_OVERVIEW",
+            "correction_attempted": True,
+            "recovery_basis": "literal_duty_signals_in_read_official_passages",
+            "independently_model_verified": False,
+        }
+        return overview
 
     try:
         with httpx.Client(timeout=httpx.Timeout(90, connect=8)) as client:
@@ -160,6 +187,9 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 revised_raw, revised_status = parse_response(revised)
                 if (revised_status != "COMPLETE"
                         or strongly_mismatched(revised_raw, language)):
+                    recovered = legal_source_recovery(report)
+                    if recovered is not None:
+                        return recovered, "COMPLETE"
                     cfg["source_verification"] = {
                         **report, "status": "EVIDENCE_LIMITED",
                         "correction_attempted": True,
@@ -200,9 +230,13 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         # Coherence or source support could not be confirmed.
                         # Keep the conversation alive, but do not show the
                         # unverified research as an established finding.
-                    # No safely attributable material survived: continue the
-                    # same conversation with a clearly limited, non-factual
-                    # proposed method rather than discarding the whole turn.
+                    # Source-bound official duties can still be explained
+                    # when the synthesized narrative fails citation support.
+                    recovered = legal_source_recovery(checked)
+                    if recovered is not None:
+                        return recovered, "COMPLETE"
+                    # No safely attributable material survived: continue
+                    # the same conversation with a limited response.
                     cfg["source_verification"] = {
                         **checked, "status": "EVIDENCE_LIMITED",
                         "correction_attempted": True}

@@ -108,3 +108,27 @@ def test_nonprimary_official_blog_is_not_statutory_primary_document():
     assert is_legal_request(LEGAL) is True
     assert country_coverage(COMPARE, [ID, MY])["missing_read_evidence"] == ["Hong Kong"]
     assert gaps_to_research(COMPARE, [ID, MY])
+
+
+
+def test_law_metadata_page_is_not_primary_enacted_article():
+    metadata = page("WEB-LAWINFO", "UU Nomor 7 Tahun 2017",
+                    "This regulation concerns Indonesian general elections.",
+                    "https://peraturan.bpk.go.id/Details/37644")
+    assert primary_legal_evidence([metadata]) is False
+    assert primary_legal_evidence([PRIMARY]) is True
+
+
+def test_bawaslu_official_duties_recovery_runs_even_with_statute_metadata():
+    from app.ai6.legal import has_official_duties
+    overview = page("WEB-DUTIES", "Tugas, Wewenang, dan Kewajiban",
+                    "Bawaslu bertugas menyusun standar tata laksana pengawasan "
+                    "dan melakukan pencegahan dan penindakan pelanggaran Pemilu.",
+                    "https://bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban")
+    provider = Mock(return_value={"status": "READ_SOURCES_AVAILABLE",
+                                  "sources": [ID, PRIMARY], "attempts": []})
+    filler = Mock(return_value={"sources": [overview], "attempts": []})
+    result = run(LEGAL, provider, filler)
+    assert has_official_duties(result["sources"]) is True
+    assert "Tugas Wewenang dan Kewajiban" in " ".join(filler.call_args.args[1])
+    assert result["ai6_gap_research"] == "ATTEMPTED"

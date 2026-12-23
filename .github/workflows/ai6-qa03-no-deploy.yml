@@ -1,0 +1,49 @@
+name: AI6 QA03 focused regression (no image, no deployment)
+
+on:
+  push:
+    branches:
+      - dev3/ai6-qa03-procedural-regression-20261223
+
+permissions:
+  contents: read
+
+jobs:
+  ai6-qa03:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OPENAI_API_KEY: ""
+      SOCIALCRAWL_API_KEY: ""
+      DATABASE_URL: "sqlite:///:memory:"
+      CI: "true"
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Enforce isolated change scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only c2bfa8182e27863892afbbb6ce38b76e0f9fa9a0 HEAD | while IFS= read -r path; do
+            case "$path" in
+              backend/app/ai6/*|backend/tests/test_ai6_*|.github/workflows/ai6-qa03-no-deploy.yml) ;;
+              *) echo "Prohibited non-AI6 change: $path"; exit 1 ;;
+            esac
+          done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install application dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Compile AI6 changes
+        run: python -m compileall -q backend/app/ai6
+      - name: Run focused AI6 tests including QA03
+        working-directory: backend
+        run: python -m pytest -q --tb=short tests/test_ai6_*.py
+      - name: No packaging or publish
+        run: echo "QA-only. This workflow never builds, tags, publishes or deploys Docker."

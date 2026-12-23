@@ -152,7 +152,8 @@ def test_report_metrics_count_structured_output_and_relevance_errors():
                {"test_key": "C", "status": "FAILED", "attempts": 1, "error": "schema"}]
     report = ts.build_report(comparisons, [{"test_key": "C", "error": "schema"}], results)
     metrics = report["metrics"]
-    assert metrics["structured_output"] == {"valid": 2, "invalid": 1, "first_attempt": 1}
+    assert metrics["structured_output"] == {"valid": 2, "invalid": 1, "first_attempt": 1,
+                                            "success_rate": 0.667}
     assert metrics["relevance"] == {"correct": 0, "false_positive": 1, "false_negative": 1}
     assert metrics["evidence_support"] == {"supported": 1, "unsupported": 1}
     assert metrics["critical_omissions"] == [{"test_key": "C", "reason": "schema"}]

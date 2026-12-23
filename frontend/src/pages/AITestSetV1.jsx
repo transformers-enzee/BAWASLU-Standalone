@@ -21,6 +21,7 @@ const statusPill=s=>'rounded-full px-2 py-0.5 text-xs font-semibold '+(s==='MATC
 
 export default function AITestSetV1(){
  const [dataset,setDataset]=useState('BAWASLU_AI_TEST_SET_V1');
+ const [group,setGroup]=useState('');
  const [catalog,setCatalog]=useState(null),[edits,setEdits]=useState({}),[error,setError]=useState('');
  const [busy,setBusy]=useState(''),[confirm,setConfirm]=useState(false),[saved,setSaved]=useState('');
  const [base,setBase]=useState(''),[head,setHead]=useState('');
@@ -30,6 +31,7 @@ export default function AITestSetV1(){
   try{
    const c=await request('/api/ai-test-set-v1/catalog?dataset='+encodeURIComponent(dataset));
    setCatalog(c);
+   setGroup(prev=>(c.groups&&c.groups.length)?(c.groups.some(g=>g.id===prev)?prev:c.groups[0].id):'');
    setEdits(Object.fromEntries(c.tests.map(t=>[t.key,(t.expected&&Object.keys(t.expected).length)?t.expected:(t.proposed_expected||{})])));
    const versions=c.runs.map(r=>r.run_version);
    setHead(versions[0]?String(versions[0]):'');setBase(versions[1]?String(versions[1]):'');
@@ -52,11 +54,15 @@ export default function AITestSetV1(){
  }
  async function runAll(){
   setBusy('run');setError('');
-  try{const out=await request('/api/ai-test-set-v1/run',{dataset_id:dataset,confirm_ai_cost:true,use_cache:true});
+  try{const out=await request('/api/ai-test-set-v1/run',{dataset_id:dataset,confirm_ai_cost:true,use_cache:true,...(activeGroup?{test_keys:activeGroup.keys}:{})});
    setConfirm(false);await refresh();setSaved('ran:'+out.run_version);
   }catch(e){setError(e.message)}finally{setBusy('')}
  }
 
+ const groups=catalog?.groups||[];
+ const activeGroup=groups.find(g=>g.id===group);
+ const visibleTests=(catalog?.tests||[]).filter(t=>!groups.length||t.group===group);
+ const list=value=>Array.isArray(value)&&value.length?value.join('; '):'none';
  const runs=catalog?.runs||[];
  const baseRun=runs.find(r=>String(r.run_version)===base);
  const headRun=runs.find(r=>String(r.run_version)===head);
@@ -76,22 +82,31 @@ export default function AITestSetV1(){
     {(catalog?.dataset_ids||['BAWASLU_AI_TEST_SET_V1']).map(id=><button key={id} type="button" className={chip(dataset===id)}
      disabled={busy==='run'} onClick={()=>{setDataset(id);setSaved('');setConfirm(false)}}>{id.replace('BAWASLU_AI_TEST_SET_','Test Set ')}</button>)}
    </div>
+   {groups.length>0&&<div className="flex flex-wrap items-center gap-2" data-testid="group-switch">
+    <span className="text-xs font-semibold text-slate-700">Group</span>
+    {groups.map(g=><button key={g.id} type="button" className={chip(group===g.id)} disabled={busy==='run'}
+     onClick={()=>{setGroup(g.id);setSaved('');setConfirm(false)}}>{g.id} · {g.title} ({g.keys.length})</button>)}
+   </div>}
    <p className="text-sm text-slate-600">Real Social Listening posts assessed with the existing Phase 1 contract, then compared against human expectations. A run sends at most {catalog?.max_calls_per_run||5} paid AI requests, one per post, with no automatic retry, and reuses an identical earlier result only when the contract, prompt version, model and post snapshot are unchanged. No operational record, Human Review queue entry or violation finding is created here.</p>
    {catalog&&catalog.dataset_prompt_version&&catalog.dataset_prompt_version!==catalog.prompt_version&&
     <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">This dataset was written for {catalog.dataset_prompt_version}, but the running prompt is {catalog.prompt_version}. A round now measures the running prompt against these expectations.</p>}
    {catalog&&<dl className="grid grid-cols-2 gap-2 text-xs text-slate-600 sm:grid-cols-5">
-    <div><dt className="font-semibold text-slate-800">Contract</dt><dd>{catalog.contract}</dd></div>
-    <div><dt className="font-semibold text-slate-800">Prompt</dt><dd>{catalog.dataset_prompt_version||catalog.prompt_version}</dd></div>
-    <div><dt className="font-semibold text-slate-800">Model</dt><dd>{catalog.model}</dd></div>
+    <div><dt className="font-semibold text-slate-800">Dataset contract</dt><dd className="break-words">{catalog.dataset_contract||catalog.contract}</dd></div>
+    <div><dt className="font-semibold text-slate-800">Dataset context</dt><dd className="break-words">{catalog.dataset_context||'—'}</dd></div>
+    <div><dt className="font-semibold text-slate-800">Dataset prompt</dt><dd className="break-words">{catalog.dataset_prompt_version||catalog.prompt_version}</dd></div>
+    <div><dt className="font-semibold text-slate-800">Running contract</dt><dd className="break-words">{catalog.contract}</dd></div>
+    <div><dt className="font-semibold text-slate-800">Running prompt</dt><dd className="break-words">{catalog.prompt_version}</dd></div>
+    <div><dt className="font-semibold text-slate-800">Model</dt><dd className="break-words">{catalog.model}</dd></div>
     <div><dt className="font-semibold text-slate-800">Paid rounds today</dt><dd>{catalog.limits.daily_used} of {catalog.limits.daily_runs}</dd>
      {catalog.limits.daily_runs_capped&&<dd className="text-amber-900">Requested {catalog.limits.daily_runs_requested}, capped at {catalog.limits.daily_runs}</dd>}</div>
     <div><dt className="font-semibold text-slate-800">Paid calls used</dt><dd>{catalog.limits.total_calls_used} of {catalog.limits.total_calls}</dd></div>
+    {catalog.dataset_scorer&&<div><dt className="font-semibold text-slate-800">Scorer</dt><dd className="break-words">{catalog.dataset_scorer}</dd></div>}
    </dl>}
    <div className="flex flex-wrap items-center gap-3 border-t pt-3">
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)} disabled={!catalog?.enabled||busy==='run'}/>
      I understand this run sends up to five paid AI requests</label>
     <button className="inline-flex items-center gap-2 rounded-lg bg-[#851b29] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={!confirm||busy==='run'||!catalog?.enabled} onClick={runAll}>
-     <Play size={15}/>{busy==='run'?'Running Phase 1…':'Run Phase 1 on all five posts'}</button>
+     <Play size={15}/>{busy==='run'?'Running Phase 1…':`Run Phase 1 on ${activeGroup?'group '+activeGroup.id:'all'} (${visibleTests.length} posts)`}</button>
     {catalog&&!catalog.provider_configured&&<span className="text-xs text-amber-900">The AI provider key is not configured in this environment.</span>}
    </div>
    {error&&<p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -102,12 +117,13 @@ export default function AITestSetV1(){
   {!catalog&&!error&&<p role="status" className="text-sm text-slate-600">Loading the test set…</p>}
 
   {catalog&&<section className="space-y-3">
-   <h2 className="text-base font-semibold">1. The five posts and their expected answers</h2>
-   <p className="text-xs text-slate-600">Expectations start as provisional human assignments. Tick the values a developer confirms, then save to record who verified them. Saved expectations are what a run is compared against.</p>
-   {catalog.tests.map((test,index)=><article key={test.key} className={panel+' space-y-3'} data-testid={'test-card-'+test.key}>
+   <h2 className="text-base font-semibold">1. The {visibleTests.length} posts and their expected answers{activeGroup?` · group ${activeGroup.id} ${activeGroup.title}`:''}</h2>
+   <p className="text-xs text-slate-600">Expectations start as provisional human assignments. Tick the values a developer confirms, then save to record who verified them. Saved expectations are what a run is compared against.{groups.length>0?' A run covers one group of five posts; confirm and run the three groups separately.':''}</p>
+   {visibleTests.map((test,index)=><article key={test.key} className={panel+' space-y-3'} data-testid={'test-card-'+test.key}>
     <div className="flex flex-wrap items-center gap-2">
      <span className="rounded-full bg-[#851b29] px-2 py-0.5 text-xs font-semibold text-white">{test.label}</span>
      <h3 className="font-semibold">{test.scenario}</h3>
+     {test.group&&<span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">Group {test.group}</span>}
      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{test.platform}</span>
      <span className="text-xs text-slate-500">post {test.result_id}</span>
      <span className={'ml-auto rounded-full px-2 py-0.5 text-xs font-semibold '+(test.expected_status==='CONFIRMED'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-900')}>
@@ -115,7 +131,7 @@ export default function AITestSetV1(){
     </div>
     <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm leading-6">{test.snapshot.text_content}</pre>
     <div className="grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
-     <p><strong className="text-slate-800">Source</strong> {test.snapshot.author_name} · {test.snapshot.canonical_url}</p>
+     <p className="break-words"><strong className="text-slate-800">Source</strong> {test.snapshot.author_name} · {test.snapshot.canonical_url}</p>
      <p><strong className="text-slate-800">Snapshot check</strong> {test.source.present?(test.source.text_matches&&test.source.url_matches&&test.source.platform_matches?'Matches the saved snapshot':'Differs from the saved snapshot — the frozen copy is used'):'Source row not in this database — the frozen copy is used'}</p>
     </div>
     <div className="space-y-2">
@@ -129,6 +145,17 @@ export default function AITestSetV1(){
     <details className="rounded-lg border border-slate-200 p-3 text-sm"><summary className="cursor-pointer font-semibold">What the AI should do ({test.expected_behaviour.length} points)</summary>
      <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">{test.expected_behaviour.map(point=><li key={point}>{point}</li>)}</ul>
      <p className="mt-2 text-xs text-slate-600">Why it matters: {test.rationale}</p>
+     {test.coverage&&<p className="mt-1 text-xs text-slate-600">Coverage: {test.coverage}</p>}
+     {test.uncertainty&&<p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900"><strong>Uncertainty:</strong> {test.uncertainty}</p>}
+     {test.proposed_extraction&&Object.keys(test.proposed_extraction).length>0&&<div className="mt-2 space-y-1 rounded-lg bg-slate-50 p-2 text-xs text-slate-700">
+      <p className="font-semibold">Expected extraction (agent-proposed, measured not scored)</p>
+      <p><strong>Actors:</strong> {list(test.proposed_extraction.actors)}</p>
+      <p><strong>Places:</strong> {list(test.proposed_extraction.locations)}</p>
+      <p><strong>Dates:</strong> {list(test.proposed_extraction.dates)}</p>
+      <p><strong>Legal references:</strong> {list(test.proposed_extraction.legal_references)}</p>
+      <p><strong>Required excerpts:</strong> {list(test.proposed_extraction.evidence)}</p>
+      {test.proposed_extraction.notes&&<p className="text-slate-600"><strong>Note:</strong> {test.proposed_extraction.notes}</p>}
+     </div>}
     </details>
     <div className="flex items-center gap-3">
      <button className={secondary} disabled={!!busy} onClick={()=>save(test.key)} data-testid={'save-'+test.key}>{busy==='save-'+test.key?'Saving…':'Save confirmed expectation'}</button>
@@ -198,6 +225,27 @@ export default function AITestSetV1(){
      {!report.quality.interventions.total&&!Object.keys(report.quality.interventions.by_kind||{}).length&&<p className="text-xs text-emerald-800">Nothing was changed.</p>}
     </div>
    </div>}
+   {report.quality?.extraction&&<div className="rounded-lg border border-slate-200 p-3">
+    <h3 className="text-sm font-semibold">D. Extraction completeness <span className="text-xs font-normal text-slate-500">{report.quality.extraction.version}</span></h3>
+    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+     {['actors','locations','dates','evidence'].map(kind=>{const side=report.quality.extraction.accepted?.[kind]||{};
+      return <div key={kind} className="rounded-lg bg-slate-50 p-2"><strong className="text-xl">{side.found||0}/{side.expected||0}</strong><p className="text-xs capitalize">{kind}</p></div>})}
+    </div>
+    {['actors','locations','dates','evidence'].map(kind=>{const side=report.quality.extraction.accepted?.[kind]||{};
+      return side.missing&&side.missing.length?<p key={kind} className="mt-1 text-xs text-amber-900"><strong className="capitalize">{kind} missing:</strong> {side.missing.join('; ')}</p>:null})}
+    <p className="mt-1 text-xs text-slate-600">{report.quality.extraction.note}</p>
+   </div>}
+   {report.usage&&<div className="rounded-lg border border-slate-200 p-3">
+    <h3 className="text-sm font-semibold">E. Cost and processing time</h3>
+    <p className="text-xs text-slate-600">{report.usage.input_tokens||0} input tokens · {report.usage.output_tokens||0} output tokens · {report.duration_seconds||0}s total</p>
+    <div className="mt-2 overflow-x-auto"><table className="w-full text-left text-xs">
+     <thead><tr className="text-slate-500"><th className="py-1">Post</th><th className="py-1">Status</th><th className="py-1">Tokens in</th><th className="py-1">Tokens out</th><th className="py-1">Seconds</th></tr></thead>
+     <tbody>{(report.usage.per_post||[]).map(row=><tr key={row.test_key} className="border-t">
+      <td className="py-1 font-semibold">{row.test_key}</td><td className="py-1">{row.status}</td>
+      <td className="py-1">{row.input_tokens??'—'}</td><td className="py-1">{row.output_tokens??'—'}</td>
+      <td className="py-1">{row.seconds??'—'}</td></tr>)}</tbody>
+    </table></div>
+   </div>}
    {report.recurring_weaknesses?.length>0?<div className="space-y-2">
     <h3 className="text-sm font-semibold">Recurring weaknesses</h3>
     {report.recurring_weaknesses.map(row=><p key={row.dimension} className="text-sm text-slate-700"><strong>{dimLabel(row.dimension)}:</strong> {row.mismatch} of {row.match+row.mismatch} posts differed from the expectation</p>)}
@@ -250,7 +298,7 @@ export default function AITestSetV1(){
 
   {catalog&&<section className={panel+' space-y-2'}>
    <h2 className="flex items-center gap-2 text-base font-semibold"><CheckCircle2 size={18} className="text-emerald-700"/>What this run does not establish</h2>
-   <p className="text-sm text-slate-700">Five posts are functional test cases for early optimisation, not a measure of overall model accuracy. No automated relevance or violation action, escalation, Phase 2 or AI evaluator runs here, and no expected answer becomes verified ground truth until a developer confirms it.</p>
+   <p className="text-sm text-slate-700">Each five-post group is a functional test case for early optimisation, not a measure of overall model accuracy. No automated relevance or violation action, escalation, Phase 2 or AI evaluator runs here, and no expected answer becomes verified ground truth until a developer confirms it.</p>
   </section>}
  </main>;
 }

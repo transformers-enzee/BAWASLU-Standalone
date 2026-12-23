@@ -20,8 +20,10 @@ switch: only an explicit off value (0/false/no/off) disables it.
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, time
 from pathlib import Path
+from time import monotonic
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -44,6 +46,7 @@ DATASETS = {
     "BAWASLU_AI_TEST_SET_V1": "ai_test_set_v1_dataset.json",
     "BAWASLU_AI_TEST_SET_V2": "ai_test_set_v2_dataset.json",
     "BAWASLU_AI_TEST_SET_V3": "ai_test_set_v3_dataset.json",
+    "BAWASLU_AI_TEST_SET_V4": "ai_test_set_v4_dataset.json",
 }
 MAX_CALLS_PER_RUN = 5
 AUDIT_KIND = "AI_TEST_SET"
@@ -370,6 +373,104 @@ def _raw_comparison(test, expected, raw, text):
             "unknown_present": view["actual"]["unknown_present"]}
 
 
+# Extraction completeness is measured, not scored: it names the actors, places, dates and
+# supporting excerpts a correct answer should carry, and how many the answer carried. It is
+# versioned apart from the scorer, so the frozen comparison rules and every historical
+# score stay exactly as they were recorded.
+EXTRACTION_VERSION = "AI_TEST_SET_EXTRACTION_20261223_1"
+
+
+def _plain(value):
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).split())
+
+
+def _extraction_side(expected, candidates):
+    """How many expected mentions the answer carried, and which ones it missed."""
+    wanted = [item for item in expected or [] if isinstance(item, str) and item.strip()]
+    seen = [_plain(c) for c in candidates if isinstance(c, str) and c.strip()]
+    found, missing = [], []
+    for item in wanted:
+        key = _plain(item)
+        (found if key and any(key in c for c in seen) else missing).append(item)
+    return {"expected": len(wanted), "found": found, "missing": missing}
+
+
+def _mentions(payload):
+    """Everything an answer reports as an actor, a place, a date or a supporting excerpt."""
+    context = (payload or {}).get("context") or {}
+    locations = [row for row in context.get("locations") or [] if isinstance(row, dict)]
+    activities = [row for row in context.get("activities") or [] if isinstance(row, dict)]
+    actors = [row.get("mention") for row in locations + activities]
+    geographic = [row.get("mention") for row in locations
+                  if str(row.get("role") or "").upper() not in NON_GEOGRAPHIC_ROLES]
+    dates = []
+    for name in ("incident_date", "event_anchor"):
+        row = context.get(name)
+        if isinstance(row, dict) and row.get("value"):
+            dates.append(row["value"])
+    quotes = [q for q in ((payload or {}).get("assessment") or {})
+              .get("screening_evidence", {}).values() if isinstance(q, str)]
+    quotes += [row.get("quote") for row in locations + activities]
+    for name in ("incident_date", "event_anchor"):
+        row = context.get(name)
+        if isinstance(row, dict):
+            quotes.append(row.get("quote"))
+    return {"actors": actors, "locations": geographic, "dates": dates, "evidence": quotes}
+
+
+def _extraction(expected, payload):
+    observed = _mentions(payload)
+    return {kind: _extraction_side((expected or {}).get(kind), observed[kind])
+            for kind in ("actors", "locations", "dates", "evidence")}
+
+
+def _extraction_comparison(test, result, raw=None):
+    """Accepted extraction completeness, plus the model's own before validation."""
+    expected = test.get("proposed_extraction") or {}
+    if not expected:
+        return None
+    view = {"accepted": _extraction(expected, result)}
+    if raw is not None:
+        try:
+            view["raw"] = _extraction(expected,
+                                      _raw_payload(raw, test["snapshot"]["text_content"]))
+        except ValueError:
+            view["raw"] = None
+    return view
+
+
+def _extraction_totals(rows):
+    totals = {}
+    for kind in ("actors", "locations", "dates", "evidence"):
+        found = expected = 0
+        missing = []
+        for row in rows:
+            side = (row or {}).get(kind) or {}
+            expected += int(side.get("expected") or 0)
+            found += len(side.get("found") or [])
+            missing += list(side.get("missing") or [])
+        totals[kind] = {"expected": expected, "found": found, "missing": missing,
+                        "completeness": round(found / expected, 3) if expected else None}
+    return totals
+
+
+def _relevance_errors(rows):
+    """Correct, false positive and false negative relevance calls for one view."""
+    counts = {"correct": 0, "false_positive": 0, "false_negative": 0}
+    for comparison in rows:
+        row = next((r for r in comparison.get("dimensions") or []
+                    if r.get("dimension") == "relevance"), None)
+        if row is None:
+            continue
+        if row["status"] == "MATCH":
+            counts["correct"] += 1
+        elif "IRRELEVANT" in row["expected"] and row["actual"] == "RELEVANT":
+            counts["false_positive"] += 1
+        elif "RELEVANT" in row["expected"] and row["actual"] == "IRRELEVANT":
+            counts["false_negative"] += 1
+    return counts
+
+
 def compare(test, expected, payload, guarded=True, raw=None):
     """Expected versus actual on each dimension, with an explicit status per row."""
     actual = _actual(payload, test["snapshot"]["text_content"], guarded, raw)
@@ -483,17 +584,9 @@ def build_report(comparisons, failures=None, results=None):
     results = results or []
     completed = [row for row in results if row.get("status") == "OK"]
     failed = [row for row in results if row.get("status") != "OK"]
-    relevance = {"correct": 0, "false_positive": 0, "false_negative": 0}
-    for comparison in comparisons:
-        row = next((r for r in comparison["dimensions"] if r["dimension"] == "relevance"), None)
-        if row is None:
-            continue
-        if row["status"] == "MATCH":
-            relevance["correct"] += 1
-        elif "IRRELEVANT" in row["expected"] and row["actual"] == "RELEVANT":
-            relevance["false_positive"] += 1
-        elif "RELEVANT" in row["expected"] and row["actual"] == "IRRELEVANT":
-            relevance["false_negative"] += 1
+    relevance = _relevance_errors(comparisons)
+    raw_rows = [dict(c["raw"], test_key=c["test_key"]) for c in comparisons if c.get("raw")]
+    attempted = [row for row in results if row.get("status") != "NOT_RUN"]
     evidence = {"supported": 0, "unsupported": 0}
     for comparison in comparisons:
         row = next((r for r in comparison["dimensions"] if r["dimension"] == "evidence"), None)
@@ -501,7 +594,9 @@ def build_report(comparisons, failures=None, results=None):
             evidence["unsupported" if row["actual"] == "UNSUPPORTED" else "supported"] += 1
     metrics = {"structured_output": {"valid": len(completed), "invalid": len(failed),
                                      "first_attempt": sum(1 for r in completed
-                                                          if (r.get("attempts") or 0) <= 1)},
+                                                          if (r.get("attempts") or 0) <= 1),
+                                     "success_rate": (round(len(completed) / len(attempted), 3)
+                                                      if attempted else None)},
                "relevance": relevance,
                "evidence_support": evidence,
                "critical_omissions": [{"test_key": r["test_key"],
@@ -521,6 +616,7 @@ def build_report(comparisons, failures=None, results=None):
                                               for c in comparisons),
                                "mismatched": sum((c.get("raw") or {}).get("mismatched", 0)
                                                  for c in comparisons),
+                               "relevance": _relevance_errors(raw_rows),
                                "per_post": [{"test_key": c["test_key"],
                                              "status": (c.get("raw") or {}).get("status"),
                                              "matched": (c.get("raw") or {}).get("matched", 0),
@@ -528,9 +624,24 @@ def build_report(comparisons, failures=None, results=None):
                                              "context_claims": (c.get("raw") or {}).get(
                                                  "context_claims", [])}
                                             for c in comparisons]}}
+    quality = _quality_split(comparisons, results)
+    extraction_rows = [c["extraction"] for c in comparisons if c.get("extraction")]
+    if extraction_rows:
+        quality["extraction"] = {
+            "version": EXTRACTION_VERSION,
+            "accepted": _extraction_totals([row.get("accepted") for row in extraction_rows]),
+            "raw": _extraction_totals([row.get("raw") for row in extraction_rows
+                                       if row.get("raw")]),
+            "per_post": [{"test_key": c["test_key"],
+                          "accepted": c["extraction"].get("accepted"),
+                          "raw": c["extraction"].get("raw")}
+                         for c in comparisons if c.get("extraction")],
+            "note": "Completeness is measured against the dataset's proposed extraction "
+                    "expectations. A mention the validator removed is still counted under "
+                    "raw, never as a complete accepted answer."}
     return {"dimension_totals": totals,
             "metrics": metrics,
-            "quality": _quality_split(comparisons, results),
+            "quality": quality,
             "recurring_weaknesses": weak,
             "correct": [{"test_key": c["test_key"], "dimensions": c["correct"]}
                         for c in comparisons if c["correct"]],
@@ -601,6 +712,10 @@ def catalog_payload(db, dataset_id=DATASET_ID):
         row = confirmed.get(test["key"])
         tests.append({"key": test["key"], "label": test["label"], "result_id": test["result_id"],
                       "scenario": test["scenario"], "platform": test["platform"],
+                      "group": test.get("group") or "",
+                      "coverage": test.get("coverage") or "",
+                      "uncertainty": test.get("uncertainty") or "",
+                      "proposed_extraction": test.get("proposed_extraction") or {},
                       "snapshot": test["snapshot"], "expected": expected,
                       "proposed_expected": test.get("proposed_expected") or {},
                       "expected_status": status,
@@ -613,6 +728,11 @@ def catalog_payload(db, dataset_id=DATASET_ID):
             "dataset_created": dataset["created_at"], "contract": CONTRACT,
             "prompt_version": PROMPT_VERSION,
             "dataset_prompt_version": dataset.get("prompt_version") or PROMPT_VERSION,
+            "dataset_contract": dataset.get("contract") or CONTRACT,
+            "dataset_context": dataset.get("context") or "",
+            "dataset_scorer": dataset.get("scorer") or SCORER_VERSION,
+            "groups": dataset.get("groups") or [],
+            "safeguards": dataset.get("safeguards") or {},
             "dataset_ids": list(DATASETS),
             "model": ai_provider_config.model("OPENAI_MODEL"),
             "ground_truth_status": dataset["ground_truth_status"],
@@ -727,7 +847,7 @@ def run_test_set(db, user, body, send_factory=None):
         if cached:
             row = {"test_key": test["key"], "result_id": test["result_id"], "status": "OK",
                    "cache_key": key, "cache_hit": True, "attempts": cached.get("attempts"),
-                   "usage": cached.get("usage"), "error": None,
+                   "usage": cached.get("usage"), "error": None, "seconds": None,
                    "diagnostics": cached.get("diagnostics") or [],
                    "raw_answer": cached.get("raw_answer"),
                    "result": cached.get("result")}
@@ -737,14 +857,16 @@ def run_test_set(db, user, body, send_factory=None):
             row = {"test_key": test["key"], "result_id": test["result_id"],
                    "status": "NOT_RUN", "cache_key": key, "cache_hit": False,
                    "attempts": 0, "usage": None, "error": "BUDGET_EXHAUSTED",
-                   "diagnostics": [], "result": None}
+                   "seconds": None, "diagnostics": [], "result": None}
         else:
             if sender is None:
                 if send_factory is None:
                     sender = layer_sender()
                 else:
                     sender = send_factory()
+            began = monotonic()
             out = run_layer1(text, sender, max_attempts=1)
+            elapsed = round(monotonic() - began, 2)
             calls += 1
             if out.get("usage"):
                 reported = out["usage"].get("usage_reported")
@@ -759,7 +881,7 @@ def run_test_set(db, user, body, send_factory=None):
                     usage["cost_usd"] += out["usage"]["cost_usd"]
             row = {"test_key": test["key"], "result_id": test["result_id"],
                    "status": "OK" if out.get("ok") else "FAILED", "cache_key": key,
-                   "cache_hit": False, "attempts": out.get("attempts"),
+                   "cache_hit": False, "attempts": out.get("attempts"), "seconds": elapsed,
                    "usage": out.get("usage"), "error": out.get("detail") or out.get("error"),
                    "diagnostics": out.get("diagnostics") or [],
                    "raw_answer": (out.get("raw") or None) if out.get("ok") else None,
@@ -771,6 +893,8 @@ def run_test_set(db, user, body, send_factory=None):
             comparison["expected_status"] = expected_status
             comparison["raw"] = _raw_comparison(test, expected, row.get("raw_answer"),
                                                 test["snapshot"]["text_content"])
+            comparison["extraction"] = _extraction_comparison(
+                test, row["result"], row.get("raw_answer"))
             comparisons.append(comparison)
     if usage["input_tokens"] == 0 and usage["output_tokens"] == 0:
         usage["usage_reported"] = False
@@ -782,6 +906,11 @@ def run_test_set(db, user, body, send_factory=None):
                           results)
     completed_at = datetime.utcnow()
     report["usage"] = usage
+    report["usage"]["per_post"] = [{"test_key": row["test_key"], "status": row["status"],
+                                    "cache_hit": row["cache_hit"],
+                                    "input_tokens": (row.get("usage") or {}).get("input_tokens"),
+                                    "output_tokens": (row.get("usage") or {}).get("output_tokens"),
+                                    "seconds": row.get("seconds")} for row in results]
     report["duration_seconds"] = round((completed_at - started).total_seconds(), 1)
     version = 1 + (db.query(AITestSetRun)
                    .filter(AITestSetRun.dataset_id == body.dataset_id).count())

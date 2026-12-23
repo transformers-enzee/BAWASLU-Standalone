@@ -68,8 +68,11 @@ def test_qa03_numbering_after_verified_line_removal_preserves_evidence():
     assert pruned is not None
     partial, removed = pruned
     assert removed == 1
-    repaired = repair_after_evidence_removal(partial)
+    repaired = repair_after_evidence_removal(
+        partial, original=original, language="English")
     body = repaired["body"]
+    assert "**Illustration limitation:**" in body
+    assert "only the supported parts" in body
     assert "automatically convicts" not in body
     assert re.findall(r"(?m)^\d+\. ", body) == ["1. ", "2. ", "3. "]
     assert "2. Officers examine available records. [[WEB-QA03-B]]" in body
@@ -112,3 +115,67 @@ def test_qa03_fenced_code_and_legal_articles_not_modified():
         "Article 26 has distinct conditions. [[WEB-QA03-B]]"
     )
     assert repair_after_evidence_removal(articles)["body"] == articles["body"]
+
+
+def test_qa03_direct_case_handling_uses_full_lifecycle_contract():
+    for question in (
+        "How does Bawaslu handle suspected election violations?",
+        "How does Bawaslu handle a report of an election violation?",
+        "Bagaimana Bawaslu menangani laporan dugaan pelanggaran pemilu?",
+    ):
+        contract = build_contract(question)
+        assert contract["case_lifecycle"] is True
+        assert contract["depth"] == "substantial"
+
+
+def test_qa03_partial_example_note_follows_question_language():
+    original = _answer(
+        "### Practical example: alleged violation\n\n"
+        "1. Received report. [[WEB-QA03-A]]\n"
+        "2. Unverified conviction. [[WEB-QA03-B]]\n"
+        "3. Documented follow-up. [[WEB-QA03-A]]"
+    )
+    surviving = _answer(
+        "### Practical example: alleged violation\n\n"
+        "1. Received report. [[WEB-QA03-A]]\n"
+        "3. Documented follow-up. [[WEB-QA03-A]]"
+    )
+    for language, expected in (
+        ("English", "**Illustration limitation:**"),
+        ("Indonesian", "**Batasan ilustrasi:**"),
+        ("Malay", "**Had ilustrasi:**"),
+    ):
+        fixed = repair_after_evidence_removal(
+            surviving, original=original, language=language)
+        assert expected in fixed["body"]
+        assert "Unverified conviction" not in fixed["body"]
+        assert "2. Documented follow-up. [[WEB-QA03-A]]" in fixed["body"]
+        assert fixed["source_ids"] == surviving["source_ids"]
+
+
+def test_qa03_unrelated_prune_does_not_warn_about_complete_example():
+    original = _answer(
+        "2. Unsupported fact outside the example. [[WEB-QA03-A]]\n\n"
+        "### Practical example\n\n"
+        "1. Intake. [[WEB-QA03-A]]\n"
+        "2. Review. [[WEB-QA03-B]]"
+    )
+    surviving = _answer(
+        "### Practical example\n\n"
+        "1. Intake. [[WEB-QA03-A]]\n"
+        "2. Review. [[WEB-QA03-B]]"
+    )
+    repaired = repair_after_evidence_removal(
+        surviving, original=original, language="English")
+    assert "**Illustration limitation:**" not in repaired["body"]
+    assert repaired["source_ids"] == original["source_ids"]
+
+
+def test_qa03_no_prune_preserves_original_even_with_source_draft():
+    original = _answer(
+        "### Practical example\n\n"
+        "1. Report. [[WEB-QA03-A]]\n"
+        "2. Review. [[WEB-QA03-B]]"
+    )
+    assert repair_after_evidence_removal(
+        original, original=original, language="English") == original

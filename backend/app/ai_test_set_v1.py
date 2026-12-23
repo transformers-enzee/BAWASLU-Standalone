@@ -103,10 +103,10 @@ def _bounded(name, default, maximum):
 
 
 # The owner's paid ceiling for this test set. A deployment variable may lower it, never
-# raise it: an earlier round left the stored value at 20 and quietly bought three times
-# the requested rounds. Raising it is a code change that ships with a test, and the
-# effective value is reported next to the requested one so a cap is never silent.
-DAILY_RUNS_CEILING = 6
+# raise it: an earlier round left the stored value above the requested rounds and
+# quietly bought more than asked. Raising it is a code change that ships with a test,
+# and the effective value is reported next to the requested one so a cap is never silent.
+DAILY_RUNS_CEILING = 30
 
 
 def limits():

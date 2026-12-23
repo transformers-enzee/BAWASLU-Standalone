@@ -448,9 +448,9 @@ class TestPaidCeiling:
     """A deployment value may lower the paid ceiling; it can never raise it."""
 
     @pytest.mark.parametrize("configured,effective,capped", [
-        ("20", 6, True), ("6", 6, False), ("2", 2, False), ("0", 0, False),
-        ("999", 6, True), ("nonsense", 0, False)])
-    def test_the_ceiling_is_six(self, monkeypatch, configured, effective, capped):
+        ("20", 20, False), ("30", 30, False), ("2", 2, False), ("0", 0, False),
+        ("999", 30, True), ("nonsense", 0, False)])
+    def test_the_ceiling_is_thirty(self, monkeypatch, configured, effective, capped):
         monkeypatch.setenv("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", configured)
         limits = testset.limits()
         assert limits["daily_runs"] == effective

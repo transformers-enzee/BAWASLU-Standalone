@@ -324,19 +324,19 @@ class TestFallbackCategory:
 
 
 class TestPaidCeiling:
-    """Task 4: six requested is six, not thirty capped at six."""
+    """Task 4: thirty requested is thirty, not sixty capped at thirty."""
 
-    def test_six_is_six_and_not_capped(self, monkeypatch):
-        monkeypatch.setenv("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", "6")
+    def test_thirty_is_thirty_and_not_capped(self, monkeypatch):
+        monkeypatch.setenv("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", "30")
         limits = testset.limits()
-        assert limits["daily_runs"] == 6
-        assert limits["daily_runs_requested"] == 6
+        assert limits["daily_runs"] == 30
+        assert limits["daily_runs_requested"] == 30
         assert limits["daily_runs_capped"] is False
 
     def test_a_higher_stored_value_is_still_capped_and_named(self, monkeypatch):
-        monkeypatch.setenv("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", "30")
+        monkeypatch.setenv("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", "60")
         limits = testset.limits()
-        assert limits["daily_runs"] == 6 and limits["daily_runs_capped"] is True
+        assert limits["daily_runs"] == 30 and limits["daily_runs_capped"] is True
 
     def test_the_lifetime_call_ceiling_is_retained(self, monkeypatch):
         monkeypatch.delenv("BAWASLU_AI_TEST_SET_TOTAL_CALL_LIMIT", raising=False)

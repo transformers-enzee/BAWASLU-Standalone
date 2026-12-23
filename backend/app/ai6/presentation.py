@@ -143,3 +143,39 @@ def remove_adjacent_exact_duplicate_prose(answer):
     if not dropped:
         return answer
     return {**answer, "body": "\n\n".join(kept)}
+
+
+def _repair_markdown_sections(body):
+    """Close deletion gaps and remove orphan headings without adding facts."""
+    if not isinstance(body, str) or not body.strip():
+        return ""
+    if chr(96) * 3 in body or "~~~" in body:
+        return body.strip()
+    normalized = body.replace("\r\n", "\n")
+    normalized = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", normalized)
+    rows = normalized.split("\n")
+    headings = re.compile(r"^[ \t]{0,3}#{2,6}[ \t]+\S")
+    kept = []
+    for index, row in enumerate(rows):
+        if headings.match(row):
+            following = rows[index + 1:]
+            next_heading = next((i for i, item in enumerate(following)
+                                 if headings.match(item)), len(following))
+            if not any(item.strip() for item in following[:next_heading]):
+                continue
+        kept.append(row.rstrip())
+    cleaned = "\n".join(kept).strip()
+    return re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", cleaned)
+
+
+def repair_after_evidence_removal(answer):
+    """Non-generative post-verification layout repair for AI6 answers."""
+    if not isinstance(answer, dict):
+        return None
+    result = {**answer}
+    result["body"] = _repair_markdown_sections(answer.get("body", ""))
+    if not result["body"]:
+        return None
+    if isinstance(answer.get("draft"), str):
+        result["draft"] = _repair_markdown_sections(answer["draft"])
+    return result

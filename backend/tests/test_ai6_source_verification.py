@@ -176,11 +176,16 @@ def test_precise_second_audit_removes_only_unsupported_cited_line(monkeypatch):
                  "[[WEB-YES]]")
     mixed = answer(disputed + "\n" + supported)
     fake_client(monkeypatch, [mixed, mixed])
-    monkeypatch.setattr(verification, "review", lambda *a: {
-        "status": "UNSUPPORTED_CLAIMS", "issues": [{
+    reviews = []
+    def reviewer(*args):
+        reviews.append(args[0]["body"])
+        if len(reviews) == 3:
+            return {"status": "MODEL_REVIEW_NO_ISSUES", "issues": []}
+        return {"status": "UNSUPPORTED_CLAIMS", "issues": [{
             "line_index": 0, "statement": disputed,
             "reason": "The source does not support convictions"}],
-        "total_cited_claims": 2})
+            "total_cited_claims": 2}
+    monkeypatch.setattr(verification, "review", reviewer)
     options = cfg()
     response, status = synthesize(options, [page()],
                                   "READ_SOURCES_AVAILABLE", {}, "offline-key",
@@ -191,6 +196,10 @@ def test_precise_second_audit_removes_only_unsupported_cited_line(monkeypatch):
     assert response["source_ids"] == ["WEB-YES"]
     assert options["source_verification"]["status"] == "PARTIAL_SOURCED_ANSWER"
     assert options["source_verification"]["removed_cited_sections"] == 1
+    assert options["source_verification"]["post_prune_review"] == "MODEL_REVIEW_NO_ISSUES"
+    assert len(reviews) == 3
+    assert "**Source note:**" in response["body"]
+    assert "1 unsupported cited section(s)" not in response["body"]
 
 
 def test_review_rejects_unlocatable_issue_index(monkeypatch):
@@ -224,3 +233,80 @@ def test_claim_aligned_audit_reads_relevant_late_passage():
         row, ["Election officers receive reports and verify evidence. [[WEB-YES]]"])
     assert "verify evidence" in selected
     assert len(selected) <= 3300
+
+
+
+def test_qa3_recovery_repairs_gaps_without_losing_technical_depth(monkeypatch):
+    disputed = ("Bawaslu deployed a system with confirmed 99% accuracy. "
+                "[[WEB-YES]]")
+    explanation = (
+        "The system should produce a reason for review, such as repeated "
+        "wording, a fabricated voting-date claim, or unusual posting "
+        "patterns. Human officers would check context before drawing "
+        "any legal conclusion."
+    )
+    body = (
+        "AI could support early warning and review. [[WEB-YES]]\n\n"
+        "### 1. Finding potentially relevant content\n\n"
+        "Bawaslu may examine alleged violations and reports. [[WEB-YES]]\n\n"
+        "### 2. Detecting possible risk patterns\n\n"
+        + disputed + "\n\n" + explanation + "\n\n"
+        "### 3. Managing evidence\n\n"
+        "An officer should preserve links and supporting records."
+    )
+    fake_client(monkeypatch, [answer(body), answer(body)])
+    reviews = []
+
+    def reviewer(candidate, *args):
+        reviews.append(candidate["body"])
+        if len(reviews) == 3:
+            return {"status": "MODEL_REVIEW_NO_ISSUES", "issues": []}
+        return {"status": "UNSUPPORTED_CLAIMS", "issues": [{
+            "line_index": 2, "statement": disputed,
+            "reason": "No verified source demonstrates that accuracy."
+        }]}
+
+    monkeypatch.setattr(verification, "review", reviewer)
+    options = cfg()
+    options["question"] = (
+        "Can you explain further how artificial intelligence can improve "
+        "detection of election violations on social media?")
+    result, status = synthesize(options, [page()], "READ_SOURCES_AVAILABLE",
+                                {}, "offline-key", "offline-model",
+                                "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert "99%" not in result["body"]
+    assert "### 2. Detecting possible risk patterns\n\n" + explanation in result["body"]
+    assert "\n\n\n" not in result["body"]
+    assert "### 3. Managing evidence" in result["body"]
+    assert "[[WEB-YES]]" in result["body"]
+    assert len(reviews) == 3
+    assert options["source_verification"]["status"] == "PARTIAL_SOURCED_ANSWER"
+    assert "1 unsupported cited section(s)" not in result["body"]
+
+
+def test_post_prune_audit_failure_exposes_only_safe_limited_reply(monkeypatch):
+    disputed = "Bawaslu independently convicts offenders. [[WEB-YES]]"
+    safe = ("Bawaslu receives reports and officers can examine allegations. "
+            "[[WEB-YES]]")
+    fake_client(monkeypatch, [answer(disputed + "\n\n" + safe)] * 2)
+    reviews = []
+
+    def reviewer(candidate, *args):
+        reviews.append(candidate["body"])
+        if len(reviews) == 3:
+            return {"status": "AUDIT_UNAVAILABLE", "issues": []}
+        return {"status": "UNSUPPORTED_CLAIMS", "issues": [
+            {"line_index": 0, "statement": disputed,
+             "reason": "The cited document does not establish convictions."}]}
+
+    monkeypatch.setattr(verification, "review", reviewer)
+    options = cfg()
+    result, status = synthesize(options, [page()], "READ_SOURCES_AVAILABLE",
+                                {}, "offline-key", "offline-model",
+                                "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert "independently convicts" not in result["body"]
+    assert result["source_ids"] == []
+    assert options["source_verification"]["status"] == "EVIDENCE_LIMITED"
+    assert len(reviews) == 3

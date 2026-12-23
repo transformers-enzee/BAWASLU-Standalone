@@ -9,7 +9,10 @@ from pathlib import Path
 import httpx
 from app.ai5 import engine
 from app.ai6.language import preferred_language
-from app.ai6.presentation import build_contract, remove_adjacent_exact_duplicate_prose
+from app.ai6.presentation import (
+    build_contract, remove_adjacent_exact_duplicate_prose,
+    repair_after_evidence_removal,
+)
 from app.ai6.reasoning import synthesize
 
 
@@ -124,3 +127,32 @@ def test_synthesis_receives_editorial_contract_and_preserves_research(monkeypatc
     assert "Hong Kong" in contract["compared_countries"]
     assert "evidence" in posted[0]["input"][0]["content"].lower()
     assert posted[0]["store"] is False
+
+
+
+def test_source_pruning_reflows_qa3_section_and_preserves_citations():
+    original = {"body": (
+        "### 1. Finding content\n\nReviewers check public posts. [[WEB-ONE]]\n\n"
+        "### 2. Detecting possible risk patterns\n\n\n"
+        "AI can flag repeated posting patterns for human review.\n\n\n"
+        "### 3. Empty removed section\n\n\n"
+        "### 4. Evidence retention\n\nKeep original URLs and dates. [[WEB-TWO]]"
+    ), "source_ids": ["WEB-ONE", "WEB-TWO"],
+        "table": {"title": "", "columns": [], "rows": []}}
+    repaired = repair_after_evidence_removal(original)
+    assert "### 3. Empty removed section" not in repaired["body"]
+    assert "### 2. Detecting possible risk patterns\n\nAI can" in repaired["body"]
+    assert "\n\n\n" not in repaired["body"]
+    assert "[[WEB-ONE]]" in repaired["body"]
+    assert "[[WEB-TWO]]" in repaired["body"]
+    assert repaired["source_ids"] == original["source_ids"]
+    assert "\n\n\n" in original["body"]
+
+
+def test_source_pruning_does_not_rewrite_fenced_code():
+    fence = chr(96) * 3
+    original = {"body": "### Example\n\n" + fence + "python\n\nprint('ok')\n" + fence,
+                "source_ids": []}
+    repaired = repair_after_evidence_removal(original)
+    assert repaired["body"] == original["body"]
+    assert repaired["source_ids"] == original["source_ids"]

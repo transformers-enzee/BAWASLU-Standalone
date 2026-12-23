@@ -102,16 +102,16 @@ def limited_answer(question, language, cause):
 
 
 def support_note(language, removed):
+    """Explain source limitations clearly without internal counts."""
     if language == "Indonesian":
-        return ("**Catatan bukti:** " + str(removed) +
-                " bagian bersitasi yang belum didukung sumber telah dihapus. "
-                "Jawaban di bawah ini hanya mempertahankan materi lain "
-                "yang masih tersedia dan tetap memerlukan pemeriksaan manusia.")
+        return ("**Catatan sumber:** Beberapa rincian yang belum dapat "
+                "diverifikasi tidak disertakan. Penjelasan berikut "
+                "mempertahankan informasi yang tersedia dan membedakan "
+                "saran penggunaan AI dari temuan resmi.")
     if language == "Malay":
-        return ("**Nota bukti:** " + str(removed) +
-                " bahagian bersitasi yang tidak disokong telah dibuang. "
-                "Bahagian yang tinggal masih memerlukan semakan manusia.")
-    return ("**Evidence note:** " + str(removed) +
-            " unsupported cited section(s) were removed. The remaining "
-            "material is partial and should still be reviewed before "
-            "being relied upon.")
+        return ("**Nota sumber:** Beberapa butiran yang belum dapat disahkan "
+                "telah diketepikan. Penjelasan berikut mengekalkan maklumat "
+                "yang tersedia serta membezakan cadangan daripada penemuan rasmi.")
+    return ("**Source note:** Some details could not be verified and have "
+            "been omitted. The explanation below retains the available "
+            "evidence and distinguishes proposals from established findings.")

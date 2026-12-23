@@ -180,14 +180,26 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                     retained = verification.prune_disputed_lines(clean, checked)
                     if retained:
                         partial, removed = retained
-                        partial["body"] = (
-                            recovery.support_note(language, removed) + "\n\n"
-                            + partial["body"])
-                        cfg["source_verification"] = {
-                            **checked, "status": "PARTIAL_SOURCED_ANSWER",
-                            "removed_cited_sections": removed,
-                            "correction_attempted": True}
-                        return partial, "COMPLETE"
+                        partial = presentation.repair_after_evidence_removal(partial)
+                        if partial:
+                            # Re-audit the exact surviving cited lines before
+                            # returning the repaired answer. A partial,
+                            # unavailable, or adverse audit is not a pass.
+                            final_review = verification.review(
+                                partial, sources, cfg["question"], key, model, base)
+                            if final_review["status"] == "MODEL_REVIEW_NO_ISSUES":
+                                partial["body"] = (
+                                    recovery.support_note(language, removed)
+                                    + "\n\n" + partial["body"])
+                                cfg["source_verification"] = {
+                                    **final_review, "status": "PARTIAL_SOURCED_ANSWER",
+                                    "removed_cited_sections": removed,
+                                    "correction_attempted": True,
+                                    "post_prune_review": "MODEL_REVIEW_NO_ISSUES"}
+                                return partial, "COMPLETE"
+                        # Coherence or source support could not be confirmed.
+                        # Keep the conversation alive, but do not show the
+                        # unverified research as an established finding.
                     # No safely attributable material survived: continue the
                     # same conversation with a clearly limited, non-factual
                     # proposed method rather than discarding the whole turn.

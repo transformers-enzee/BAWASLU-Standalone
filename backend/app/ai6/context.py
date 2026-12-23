@@ -28,15 +28,15 @@ PUBLIC_FOCUS = " Focus this public research on Bawaslu election supervision in I
 # context from a generic "previously" phrase. The comparison must concern
 # both plenary stages of the same public Pemilu reporting procedure.
 PLENARY_FOLLOWUP = re.compile(
-    r"\\b(?:rapat\\s+pleno|pleno)\\b", re.I)
-INITIAL_REVIEW = re.compile(r"\\bkajian\\s+awal\\b", re.I)
+    r"\b(?:rapat\s+pleno|pleno)\b", re.I)
+INITIAL_REVIEW = re.compile(r"\bkajian\s+awal\b", re.I)
 EXAMINATION = re.compile(
-    r"\\b(?:hasil\\s+pemeriksaan|hasil\\s+kajian|pemeriksaan|klarifikasi)\\b",
+    r"\b(?:hasil\s+pemeriksaan|hasil\s+kajian|pemeriksaan|klarifikasi)\b",
     re.I)
 PRIOR_REFERENCE = re.compile(
-    r"\\b(?:berdasarkan\\s+(?:penjelasan|jawaban|pembahasan)\\s+sebelumnya|"
-    r"seperti\\s+(?:yang\\s+)?dijelaskan\\s+sebelumnya|"
-    r"lanjutan\\s+(?:dari|penjelasan)|sebelumnya)\\b", re.I)
+    r"\b(?:berdasarkan\s+(?:penjelasan|jawaban|pembahasan)\s+sebelumnya|"
+    r"seperti\s+(?:yang\s+)?dijelaskan\s+sebelumnya|"
+    r"lanjutan\s+(?:dari|penjelasan)|sebelumnya)\b", re.I)
 
 
 def is_plenary_followup(question):
@@ -45,7 +45,7 @@ def is_plenary_followup(question):
         PLENARY_FOLLOWUP.search(text)
         and INITIAL_REVIEW.search(text)
         and EXAMINATION.search(text)
-        and re.search(r"\\b(?:pemilu|perbawaslu|pelanggaran)\\b", text, re.I))
+        and re.search(r"\b(?:pemilu|perbawaslu|pelanggaran)\b", text, re.I))
 
 
 def _matching_plenary_antecedent(question, prior):
@@ -61,9 +61,9 @@ def _matching_plenary_antecedent(question, prior):
     recent = prior[-1]
     previous_question = recent.get("question") if isinstance(recent, dict) else ""
     if (not isinstance(previous_question, str)
-            or not re.search(r"\\bbawaslu\\b", previous_question, re.I)
-            or not re.search(r"\\b(?:pemilu|pelanggaran)\\b", previous_question, re.I)
-            or not re.search(r"\\b(?:laporan|penanganan|menangani|tahap)\\b",
+            or not re.search(r"\bbawaslu\b", previous_question, re.I)
+            or not re.search(r"\b(?:pemilu|pelanggaran)\b", previous_question, re.I)
+            or not re.search(r"\b(?:laporan|penanganan|menangani|tahap)\b",
                              previous_question, re.I)
             or not safe_for_public(previous_question)):
         return None

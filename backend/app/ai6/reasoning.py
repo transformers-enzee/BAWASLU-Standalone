@@ -54,6 +54,19 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "specific limitation rather than inventing a comparison. "
         "Place exact eligible citations next to the claims they support, "
         "including legal and numerical claims, not solely in a sources list. "
+        "For a Pemilu follow-up comparing the initial and subsequent "
+        "plenary stages, keep both answers in one coherent Indonesian "
+        "response. Only when the cited READ primary passages support it, "
+        "distinguish Article 16(2) initial-kajian plenary, Article 36(3) "
+        "plenary on the completed kajian, Article 37 outcome categories, "
+        "and the separate stopping and other-law referral decisions under "
+        "Articles 48(2) and 49(2). Do not merge separate legal pathways "
+        "or invent a standalone legal deadline for either plenary. "
+        "For each stage explain its function, relative timing, inputs "
+        "and outcomes, with exact end-of-sentence citations. Reuse only "
+        "eligible READ previous-turn sources as evidence, never the earlier "
+        "assistant prose. If a provision is not readable, do not assert "
+        "it as a legal fact. "
         "When a PUBLIC_OFFICIAL case source has been READ and explicitly "
         "identified as a national Pemilu case in the priority_evidence "
         "field, use its actual documented case details to illustrate the "
@@ -88,6 +101,13 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 s["id"] for s in sources
                 if s.get("read_status") == "READ"
                 and s.get("document_type") == "PDF_VERIFIED_SELECTED_ARTICLE_PAGES"
+                and (s.get("resolved_url") or s.get("url"))
+                    in law_sources.PRIMARY_PDF_URLS][:2],
+            "later_plenary_source_ids": [
+                s["id"] for s in sources
+                if s.get("read_status") == "READ"
+                and s.get("document_type")
+                    == "PDF_VERIFIED_PLENARY_ARTICLE_PAGES"
                 and (s.get("resolved_url") or s.get("url"))
                     in law_sources.PRIMARY_PDF_URLS][:2],
             "national_pemilu_case_source_ids": [

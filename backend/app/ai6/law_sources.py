@@ -15,21 +15,26 @@ import httpx
 OFFICIAL_PDF = (
     "https://peraturan.bpk.go.id/Download/311279/perbawaslu_2022_7.pdf"
 )
+JDIH_PDF = (
+    "https://jdih.bawaslu.go.id/peraturan/download?"
+    "id=perbawaslu_2022_1_salinanperaturanbawaslunomor7tahun2022.pdf"
+)
+PRIMARY_PDF_URLS = (OFFICIAL_PDF, JDIH_PDF)
 MAX_PDF_BYTES = 8_000_000
 SOURCE_ID = "WEB-AI6-PERBAWASLU-7-2022-ARTICLES-15-17"
 _ARTICLE = lambda number: re.compile(r"\bpasal\s*" + str(number) + r"\b", re.I)
 
 
-def _fetch_pdf_bytes():
-    """Fetch fixed primary PDF with the same public-IP/SNI protections as WWW."""
+def _fetch_pdf_bytes(source_url=OFFICIAL_PDF):
+    """Fetch one EXACT allowlisted official PDF, with guarded public-IP DNS."""
     from app.unified_ai.web import addresses, safe_url
 
-    if not safe_url(OFFICIAL_PDF):
+    if source_url not in PRIMARY_PDF_URLS or not safe_url(source_url):
         return None
-    parsed = urlsplit(OFFICIAL_PDF)
-    # Hardcoded allowlist; redirects are intentionally NOT followed.
-    if parsed.hostname != "peraturan.bpk.go.id" or parsed.path != (
-            "/Download/311279/perbawaslu_2022_7.pdf"):
+    parsed = urlsplit(source_url)
+    # Both exact URLs were independently confirmed as official copies.
+    # No redirects or arbitrary URL changes are accepted.
+    if parsed.hostname not in ("peraturan.bpk.go.id", "jdih.bawaslu.go.id"):
         return None
     ips = addresses(parsed.hostname)
     if not ips:
@@ -39,7 +44,8 @@ def _fetch_pdf_bytes():
     # inaccessible CDN endpoint from turning a readable law into NO_SOURCE.
     for address in ips[:2]:
         authority = "[" + address + "]" if ":" in address else address
-        pinned = "https://" + authority + parsed.path
+        pinned = ("https://" + authority + parsed.path
+                  + (("?" + parsed.query) if parsed.query else ""))
         try:
             with httpx.Client(
                     timeout=httpx.Timeout(18, connect=5),
@@ -144,28 +150,30 @@ def _extract_verified_articles(identity, pages):
     return " ".join(passage.split())[:9800]
 
 def read_primary_process_provisions():
-    """Return READ source ONLY for verified official PDF clauses, else None."""
-    raw = _fetch_pdf_bytes()
-    if raw is None:
-        return None
-    page_text = _pdf_page_text(raw)
-    if not page_text:
-        return None
-    passage = _extract_verified_articles(*page_text)
-    if passage is None:
-        return None
-    return {
-        "id": SOURCE_ID,
-        "url": OFFICIAL_PDF,
-        "resolved_url": OFFICIAL_PDF,
-        "title": "Perbawaslu Nomor 7 Tahun 2022 — Pasal 15, 16, dan 17",
-        "read_status": "READ",
-        "type": "PUBLIC_OFFICIAL",
-        "basis": "LIVE_PRIMARY_PDF_PROVISION_READ",
-        "document_type": "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
-        "excerpt": passage,
-        "published_at": "",
-        "updated_at": "",
-        "section": "Pasal 15–17: kajian awal, pleno awal, registrasi",
-        "reason": "Validated article passages directly extracted from official PDF",
-    }
+    """Read and verify one of two exact official PDFs, retaining provenance."""
+    for source_url in PRIMARY_PDF_URLS:
+        raw = _fetch_pdf_bytes(source_url)
+        if raw is None:
+            continue
+        page_text = _pdf_page_text(raw)
+        if not page_text:
+            continue
+        passage = _extract_verified_articles(*page_text)
+        if passage is None:
+            continue
+        return {
+            "id": SOURCE_ID,
+            "url": source_url,
+            "resolved_url": source_url,
+            "title": "Perbawaslu Nomor 7 Tahun 2022 — Pasal 15, 16, dan 17",
+            "read_status": "READ",
+            "type": "PUBLIC_OFFICIAL",
+            "basis": "LIVE_PRIMARY_PDF_PROVISION_READ",
+            "document_type": "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
+            "excerpt": passage,
+            "published_at": "",
+            "updated_at": "",
+            "section": "Pasal 15–17: kajian awal, pleno awal, registrasi",
+            "reason": "Validated article passages directly extracted from official PDF",
+        }
+    return None

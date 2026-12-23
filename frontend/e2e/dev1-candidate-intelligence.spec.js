@@ -150,6 +150,19 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  const chart=dash.getByTestId('candidate-trend-chart');
  await expect(chart.getByTestId('candidate-sentiment-zone-positive')).toBeVisible();
  await expect(chart.getByTestId('candidate-sentiment-zone-negative')).toBeVisible();
+ // Both zone labels live outside the bar plotting area, even if the final
+ // visible bar reaches +100% or -100% of the vertical axis.
+ const labelsClearOfBars=await chart.locator('svg').evaluate(svg=>{
+  const plotEnd=Number(svg.getAttribute('data-plot-end'));
+  const labelIds=['candidate-positive-zone-label','candidate-negative-zone-label'];
+  return labelIds.every(id=>{
+   const label=svg.querySelector('[data-testid="'+id+'"]');
+   if(!label)return false;
+   const rect=label.getBBox();
+   return rect.x>plotEnd+5 && rect.x+rect.width<svg.viewBox.baseVal.width;
+  });
+ });
+ expect(labelsClearOfBars).toBe(true);
  const zeroLine=chart.getByTestId('candidate-sentiment-zero-baseline');
  await expect(zeroLine).toHaveCount(1);
  await expect(zeroLine).toHaveAttribute('stroke','#718096');

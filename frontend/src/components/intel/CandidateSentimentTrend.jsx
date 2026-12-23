@@ -112,7 +112,10 @@ export default function CandidateSentimentTrend({
    sentiment:row.netSentiment<0?'negative':row.netSentiment>0?'positive':'all',anchor});
  };
  const W=Math.max(820,rows.length>14?rows.length*46+112:820);
- const x0=58,x1=W-28,mid=189,half=130,step=(x1-x0)/Math.max(rows.length,1);
+ // Reserve a right-side label gutter. Even a full-height bar at the final
+ // date must never be able to cover the positive/negative zone annotations.
+ const x0=58,zoneEnd=W-28,x1=zoneEnd-140,mid=189,half=130;
+ const step=(x1-x0)/Math.max(rows.length,1);
  const barWidth=Math.min(78,Math.max(17,step*(rows.length>15?.67:.55)));
  const labelStep=rows.length<=14?1:Math.ceil(rows.length/10);
  const lineValues=[-100,-50,0,50,100];
@@ -152,10 +155,11 @@ export default function CandidateSentimentTrend({
   <div className="candidate-sentiment-scroll mt-3 w-full overflow-x-auto rounded-lg border border-[#e1e5e9]"
    data-testid="candidate-trend-chart" data-grouping={group} data-zoomed={drillStack.length>0?'true':'false'}
    style={{scrollbarWidth:'none',msOverflowStyle:'none'}}>
-   <svg viewBox={'0 0 '+W+' 365'} style={{minWidth:W,width:'100%',height:'auto',display:'block'}}
+   <svg viewBox={'0 0 '+W+' 365'} data-plot-end={x1}
+    style={{minWidth:W,width:'100%',height:'auto',display:'block'}}
     role="img" aria-label={t.netSentiment+'; '+copy.hint}>
-    <rect x={x0} y={zoneTop} width={x1-x0} height={half} fill="#f2faf4" data-testid="candidate-sentiment-zone-positive"/>
-    <rect x={x0} y={mid} width={x1-x0} height={half} fill="#fff4f5" data-testid="candidate-sentiment-zone-negative"/>
+    <rect x={x0} y={zoneTop} width={zoneEnd-x0} height={half} fill="#f2faf4" data-testid="candidate-sentiment-zone-positive"/>
+    <rect x={x0} y={mid} width={zoneEnd-x0} height={half} fill="#fff4f5" data-testid="candidate-sentiment-zone-negative"/>
     {lineValues.map(v=>{
      const y=mid-v*half/100;
      return <g key={v}>
@@ -167,9 +171,11 @@ export default function CandidateSentimentTrend({
     })}
     <text x={x0} y="25" fontSize="10" fontWeight="700" fill="#64748b" letterSpacing=".4">
      {copy.net.toUpperCase()} (%)</text>
-    <text x={x1-12} y={zoneTop+18} textAnchor="end" fontSize="10" fontWeight="700" fill="#578568">
+    <text x={zoneEnd-12} y={zoneTop+18} textAnchor="end" fontSize="10" fontWeight="700"
+     fill="#578568" pointerEvents="none" data-testid="candidate-positive-zone-label">
      {copy.positiveZone} ↑</text>
-    <text x={x1-12} y={zoneBottom-12} textAnchor="end" fontSize="10" fontWeight="700" fill="#b66a74">
+    <text x={zoneEnd-12} y={zoneBottom-12} textAnchor="end" fontSize="10" fontWeight="700"
+     fill="#b66a74" pointerEvents="none" data-testid="candidate-negative-zone-label">
      {copy.negativeZone} ↓</text>
     {rows.map((row,index)=>{
      const cx=x0+step*(index+.5),valid=row.classified>0;
@@ -228,7 +234,7 @@ export default function CandidateSentimentTrend({
      </g>;
     })}
      {/* Draw above colored bars to keep the zero reference continuous. */}
-     <line x1={x0} x2={x1} y1={mid} y2={mid} stroke="#718096" strokeWidth="1.8"
+     <line x1={x0} x2={zoneEnd} y1={mid} y2={mid} stroke="#718096" strokeWidth="1.8"
       vectorEffect="non-scaling-stroke" pointerEvents="none"
       data-testid="candidate-sentiment-zero-baseline"/>
      {rows.map((row,index)=>row.classified&&row.netSentiment===0?

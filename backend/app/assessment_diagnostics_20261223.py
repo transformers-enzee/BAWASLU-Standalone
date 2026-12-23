@@ -83,11 +83,17 @@ def record(*, source, contract, prompt_version, schema_mode, ok, error=None, det
              "evidence_refs": evidence_refs(validated),
              "diagnostics": list(diagnostics or [])}
     path = directory() / FILE_NAME
+    line = json.dumps(entry, ensure_ascii=False, default=str) + "\n"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        line = json.dumps(entry, ensure_ascii=False, default=str) + "\n"
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.write(line)
+        # Owner-only: the line carries the raw answer and its quotes, so the file is not
+        # group- or world-readable like the ordinary usage history beside it.
+        descriptor = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
+        try:
+            os.chmod(path, 0o600)
+            os.write(descriptor, line.encode("utf-8"))
+        finally:
+            os.close(descriptor)
     except OSError:
         return None
     return {"file": str(path), "bytes": len(line.encode("utf-8"))}

@@ -210,3 +210,31 @@ def test_qa04b_model_packet_keeps_all_four_actual_provisions():
     assert "article 36" in guide
     assert "49(2)" in guide
     assert "both stages" in guide
+
+
+def test_qa04b_historical_2022_law_is_not_current_news():
+    assert context.is_stable_plenary_law_followup(QA04B)
+    for query in (
+        QA04B + " Apakah ada perubahan terbaru?",
+        QA04B + " What is the latest amendment?",
+        QA04B.replace("2022", "2026"),
+    ):
+        assert not context.is_stable_plenary_law_followup(query)
+
+
+def test_qa04b_same_primary_pdf_url_preserves_distinct_article_passages():
+    old = early()
+    new = later()
+    old["url"] = law_sources.JDIH_PDF
+    old["resolved_url"] = law_sources.JDIH_PDF
+    current = [new]
+    merged = context.append_prior_public_sources(
+        current, {"question": QA04, "sources": [old]})
+    assert [row["id"] for row in merged] == [
+        law_sources.FOLLOWUP_SOURCE_ID, law_sources.SOURCE_ID]
+    assert "Pasal 17" in merged[1]["excerpt"]
+    assert "Pasal 49" in merged[0]["excerpt"]
+    # The exception must be narrow. Generic duplicate URL cases stay deduped.
+    duplicate = {**old, "id": "WEB-UNRELATED-DUPLICATE"}
+    assert context.append_prior_public_sources(
+        current, {"question": QA04, "sources": [duplicate]}) == current

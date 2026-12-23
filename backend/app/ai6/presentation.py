@@ -192,6 +192,96 @@ def remove_adjacent_exact_duplicate_prose(answer):
 
 
 _ORDERED_ITEM = re.compile(r"^([ \t]{0,3})([0-9]{1,2})([.)])([ \t]+)(\S.*)$")
+_NUMBERED_HEADING = re.compile(
+    r"^([ \t]{0,3})(#{2,6})([ \t]+)([0-9]{1,2})([.)])([ \t]+)(\S.*)$")
+_ANY_HEADING = re.compile(r"^[ \t]{0,3}(#{2,6})[ \t]+\S")
+
+
+def _restore_numbered_heading_continuity(lines):
+    """Repair surviving heading numbers, preserving their text and citations.
+
+    Only renumber a group of two or more same-level numbered headings;
+    reset groups at an unrelated heading of the same/higher rank.
+    A deleted substantive stage is marked separately, not reconstructed.
+    """
+    fixed = list(lines)
+    groups = []
+    group = []
+    depth = None
+
+    def flush():
+        if len(group) >= 2:
+            for n, i in enumerate(group, 1):
+                m = _NUMBERED_HEADING.fullmatch(lines[i])
+                fixed[i] = (m.group(1) + m.group(2) + m.group(3)
+                            + str(n) + m.group(5) + m.group(6) + m.group(7))
+        group.clear()
+
+    for i, line in enumerate(lines):
+        numbered = _NUMBERED_HEADING.fullmatch(line)
+        heading = _ANY_HEADING.match(line)
+        if numbered:
+            current = len(numbered.group(2))
+            if depth is not None and current != depth:
+                flush()
+            depth = current
+            group.append(i)
+        elif heading:
+            current = len(heading.group(1))
+            if depth is not None and current <= depth:
+                flush()
+                depth = None
+    flush()
+    return fixed
+
+
+def _numbered_headings(body):
+    return [row for row in str(body or "").splitlines()
+            if _NUMBERED_HEADING.fullmatch(row)]
+
+
+def _mark_partial_sections(original, current, language):
+    """Don't turn a source-deleted legal stage into a purported full sequence."""
+    before = len(_numbered_headings(original))
+    after = len(_numbered_headings(current))
+    if before <= after or after == 0:
+        return current
+    notes = {
+        "Indonesian": (
+            "**Batasan tahapan:** Satu atau lebih bagian alur dihapus karena "
+            "bukti sumbernya tidak memadai. Bagian yang tersisa bukan "
+            "urutan hukum yang lengkap; periksa peraturan primer untuk "
+            "menentukan tahap yang belum terverifikasi."
+        ),
+        "Malay": (
+            "**Had peringkat:** Satu atau lebih peringkat digugurkan kerana "
+            "bukti sumber tidak mencukupi. Bahagian selebihnya bukan "
+            "prosedur undang-undang yang lengkap."
+        ),
+        "English": (
+            "**Process limitation:** One or more stages were removed "
+            "because supporting evidence was insufficient. The surviving "
+            "sections do not establish a complete legal sequence."
+        ),
+    }
+    note = notes.get(language, notes["English"])
+    lines = current.splitlines()
+    for i, row in enumerate(lines):
+        m = _NUMBERED_HEADING.fullmatch(row)
+        if m:
+            # Unnumber partial sections instead of calling a surviving
+            # 'Registration' section Step 1 after a missing intake/review.
+            lines[i] = m.group(1) + m.group(2) + m.group(3) + m.group(7)
+    for i, row in enumerate(lines):
+        if _ANY_HEADING.match(row) and row == row and row.startswith("#"):
+            # Insert near first remaining process heading, not as a source fact.
+            if (i > 0 and lines[i - 1].strip()):
+                lines.insert(i, "")
+                i += 1
+            lines.insert(i, note)
+            lines.insert(i + 1, "")
+            break
+    return "\n".join(lines)
 
 
 def _restore_numbered_list_continuity(lines):
@@ -249,7 +339,8 @@ def _repair_markdown_sections(body):
             if not any(item.strip() for item in following[:next_heading]):
                 continue
         kept.append(row.rstrip())
-    cleaned = "\n".join(_restore_numbered_list_continuity(kept)).strip()
+    cleaned = "\n".join(_restore_numbered_heading_continuity(
+        _restore_numbered_list_continuity(kept))).strip()
     return re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", cleaned)
 
 
@@ -318,6 +409,8 @@ def repair_after_evidence_removal(answer, *, original=None, language="English"):
     if not result["body"]:
         return None
     if isinstance(original, dict):
+        result["body"] = _mark_partial_sections(
+            original.get("body", ""), result["body"], language)
         result["body"] = _mark_partial_example(
             original.get("body", ""), result["body"], language)
     if isinstance(answer.get("draft"), str):

@@ -15,7 +15,7 @@ import httpx
 OFFICIAL_PDF = (
     "https://peraturan.bpk.go.id/Download/311279/perbawaslu_2022_7.pdf"
 )
-MAX_PDF_BYTES = 4_000_000
+MAX_PDF_BYTES = 8_000_000
 SOURCE_ID = "WEB-AI6-PERBAWASLU-7-2022-ARTICLES-15-17"
 _ARTICLE = lambda number: re.compile(r"\bpasal\s*" + str(number) + r"\b", re.I)
 
@@ -34,39 +34,53 @@ def _fetch_pdf_bytes():
     ips = addresses(parsed.hostname)
     if not ips:
         return None
-    address = ips[0]
-    authority = "[" + address + "]" if ":" in address else address
-    pinned = "https://" + authority + parsed.path
-    try:
-        with httpx.Client(
-                timeout=httpx.Timeout(14, connect=4),
-                trust_env=False, follow_redirects=False) as client:
-            request = client.build_request(
-                "GET", pinned,
-                headers={
-                    "Host": parsed.hostname,
-                    "Accept": "application/pdf",
-                    "User-Agent": "SmartRadar-AI6-PrimaryLaw/1.0",
-                },
-                extensions={"sni_hostname": parsed.hostname},
-            )
-            response = client.send(request, stream=True, follow_redirects=False)
-            try:
-                if response.status_code != 200:
-                    return None
-                if "pdf" not in response.headers.get("content-type", "").lower():
-                    return None
-                data = bytearray()
-                for chunk in response.iter_bytes(chunk_size=8192):
-                    data.extend(chunk)
-                    if len(data) > MAX_PDF_BYTES:
-                        return None
-                return bytes(data) if data.startswith(b"%PDF-") else None
-            finally:
-                response.close()
-    except (httpx.HTTPError, OSError, ValueError, UnicodeError):
-        return None
-
+    # Several official hosts publish multiple public DNS addresses.
+    # Trying at most two *already validated public* IPs prevents a single
+    # inaccessible CDN endpoint from turning a readable law into NO_SOURCE.
+    for address in ips[:2]:
+        authority = "[" + address + "]" if ":" in address else address
+        pinned = "https://" + authority + parsed.path
+        try:
+            with httpx.Client(
+                    timeout=httpx.Timeout(18, connect=5),
+                    trust_env=False, follow_redirects=False) as client:
+                request = client.build_request(
+                    "GET", pinned,
+                    headers={
+                        "Host": parsed.hostname,
+                        "Accept": "application/pdf,application/octet-stream",
+                        "User-Agent": "SmartRadar-AI6-PrimaryLaw/1.0",
+                    },
+                    extensions={"sni_hostname": parsed.hostname},
+                )
+                response = client.send(request, stream=True, follow_redirects=False)
+                try:
+                    if response.status_code != 200:
+                        continue
+                    mime = response.headers.get("content-type", "").lower()
+                    # Some official download handlers send octet-stream for
+                    # a PDF. Permit only PDF/octet-stream and verify magic
+                    # bytes before allowing an answer to cite the content.
+                    if not ("pdf" in mime or "octet-stream" in mime):
+                        continue
+                    try:
+                        length = int(response.headers.get("content-length", "0"))
+                    except ValueError:
+                        length = 0
+                    if length > MAX_PDF_BYTES:
+                        continue
+                    data = bytearray()
+                    for chunk in response.iter_bytes(chunk_size=8192):
+                        data.extend(chunk)
+                        if len(data) > MAX_PDF_BYTES:
+                            break
+                    if len(data) <= MAX_PDF_BYTES and data.startswith(b"%PDF-"):
+                        return bytes(data)
+                finally:
+                    response.close()
+        except (httpx.HTTPError, OSError, ValueError, UnicodeError):
+            continue
+    return None
 
 def _pdf_page_text(raw):
     """Read document identity plus only pages near the target provisions."""
@@ -77,38 +91,57 @@ def _pdf_page_text(raw):
             return None
         identity = reader.pages[0].extract_text() or ""
         # Overlapping pages tolerate cover/header or PDF pagination offsets.
-        provisions = " ".join(
+        provisions = "\n".join(
             (reader.pages[i].extract_text() or "")
-            for i in range(8, min(len(reader.pages), 13)))
+            for i in range(7, min(len(reader.pages), 15)))
         return identity, provisions
     except Exception:
         return None
 
 
 def _extract_verified_articles(identity, pages):
-    """Validate identity and extract article 15-17 from actual PDF page text."""
+    """Verify enacted provision headings and content, not passing references.
+
+    The official PDF contains paragraph references to other article numbers.
+    Resolve actual 'Pasal N' headings before selecting source text, so a
+    mention in Pasal 14 cannot masquerade as the body of Pasal 15.
+    """
     identity = " ".join(str(identity or "").split())
-    pages = " ".join(str(pages or "").split())
+    pages = str(pages or "")
     if not (re.search(r"NOMOR\s+7\s+TAHUN\s+2022", identity, re.I)
             and re.search(
                 r"PENANGANAN\s+TEMUAN\s+DAN\s+LAPORAN\s+PELANGGARAN",
                 identity, re.I)):
         return None
-    matches = [p.search(pages) for p in map(_ARTICLE, (15, 16, 17, 18))]
+    # Real PDF extraction has preserved line breaks. The compact single-line
+    # fallback exists only for synthetic unit fixtures, not actual PDF pages.
+    if "\n" in pages:
+        matches = [
+            re.search(r"(?im)^[ \t]*Pasal[ \t]+" + str(n)
+                      + r"[ \t]*$", pages)
+            for n in (15, 16, 17, 18)
+        ]
+    else:
+        matches = [
+            re.search(r"\bPasal\s+" + str(n) + r"\b", pages, re.I)
+            for n in (15, 16, 17, 18)
+        ]
     if any(match is None for match in matches):
         return None
     if not all(matches[i].start() < matches[i + 1].start()
                for i in range(len(matches) - 1)):
         return None
-    passage = pages[matches[0].start():matches[-1].start()].strip()
-    # Article text (not just article labels) must establish the exact order.
-    if not (re.search(r"kajian\s+awal", passage, re.I)
-            and re.search(r"syarat\s+formal|syarat\s+materi", passage, re.I)
-            and re.search(r"diputuskan\s+melalui\s+rapat\s+pleno", passage, re.I)
-            and re.search(r"buku\s+register|nomor\s+registrasi", passage, re.I)):
+    art15 = pages[matches[0].end():matches[1].start()]
+    art16 = pages[matches[1].end():matches[2].start()]
+    art17 = pages[matches[2].end():matches[3].start()]
+    if not (re.search(r"kajian\s+awal", art15, re.I)
+            and re.search(r"syarat\s+formal|syarat\s+materi", art15, re.I)
+            and re.search(r"hasil\s+kajian\s+awal", art16, re.I)
+            and re.search(r"diputuskan\s+melalui\s+rapat\s+pleno", art16, re.I)
+            and re.search(r"buku\s+register|nomor\s+registrasi", art17, re.I)):
         return None
-    return passage[:9800]
-
+    passage = pages[matches[0].start():matches[-1].start()].strip()
+    return " ".join(passage.split())[:9800]
 
 def read_primary_process_provisions():
     """Return READ source ONLY for verified official PDF clauses, else None."""

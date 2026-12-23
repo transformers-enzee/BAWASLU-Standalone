@@ -24,7 +24,8 @@ LEGAL = re.compile(
     r"\b(?:laws?|legal|legislation|statut\w*|regulations?|articles?|"
     r"amendments?|court ruling|legal basis|responsibilit\w*|powers?|"
     r"authority|authorities|undang[\s-]undang|peraturan|pasal|putusan|"
-    r"wewenang|kewajiban|tugas|perundangan|akta|bidang kuasa)\b", re.I)
+    r"wewenang|kewajiban|tugas|dasar\s+hukum|landasan\s+hukum|"
+    r"ketentuan\s+hukum|perundangan|akta|bidang kuasa)\b", re.I)
 LEGAL_TEXT = re.compile(
     r"\b(?:law no\.?|act \d|article \d|regulation no\.?|"
     r"undang[\s-]undang|pasal\s*\d|peraturan|akta\s+\w|"
@@ -125,7 +126,17 @@ def gaps_to_research(question, sources):
             terms = country + " official election oversight social media monitoring regulation"
         gaps.append(terms)
     if is_legal_request(question) and not primary_legal_evidence(sources):
-        if re.search(r"\bbawaslu\b|\bindonesia\b", question, re.I):
+        from .procedure import is_process_question
+        if (is_process_question(question)
+                and re.search(r"\bpemilu\b", question, re.I)
+                and not re.search(r"\bpilkada\b|\bpemilihan\s+kepala\s+daerah\b",
+                                  question, re.I)):
+            # Legal *procedure* requires the controlling regulation, not
+            # generic Bawaslu duties or a press-release simulation.
+            gaps.append("Perbawaslu Nomor 7 Tahun 2022 Pasal 15 kajian awal "
+                        "Pasal 16 rapat pleno hasil kajian awal "
+                        "Pasal 17 registrasi teks peraturan resmi JDIH Bawaslu BPK")
+        elif re.search(r"\bbawaslu\b|\bindonesia\b", question, re.I):
             gaps.append("Official Indonesian election law UU 7 2017 amended UU 7 2023 "
                         "Bawaslu duties powers obligations Articles 93 94 95 96 JDIH BPK")
         else:

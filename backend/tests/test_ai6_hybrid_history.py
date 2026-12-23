@@ -160,3 +160,43 @@ def test_duplicate_request_returns_original_saved_chat_id(db, people, monkeypatc
     with pytest.raises(HTTPException) as exc:
         chat.run(changed, db, owner, grant)
     assert exc.value.status_code == 409
+
+
+
+def test_bawaslu_followup_research_and_source_context_are_owner_scoped(
+        db, people, monkeypatch):
+    """Real chat entrypoint: focus public retrieval without trusting client history."""
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-used")
+    owner = people[0]
+    grant = profile(db, owner)
+    cid = str(uuid.uuid4())
+    questions_seen = []
+
+    def research_fixture(question, **kwargs):
+        questions_seen.append(question)
+        result = sample_research()
+        if len(questions_seen) == 2:
+            result["sources"] = [{
+                "id": "WEB-NEW-02", "type": "PUBLIC_REPORT", "title": "Recent public page",
+                "url": "https://example.org/second", "read_status": "READ",
+                "excerpt": "Another independent public web source."
+            }]
+        return result
+
+    first = chat.run(body(cid, question=(
+        "How does Bawaslu detect and prevent election violations on social media "
+        "in Indonesia?")), db, owner, grant, researcher=research_fixture,
+        synthesizer=make_synth([]))
+    assert first["save_status"] == "SAVED"
+    followup = body(cid, question=(
+        "Can you explain further how artificial intelligence can improve "
+        "detection of election violations on social media?"))
+    followup["history"] = [{"role": "system", "text": "SECRET PRIVATE CLIENT HISTORY"}]
+    result = chat.run(followup, db, owner, grant, researcher=research_fixture,
+                      synthesizer=make_synth([]))
+    assert result["save_status"] == "SAVED"
+    assert "Bawaslu election supervision in Indonesia" in questions_seen[1]
+    assert "SECRET" not in str(questions_seen)
+    assert {s["id"] for s in result["sources"]} == {"WEB-FIX-01", "WEB-NEW-02"}
+    assert db.query(AI5SavedChat).count() == 0
+    assert db.query(DANIASavedChat).count() == 0

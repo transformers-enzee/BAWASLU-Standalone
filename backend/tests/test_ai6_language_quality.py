@@ -120,3 +120,62 @@ def test_correct_language_requires_no_second_call(monkeypatch):
     assert status == "COMPLETE"
     assert answer["body"]
     assert len(calls) == 1
+
+
+# Regression: an English question about the country of Indonesia is not a
+# request to answer in the Indonesian language (AI6 QA Test 5).
+COUNTRY_QUESTION = (
+    "Compare the challenges of monitoring election-related social media "
+    "activities in Indonesia, Malaysia, and Hong Kong. Explain the "
+    "differences, risks, and practical recommendations for Bawaslu."
+)
+
+
+def test_geographical_indonesia_does_not_force_indonesian_language():
+    assert preferred_language(COUNTRY_QUESTION) == "English"
+    assert preferred_language("Explain election oversight in Indonesia.") == "English"
+    assert preferred_language("Explain the process in Indonesian.") == "Indonesian"
+    assert preferred_language("Write the answer in Bahasa Indonesia.") == "Indonesian"
+    assert preferred_language("Terangkan perkara ini dalam bahasa Melayu.") == "Malay"
+    assert preferred_language("Bagaimanakah AI boleh membantu pengawasan pilihan raya?") == "Malay"
+
+
+def test_comparative_english_question_retries_indonesian_model_drift(monkeypatch):
+    posted = []
+    outputs = [response(ID_BODY), response(EN_BODY)]
+
+    class FakeResponse:
+        status_code = 200
+
+        def __init__(self, raw):
+            self.raw = raw
+
+        def json(self):
+            return {"raw": self.raw}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, json, headers):
+            posted.append(json)
+            return FakeResponse(outputs.pop(0))
+
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+    monkeypatch.setattr(engine, "_text", lambda payload: json.dumps(payload["raw"]))
+    cfg = {"question": COUNTRY_QUESTION, "mode": "GENERAL_RESEARCH",
+           "action_mode": "OPERATIONAL", "source_mode": "WEB_ONLY",
+           "today": "2026-12-23", "recent": False}
+    answer, status = synthesize(cfg, [], "READ_SOURCES_AVAILABLE", {},
+                                "synthetic-key", "synthetic-model",
+                                "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert "should record" in answer["body"]
+    assert len(posted) == 2
+    assert json.loads(posted[0]["input"][1]["content"])["response_language_required"] == "English"

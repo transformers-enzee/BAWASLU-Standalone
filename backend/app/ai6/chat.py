@@ -13,7 +13,7 @@ from app.ai5 import engine as ai5_engine, web as ai5_web
 from app.ai5.api import needs_tools
 from app.ai4.core import profile_context
 from app.unified_ai.contract import safe_for_public
-from . import history, reasoning, research
+from . import context as followup, history, reasoning, research
 
 LOG = logging.getLogger(__name__)
 
@@ -43,6 +43,7 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     cfg["source_mode"] = "WEB_ONLY"
     cfg["evidence_intent"] = ai5_web.evidence_intent(cfg["question"])
     previous = prior[-1] if prior else None
+    public_query, antecedent = followup.research_query(cfg["question"], prior)
     attached = []  # Intentionally no private attachments or SmartRadar records.
     search = needs_tools(cfg, previous, attached)
     key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -51,7 +52,7 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     base = (os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip()
     if search:
         public = (researcher or research.collect_public)(
-            cfg["question"], as_of=cfg["today"], key=key, model=model, base=base)
+            public_query, as_of=cfg["today"], key=key, model=model, base=base)
     else:
         old_sources = (previous or {}).get("sources", [])
         public = {"status": "PRIOR_READ_SNAPSHOT" if old_sources else "NOT_NEEDED",
@@ -59,7 +60,8 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     sources = [s for s in public.get("sources", []) if isinstance(s, dict)
                and str(s.get("type", "")).startswith("PUBLIC_")
                and s.get("read_status") == "READ" and s.get("excerpt")]
-    sources = sources[:34]
+    sources = followup.append_prior_public_sources(
+        sources[:34], antecedent if not cfg["recent"] else None)
     cfg["research_dimensions"] = public.get("dimensions", [])
     cfg["research_coverage"] = public.get("coverage", [])
     cfg["comparative_coverage"] = public.get("comparative_coverage")

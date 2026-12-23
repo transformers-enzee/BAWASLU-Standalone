@@ -29,6 +29,12 @@ CASE_INTAKE = re.compile(
 CASE_OUTCOME = re.compile(
     r"\b(?:decision|outcome|determination|follow[- ]?up|penanganan|"
     r"putusan|keputusan|tindak lanjut|sampai|hingga)\b", re.I)
+CASE_HANDLING = re.compile(r"\b(?:handle|handles|handling|menangani|mengurus|memproses)\b", re.I)
+CASE_QUESTION = re.compile(r"\b(?:how|bagaimana|gimana)\b", re.I)
+EXAMPLE_HEADING = re.compile(
+    r"(?im)^#{2,6}[ \t]+[^\n]*\b(?:practical example|hypothetical example|"
+    r"contoh kasus|contoh penerapan|contoh|ilustrasi|illustration|"
+    r"scenario|skenario)\b[^\n]*$")
 
 
 def build_contract(question, history=(), dimensions=()):
@@ -46,9 +52,13 @@ def build_contract(question, history=(), dimensions=()):
     # A complete case-lifecycle explanation is needed only when the user
     # asks about both intake/allegations and an outcome, not every AI or
     # social-media monitoring question.
+    direct_case_question = bool(
+        re.search(r"\bbawaslu\b", question, re.I)
+        and CASE_QUESTION.search(question) and CASE_HANDLING.search(question))
     case_lifecycle = bool(
         process and ELECTION_CONTEXT.search(question)
-        and CASE_INTAKE.search(question) and CASE_OUTCOME.search(question))
+        and CASE_INTAKE.search(question)
+        and (CASE_OUTCOME.search(question) or direct_case_question))
     explicit_short = bool(BRIEF.search(question))
     countries = compared_countries(question)
     if comparison:
@@ -243,14 +253,73 @@ def _repair_markdown_sections(body):
     return re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", cleaned)
 
 
-def repair_after_evidence_removal(answer):
-    """Non-generative post-verification layout repair for AI6 answers."""
+def _example_step_count(body):
+    """Count only numbered items inside an explicitly labelled example.
+
+    A procedural source-audit may remove a whole step. Do not infer that
+    reindexing the surviving items restores the original case chronology.
+    """
+    if not isinstance(body, str):
+        return 0
+    match = EXAMPLE_HEADING.search(body)
+    if not match:
+        return 0
+    lines = body[match.end():].splitlines()
+    count = 0
+    for line in lines:
+        if re.match(r"^[ \t]{0,3}#{2,6}[ \t]+\S", line):
+            break
+        if _ORDERED_ITEM.fullmatch(line):
+            count += 1
+    return count
+
+
+def _mark_partial_example(original_body, repaired_body, language):
+    """Disclose removed example steps; never add any procedural facts."""
+    before = _example_step_count(original_body)
+    after = _example_step_count(repaired_body)
+    if not (before > after > 0):
+        return repaired_body
+    messages = {
+        "English": (
+            "**Illustration limitation:** One or more example steps were "
+            "removed because their supporting evidence could not be "
+            "verified. The surviving steps illustrate only the supported "
+            "parts of this hypothetical process."
+        ),
+        "Indonesian": (
+            "**Batasan ilustrasi:** Satu atau lebih langkah contoh dihapus "
+            "karena bukti pendukungnya tidak dapat diverifikasi. Langkah "
+            "yang tersisa hanya menggambarkan bagian proses hipotetis "
+            "yang didukung sumber."
+        ),
+        "Malay": (
+            "**Had ilustrasi:** Satu atau lebih langkah contoh dikeluarkan "
+            "kerana bukti sokongannya tidak dapat disahkan. Langkah yang "
+            "tinggal hanya menggambarkan bahagian proses andaian "
+            "yang disokong sumber."
+        ),
+    }
+    notice = messages.get(language, messages["English"])
+    return EXAMPLE_HEADING.sub(
+        lambda m: m.group(0) + "\n\n" + notice, repaired_body, count=1)
+
+
+def repair_after_evidence_removal(answer, *, original=None, language="English"):
+    """Non-generative post-verification repair; preserve source-safety gates.
+
+    If unsupported numbered steps were removed from a hypothetical example,
+    warn readers locally rather than letting renumbering imply completeness.
+    """
     if not isinstance(answer, dict):
         return None
     result = {**answer}
     result["body"] = _repair_markdown_sections(answer.get("body", ""))
     if not result["body"]:
         return None
+    if isinstance(original, dict):
+        result["body"] = _mark_partial_example(
+            original.get("body", ""), result["body"], language)
     if isinstance(answer.get("draft"), str):
         result["draft"] = _repair_markdown_sections(answer["draft"])
     return result

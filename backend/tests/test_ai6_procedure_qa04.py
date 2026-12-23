@@ -228,3 +228,30 @@ def test_qa04_unread_direct_result_is_never_used(monkeypatch):
     assert result["read_count"] == 0
     assert result["ai6_direct_official_process_read"] == "UNAVAILABLE"
     assert result["sources"] == []
+
+
+def test_qa04_backup_official_page_recovers_when_primary_cannot_be_read(monkeypatch):
+    from app.unified_ai import web as safe_reader
+    monkeypatch.setattr(ai5_web, "research",
+                        lambda *args: {"status": "NO_READABLE_PAGES", "sources": []})
+    monkeypatch.setattr(ai5_web, "fill_answer_gaps",
+                        lambda *args: {"sources": [], "attempts": []})
+    calls = []
+
+    def read_page(lead):
+        calls.append(lead["url"])
+        if "bandarlampung" in lead["url"]:
+            return page(read_status="SNIPPET_ONLY")
+        return page(url=lead["url"], sid="WEB-QA04-BOJONEGORO")
+
+    monkeypatch.setattr(safe_reader, "read_page", read_page)
+    result = collect_public(
+        QA04, as_of="2026-12-23", key="fixture-key",
+        model="fixture-model", base="https://example.invalid/v1")
+    assert len(calls) == 2
+    assert "bandarlampung.bawaslu.go.id" in calls[0]
+    assert "bojonegoro.bawaslu.go.id" in calls[1]
+    assert result["ai6_direct_official_process_read"] == "READ"
+    assert result["read_count"] == 1
+    assert result["sources"][0]["id"] == "WEB-AI6-PROCEDURE-1"
+    assert procedure.has_official_process(result["sources"])

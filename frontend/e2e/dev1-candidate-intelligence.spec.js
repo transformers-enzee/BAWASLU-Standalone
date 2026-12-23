@@ -146,6 +146,17 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  const chart=dash.getByTestId('candidate-trend-chart');
  await expect(chart.getByTestId('candidate-sentiment-zone-positive')).toBeVisible();
  await expect(chart.getByTestId('candidate-sentiment-zone-negative')).toBeVisible();
+ await expect(chart.getByTestId('candidate-sentiment-zero-baseline')).toBeVisible();
+ const baselineOverBars=await chart.getByTestId('candidate-sentiment-zero-baseline').evaluate(line=>{
+  const bar=line.ownerSVGElement?.querySelector('[data-testid="candidate-net-sentiment-bar"]');
+  return Boolean(bar&&(bar.compareDocumentPosition(line)&Node.DOCUMENT_POSITION_FOLLOWING));
+ });
+ expect(baselineOverBars).toBe(true);
+ const sentimentSummary=dash.getByTestId('candidate-sentiment-period-details');
+ await expect(sentimentSummary.getByTestId('candidate-sentiment-summary-net')).toBeVisible();
+ await expect(sentimentSummary.getByTestId('candidate-sentiment-summary-positive')).toBeVisible();
+ await expect(sentimentSummary.getByTestId('candidate-sentiment-summary-neutral')).toBeVisible();
+ await expect(sentimentSummary.getByTestId('candidate-sentiment-summary-negative')).toBeVisible();
  await expect(chart.getByTestId('candidate-net-sentiment-bar').first()).toBeVisible();
  await expect(chart).toHaveAttribute('data-grouping','weekly');
  await expect(chart).toHaveCSS('scrollbar-width','none');

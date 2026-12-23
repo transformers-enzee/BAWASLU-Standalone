@@ -54,14 +54,14 @@ export default function CandidateSentimentTrend({
   weeklyHint:'Pilih pekan untuk melihat tanggal harian dan unggahan pendukung.',
   dailyHint:'Klik warna pada batang untuk melihat unggahan pendukung.',
   partial:'pekan parsial',none:'Tidak ada sentimen terklasifikasi untuk periode ini.',
-  group:'Pengelompokan waktu',selected:'Periode',net:'Sentimen bersih'
+  group:'Pengelompokan waktu',selected:'Periode',net:'Sentimen bersih',selectedPeriod:'PERIODE TERPILIH',balanced:'SEIMBANG',unavailable:'BELUM ADA DATA SENTIMEN'
  }:{
   daily:'Daily',weekly:'Weekly',back:'Back to weekly',positiveZone:'NET POSITIVE',
   negativeZone:'NET NEGATIVE',hint:'Bar direction = net sentiment. Colors inside each bar = sentiment shares.',
   weeklyHint:'Select a week to inspect its individual days and supporting posts.',
   dailyHint:'Click a colored bar segment to inspect its supporting posts.',
   partial:'partial week',none:'No classified sentiment is available for this period.',
-  group:'Time grouping',selected:'Period',net:'Net sentiment'
+  group:'Time grouping',selected:'Period',net:'Net sentiment',selectedPeriod:'SELECTED PERIOD',balanced:'BALANCED',unavailable:'NO CLASSIFIED SENTIMENT'
  };
  const periodIdentity=(chart?.[0]?.date||'')+'|'+(chart?.[chart.length-1]?.date||'')+'|'+chart.length;
  const [zoom,setZoom]=useState(null);
@@ -75,7 +75,22 @@ export default function CandidateSentimentTrend({
  },[periodIdentity,reportingPeriod]);
  const periods=useMemo(()=>sentimentChartPeriods(chart,group),[chart,group]);
  const rows=zoom&&group==='daily'?periods.filter(d=>d.date>=zoom.start&&d.date<=zoom.end):periods;
- const highlighted=rows.find(d=>d.start===hover)||rows.find(d=>d.start===chosen)||rows[rows.length-1];
+ // Calculate reporting totals from classified counts, never daily-average net scores.
+ const wholePeriod=useMemo(()=>{
+  if(!rows.length)return null;
+  const sentiment_counts=Object.fromEntries(SENTIMENT_KEYS.map(tone=>[
+   tone,rows.reduce((total,row)=>total+(Number(row.sentimentCounts?.[tone])||0),0)
+  ]));
+  return {...candidateSentimentDay({sentiment_counts}),start:rows[0].start,end:rows[rows.length-1].end};
+ },[rows]);
+ const selectedRow=rows.find(d=>d.start===hover)||rows.find(d=>d.start===chosen);
+ const summary=selectedRow||wholePeriod;
+ const pctFormat=new Intl.NumberFormat(language==='id'?'id-ID':'en-US',{minimumFractionDigits:1,maximumFractionDigits:1});
+ const summaryPercent=value=>value==null?'—':pctFormat.format(value)+'%';
+ const summaryNet=summary?.classified?(summary.netSentiment>0?'+':'')+summaryPercent(summary.netSentiment):'—';
+ const summaryTone=!summary?.classified?'none':summary.netSentiment>0?'positive':summary.netSentiment<0?'negative':'balanced';
+ const summaryColor=summaryTone==='positive'?'#358567':summaryTone==='negative'?'#bd5058':'#64748b';
+ const summaryStatus=summaryTone==='positive'?copy.positiveZone:summaryTone==='negative'?copy.negativeZone:summaryTone==='balanced'?copy.balanced:copy.unavailable;
  const hasData=periods.some(d=>d.classified>0);
  const backToReportingPeriod=()=>{
   onClearSelection?.();
@@ -93,7 +108,7 @@ export default function CandidateSentimentTrend({
   setChosen(row.start);
   if(group==='weekly'){
    setZoom({start:row.start,end:row.end});
-   setHover(null);
+   setChosen(null);setHover(null);
    onClearSelection?.();
    return;
   }
@@ -137,8 +152,8 @@ export default function CandidateSentimentTrend({
     {lineValues.map(v=>{
      const y=mid-v*half/100;
      return <g key={v}>
-      <line x1={x0} x2={x1} y1={y} y2={y} stroke={v===0?'#718096':'#dce4e5'}
-       strokeWidth={v===0?1.7:.8} strokeDasharray={v===0?undefined:'3 4'}/>
+      {v!==0&&<line x1={x0} x2={x1} y1={y} y2={y} stroke="#dce4e5"
+       strokeWidth=".8" strokeDasharray="3 4"/>}
       <text x={x0-9} y={y+4} textAnchor="end" fontSize="11" fill="#64748b">
        {v>0?'+':''}{v}%</text>
      </g>;
@@ -155,7 +170,11 @@ export default function CandidateSentimentTrend({
      const height=Math.abs(net)*half/100;
      const topY=net>=0?mid-height:mid;
      const focused=row.start===(hover||chosen||(selection?.date||''));
-     const labelY=net>=0?Math.max(39,topY-10):Math.min(345,topY+height+17);
+     const nearPositiveLimit=net>0&&topY<zoneTop+23;
+      const nearNegativeLimit=net<0&&topY+height>zoneBottom-25;
+      const labelY=nearPositiveLimit?topY+17:nearNegativeLimit?topY+height-11:
+       net>=0?Math.max(39,topY-10):topY+height+17;
+      const labelFill=nearPositiveLimit||nearNegativeLimit?'#ffffff':net<0?'#ad4955':'#2f795d';
      const clipId=svgId+'-band-'+index;
      let y=topY;
      const parts=SENTIMENT_KEYS.map((tone,i)=>{
@@ -191,11 +210,9 @@ export default function CandidateSentimentTrend({
         rx={Math.min(6,height/2+1)} fill="none"
         stroke="#ffffff88" strokeWidth="1" pointerEvents="none"
         data-testid="candidate-net-sentiment-bar"/>
-      </g>:valid?<circle cx={cx} cy={mid} r={focused?5:3.5} fill="#fff"
-       stroke="#64748b" strokeWidth="2"
-       data-testid="candidate-net-zero"/>:null}
+      </g>:null}
       {valid&&showNumber(row,index)&&<text x={cx} y={height<2?mid-11:labelY} textAnchor="middle"
-       fontSize="11" fontWeight="700" fill={net<0?'#ad4955':'#2f795d'}>{signed(net)}</text>}
+       fontSize="11" fontWeight="700" fill={labelFill}>{signed(net)}</text>}
       {index%labelStep===0||index===rows.length-1?<g>
        <text x={cx} y="345" textAnchor="middle" fontSize="11"
         fontWeight={focused?'700':'500'} fill={focused?'#801b24':'#64748b'}>{formatDate(row.start)}</text>
@@ -204,19 +221,39 @@ export default function CandidateSentimentTrend({
       </g>:null}
      </g>;
     })}
+     {/* Draw above colored bars to keep the zero reference continuous. */}
+     <line x1={x0} x2={x1} y1={mid} y2={mid} stroke="#718096" strokeWidth="1.8"
+      vectorEffect="non-scaling-stroke" pointerEvents="none"
+      data-testid="candidate-sentiment-zero-baseline"/>
+     {rows.map((row,index)=>row.classified&&row.netSentiment===0?
+      <circle key={row.start} cx={x0+step*(index+.5)} cy={mid} r="3.5" fill="#fff"
+       stroke="#64748b" strokeWidth="2" pointerEvents="none" data-testid="candidate-net-zero"/>:null)}
    </svg>
   </div>
-  {highlighted&&<div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#e8ebee] bg-[#fcfcfd] px-3 py-2.5"
-   aria-live="polite" data-testid="candidate-sentiment-period-details">
-   <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
-    <span className="font-semibold text-slate-700">{rangeLabel(highlighted)}</span>
-    <span className={'font-bold tabular-nums '+(highlighted.netSentiment<0?'text-[#bd5058]':'text-[#358567]')}>
-     {copy.net}: {highlighted.classified?signed(highlighted.netSentiment):'—'}</span>
-    {SENTIMENT_KEYS.map(tone=><span key={tone} className="inline-flex items-center gap-1.5 text-slate-600">
-     <i className="h-2 w-2 rounded-sm" style={{background:SENTIMENT_COLORS[tone]}}/>
-     {t[tone]} {share(highlighted[tone])}</span>)}
+  {summary&&<section className="mt-3 rounded-xl border border-[#e1e5e9] bg-[#fcfcfd] px-4 py-4 sm:px-5 sm:py-5"
+   aria-label={copy.selectedPeriod} aria-live="polite" data-testid="candidate-sentiment-period-details">
+   <div className="grid grid-cols-1 gap-5 sm:grid-cols-[minmax(175px,0.95fr)_minmax(0,1.8fr)] sm:items-center">
+    <div className="min-w-0">
+     <p className="text-[10px] font-extrabold uppercase tracking-[.10em] text-[#88919b]">{copy.selectedPeriod}</p>
+     <p className="mt-1 text-[17px] font-bold tracking-tight text-[#202a36]" data-testid="candidate-sentiment-summary-range">
+      {rangeLabel(summary)}</p>
+     <p className="mt-4 text-[10px] font-extrabold uppercase tracking-[.10em] text-[#88919b]">{copy.net}</p>
+     <p className="mt-0.5 text-[29px] font-extrabold leading-tight tracking-tight tabular-nums"
+      style={{color:summaryColor}} data-testid="candidate-sentiment-summary-net">{summaryNet}</p>
+     <p className="mt-0.5 text-[10px] font-extrabold uppercase tracking-[.04em]" style={{color:summaryColor}}>
+      {summaryStatus}</p>
+    </div>
+    <div className="grid grid-cols-3 gap-x-3 gap-y-2">
+     {SENTIMENT_KEYS.map(tone=><div key={tone} className="min-w-0">
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+       <i className="h-2.5 w-2.5 shrink-0 rounded-[2px]" style={{background:SENTIMENT_COLORS[tone]}}/>
+       <span>{t[tone]}</span>
+      </div>
+      <p className="mt-1 text-[clamp(16px,2vw,22px)] font-extrabold tracking-tight text-[#202a36] tabular-nums"
+       data-testid={'candidate-sentiment-summary-'+tone}>{summaryPercent(summary[tone])}</p>
+     </div>)}
+    </div>
    </div>
-   <span className="text-[10px] text-slate-500">{group==='weekly'?copy.weeklyHint:copy.dailyHint}</span>
-  </div>}
+  </section>
  </div>;
 }

@@ -1,0 +1,42 @@
+[
+  {
+    "id": "QA01",
+    "question": "How does Bawaslu detect, prevent, and handle election violations on social media in Indonesia?",
+    "expected_language": "English",
+    "expected_kind": "operational_explanation",
+    "expected_depth": "balanced",
+    "has_prior": false
+  },
+  {
+    "id": "QA02",
+    "question": "What are the main responsibilities of Bawaslu under Indonesian election laws? Explain with relevant official sources and citations.",
+    "expected_language": "English",
+    "expected_kind": "legal",
+    "expected_depth": "substantial",
+    "has_prior": false
+  },
+  {
+    "id": "QA03",
+    "question": "Can you explain further how artificial intelligence can improve the detection of election violations on social media?",
+    "expected_language": "English",
+    "expected_kind": "operational_explanation",
+    "expected_depth": "expanded_followup",
+    "has_prior": true
+  },
+  {
+    "id": "QA04",
+    "question": "Bagaimana Bawaslu dapat menggunakan kecerdasan buatan untuk meningkatkan pengawasan pemilu di media sosial?",
+    "expected_language": "Indonesian",
+    "expected_kind": "general_explanation",
+    "expected_depth": "balanced",
+    "has_prior": false
+  },
+  {
+    "id": "QA05",
+    "question": "Compare the challenges of monitoring election-related social media activities in Indonesia, Malaysia, and Hong Kong. Explain the differences, risks, and practical recommendations for Bawaslu.",
+    "expected_language": "English",
+    "expected_kind": "comparative",
+    "expected_depth": "substantial",
+    "has_prior": false
+  }
+]

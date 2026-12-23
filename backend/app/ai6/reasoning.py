@@ -6,7 +6,7 @@ the BAWASLU topic. Retry once on a strongly detected wrong-language draft.
 import json
 
 from .language import preferred_language, strongly_mismatched
-from . import verification
+from . import presentation, verification
 
 
 def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
@@ -16,6 +16,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
     from app.ai5 import engine
 
     language = preferred_language(cfg["question"])
+    contract = presentation.build_contract(
+        cfg["question"], history=history, dimensions=cfg.get("research_dimensions", []))
     system = engine.SYSTEM.replace("You are AI-5:", "You are AI-6:", 1)
     system += (
         " AI-6 currently has public evidence only. Never claim access to "
@@ -43,7 +45,15 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "where a location still lacks readable evidence, disclose that "
         "specific limitation rather than inventing a comparison. "
         "Place exact eligible citations next to the claims they support, "
-        "including legal and numerical claims, not solely in a sources list."
+        "including legal and numerical claims, not solely in a sources list. "
+        "AI-6 editorial quality: lead with a direct substantive answer, "
+        "then organize distinct supported findings and practical implications. "
+        "Avoid repeated introductions, overlapping sections, oversized "
+        "source summaries and repeated caveats. Do not shorten useful "
+        "reasoning or remove verified examples merely for style. "
+        "Use the provided presentation_contract to adapt the format and "
+        "depth to the latest user question; it is an editorial guide, not "
+        "a source of factual evidence."
     )
     context = {
         "user_request": cfg["question"], "today_indonesia": cfg["today"],
@@ -57,6 +67,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "primary_legal_evidence_status": cfg.get("legal_evidence", {}),
         "requested_evidence_type": cfg.get("evidence_intent", "GENERAL"),
         "response_language_required": language,
+        "presentation_contract": contract,
         "prior_conversation_not_independent_evidence": list(history)[-7:],
         "sources": engine.model_sources(cfg, sources), "approval_required": True,
     }
@@ -108,7 +119,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 raw, status = parse_response(revised)
                 if status != "COMPLETE" or strongly_mismatched(raw, language):
                     return None, "MODEL_LANGUAGE_MISMATCH"
-        clean = engine.sanitize(raw, sources, cfg, web_status)
+        clean = presentation.remove_adjacent_exact_duplicate_prose(
+            engine.sanitize(raw, sources, cfg, web_status))
         if cfg.get("source_support_audit_required") and sources:
             report = verification.review(
                 clean, sources, cfg["question"], key, model, base)
@@ -149,7 +161,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 if (revised_status != "COMPLETE"
                         or strongly_mismatched(revised_raw, language)):
                     return None, "MODEL_SOURCE_CORRECTION_FAILED"
-                clean = engine.sanitize(revised_raw, sources, cfg, web_status)
+                clean = presentation.remove_adjacent_exact_duplicate_prose(
+                    engine.sanitize(revised_raw, sources, cfg, web_status))
                 checked = verification.review(
                     clean, sources, cfg["question"], key, model, base)
                 cfg["source_verification"] = {

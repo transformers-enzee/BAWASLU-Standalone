@@ -73,10 +73,21 @@ def _public_sources(rows):
     for row in rows[:34]:
         if (isinstance(row, dict) and str(row.get("type", "")).startswith("PUBLIC_")
                 and row.get("read_status") == "READ" and row.get("id")):
-            result.append({k: (str(row[k])[:2800] if k == "excerpt" else row.get(k))
-                           for k in ("id", "type", "title", "url", "resolved_url",
-                                     "published_at", "consulted_at", "read_status", "excerpt",
-                                     "document_type", "basis", "section")})
+            # Preserve the full already-bounded primary legal comparison
+            # excerpt for later follow-ups. Generic public sources retain the
+            # existing 2,800-character history limit and the total chat still
+            # obeys MAX_BYTES. No private content or assistant prose is saved
+            # as evidence.
+            law_excerpt_limit = (
+                12000 if row.get("document_type")
+                == "PDF_VERIFIED_PLENARY_ARTICLE_PAGES" else 2800)
+            result.append({
+                k: (str(row[k])[:law_excerpt_limit]
+                    if k == "excerpt" else row.get(k))
+                for k in ("id", "type", "title", "url", "resolved_url",
+                          "published_at", "consulted_at", "read_status",
+                          "excerpt", "document_type", "basis", "section")
+            })
     return result
 
 

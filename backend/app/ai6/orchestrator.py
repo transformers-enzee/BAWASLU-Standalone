@@ -71,7 +71,17 @@ def respond(question, *, as_of, key, model, base, public_clearance="UNCLASSIFIED
            "research_dimensions": research.get("dimensions", []),
            "research_coverage": research.get("coverage", []),
            "comparative_coverage": research.get("comparative_coverage"),
-           "evidence_intent": research.get("evidence_intent", "GENERAL")}
+           "evidence_intent": research.get("evidence_intent", "GENERAL"),
+           "ai6_qa04_retrieval": {
+               "primary_pdf": research.get("ai6_direct_primary_pdf_read",
+                                           "NOT_CHECKED"),
+               "national_pemilu_case": research.get(
+                   "ai6_direct_pemilu_case_read", "NOT_CHECKED"),
+               "priority_national_case_id": research.get(
+                   "ai6_priority_pemilu_case_id", ""),
+               "case_read_probes": list(
+                   research.get("ai6_pemilu_case_probes") or [])[:2],
+           }}
     if public_clearance != "PUBLIC":
         # No external synthesis call either until the data is cleared.
         answer, status = None, "PRIVATE_CONTEXT_NOT_SUPPORTED"
@@ -93,6 +103,7 @@ def respond(question, *, as_of, key, model, base, public_clearance="UNCLASSIFIED
     return {"assistant": "AI-6", "answer": answer, "synthesis_status": status,
             "research_status": research["status"], "research_plan": plan,
             "read_public_count": len(sources),
+            "ai6_qa04_retrieval": cfg.get("ai6_qa04_retrieval", {}),
             "sources": [{k: row.get(k) for k in ("id", "title", "type", "url",
                          "resolved_url", "published_at", "consulted_at", "read_status")}
                         for row in sources],

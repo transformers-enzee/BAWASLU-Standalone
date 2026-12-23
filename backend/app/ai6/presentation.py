@@ -122,6 +122,18 @@ def build_contract(question, history=(), dimensions=()):
         ])
     if case_lifecycle:
         instructions.extend([
+            "When a verified READ primary passage covers Perbawaslu "
+            "7/2022 Articles 15-17, present the initial plenary under "
+            "Article 16 as a separate decision on kajian awal BEFORE "
+            "registration under Article 17. A later plenary reviewing "
+            "the examination's outcome is not a substitute for the "
+            "initial plenary. Do not claim either legal step unless "
+            "its cited source actually supports it.",
+            "For a national Pemilu question requesting an example, prefer "
+            "a relevant national Pemilu case supported by a READ official "
+            "Bawaslu report. Use Pilkada cases only as clearly identified "
+            "comparisons, and never apply their procedural deadlines "
+            "or legal powers to Pemilu by analogy.",
             "For a general PEMILU report (not PILKADA), do not confuse the "
             "case narrative in agency news with the controlling statutory "
             "sequence. When the relevant READ primary text of Perbawaslu "

@@ -192,6 +192,92 @@ def collect_public(
                     # An inaccessible official page must not become evidence.
                     continue
     result["ai6_direct_official_process_read"] = official_process_read
+    # The shared reader extracts only the first eight PDF pages. For a
+    # specific national Pemilu report-procedure question, read the actual
+    # Pasal 15-17 pages of ONE exact official regulation via an independent
+    # bounded, public-IP-pinned AI6-only PDF reader. Never treat a general
+    # JDIH listing or law TITLE as the text of those provisions.
+    primary_pdf_read = "NOT_NEEDED"
+    if use_builtin_provider:
+        from .procedure import is_process_question, has_primary_report_sequence
+        import re
+        national_process = bool(
+            is_process_question(query)
+            and re.search(r"\\bpemilu\\b", query, re.I)
+            and not re.search(r"\\b(?:pilkada|pemilihan\\s+kepala\\s+daerah)\\b",
+                              query, re.I))
+        if national_process and not has_primary_report_sequence(eligible):
+            primary_pdf_read = "UNAVAILABLE"
+            try:
+                from .law_sources import read_primary_process_provisions
+                page = read_primary_process_provisions()
+                if (page and page.get("read_status") == "READ"
+                        and page.get("type") == "PUBLIC_OFFICIAL"
+                        and page.get("id") not in seen
+                        and has_primary_report_sequence([page])):
+                    page["consulted_at"] = as_of
+                    eligible.insert(0, page)
+                    seen.add(page["id"])
+                    primary_pdf_read = "READ"
+            except Exception:
+                primary_pdf_read = "UNAVAILABLE"
+    result["ai6_direct_primary_pdf_read"] = primary_pdf_read
+
+    # Prefer an actual national Pemilu case over Pilkada when the question
+    # explicitly requests a case example. Do not relabel Pilkada evidence
+    # or invent case outcomes if the official article cannot be read.
+    pemilu_case_read = "NOT_NEEDED"
+    if use_builtin_provider and national_process and re.search(
+            r"\\b(?:contoh\\s+kasus|contoh\\s+nyata|case\\s+example|"
+            r"real[- ]?case|case\\s+study|practical\\s+example)\\b",
+            query, re.I):
+        from .legal import _read_official
+
+        def is_national_case(row):
+            content = (str(row.get("title") or "") + " "
+                       + str(row.get("excerpt") or ""))
+            return bool(
+                _read_official(row)
+                and re.search(r"\\btindak\\s+pidana\\s+pemilu\\b", content, re.I)
+                and re.search(r"\\b(?:gakkumdu|penyidik|klarifikasi)\\b",
+                              content, re.I)
+                and not re.search(
+                    r"\\b(?:pilkada|pemilihan\\s+(?:bupati|gubernur|wali\\s+kota))\\b",
+                    content, re.I))
+
+        existing_case = next((row for row in eligible
+                              if is_national_case(row)), None)
+        if existing_case is not None:
+            # Keep verified national evidence early in the model packet.
+            eligible.remove(existing_case)
+            eligible.insert(1 if primary_pdf_read == "READ" else 0,
+                            existing_case)
+            pemilu_case_read = "EXISTING_READ"
+        elif len(eligible) < 34:
+            pemilu_case_read = "UNAVAILABLE"
+            url = ("https://sumenep.bawaslu.go.id/index.php/berita/"
+                   "bawaslu-sumenep-teruskan-laporan-dugaaan-tindak-pidana-"
+                   "pemilu-ke-tingkat-penyidik-di")
+            try:
+                from app.unified_ai.web import read_page
+                case = read_page({
+                    "url": url,
+                    "title": "Bawaslu Sumenep meneruskan perkara Pemilu 2024",
+                    "snippet": "",
+                })
+                if is_national_case(case):
+                    case["id"] = next(
+                        "WEB-AI6-PEMILU-CASE-" + str(i)
+                        for i in range(1, 100)
+                        if "WEB-AI6-PEMILU-CASE-" + str(i) not in seen)
+                    case["consulted_at"] = as_of
+                    eligible.insert(1 if primary_pdf_read == "READ" else 0,
+                                    case)
+                    seen.add(case["id"])
+                    pemilu_case_read = "READ"
+            except Exception:
+                pemilu_case_read = "UNAVAILABLE"
+    result["ai6_direct_pemilu_case_read"] = pemilu_case_read
     result["country_coverage"] = country_coverage(query, eligible)
     result["legal_evidence"] = {
         "requested": is_legal_request(query),

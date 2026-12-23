@@ -16,12 +16,19 @@ EXPLAIN_MORE = re.compile(
     r"tell me more|jelaskan lebih lanjut|jelaskan lebih rinci|"
     r"terangkan lebih lanjut)\b", re.I)
 PROCESS = re.compile(
-    r"\b(?:detect|detection|prevent|prevention|handle|handling|"
+    r"\b(?:detect|detection|prevent|prevention|handles?|handled|handling|"
     r"mendeteksi|deteksi|mencegah|pencegahan|menangani|penanganan|"
     r"proses|process|workflow|tindakan)\b", re.I)
 DEPTH = re.compile(
     r"\b(?:detailed|in depth|in-depth|comprehensive|explain thoroughly|"
     r"secara mendalam|secara terperinci|lengkap|terperinci)\b", re.I)
+ELECTION_CONTEXT = re.compile(r"\b(?:bawaslu|election|pemilu|pilkada|pelanggaran)\b", re.I)
+CASE_INTAKE = re.compile(
+    r"\b(?:alleged|suspected|complaint|reports?|findings?|case|cases|"
+    r"laporan|temuan|dugaan|kasus|registrasi|registration)\b", re.I)
+CASE_OUTCOME = re.compile(
+    r"\b(?:decision|outcome|determination|follow[- ]?up|penanganan|"
+    r"putusan|keputusan|tindak lanjut|sampai|hingga)\b", re.I)
 
 
 def build_contract(question, history=(), dimensions=()):
@@ -36,6 +43,12 @@ def build_contract(question, history=(), dimensions=()):
     comparison = bool(COMPARISON.search(question))
     legal = is_legal_request(question)
     process = bool(PROCESS.search(question))
+    # A complete case-lifecycle explanation is needed only when the user
+    # asks about both intake/allegations and an outcome, not every AI or
+    # social-media monitoring question.
+    case_lifecycle = bool(
+        process and ELECTION_CONTEXT.search(question)
+        and CASE_INTAKE.search(question) and CASE_OUTCOME.search(question))
     explicit_short = bool(BRIEF.search(question))
     countries = compared_countries(question)
     if comparison:
@@ -51,7 +64,7 @@ def build_contract(question, history=(), dimensions=()):
     # requests deserve explanatory detail even when the question is brief.
     if explicit_short:
         depth = "concise_but_complete"
-    elif comparison or legal or DEPTH.search(question) or (
+    elif comparison or legal or case_lifecycle or DEPTH.search(question) or (
             process and len(dimensions) > 1):
         depth = "substantial"
     elif followup:
@@ -97,6 +110,28 @@ def build_contract(question, history=(), dimensions=()):
             "Use a short concrete example only if it clarifies how a stage "
             "works; distinguish illustrative examples from real cases.",
         ])
+    if case_lifecycle:
+        instructions.extend([
+            "For an election-violation case lifecycle, explain the sequence "
+            "from the report or official finding through preliminary review, "
+            "registration, evidence examination, classification, the competent "
+            "decision or referral, and follow-up ONLY where supported by "
+            "readable evidence. Distinguish early and final plenary decisions "
+            "if supported; do not merge distinct legal procedures.",
+            "Describe the purpose, responsible institution, evidence checks "
+            "and possible outcome of each supported stage. Separate Bawaslu, "
+            "Gakkumdu, DKPP, KPU and court authority when relevant, without "
+            "implying that all routes use the same process.",
+            "Include exact legal articles and working-day or calendar-day "
+            "limits only when eligible READ primary legal text actually "
+            "supports them; identify the election jurisdiction and avoid "
+            "generalising Pemilu deadlines to Pilkada.",
+            "Give one coherent, explicitly hypothetical example from report "
+            "through possible disposition. Never invent investigative steps, "
+            "criminal guilt or unsupported authority to fill source gaps. "
+            "If some necessary stages lack evidence, label the outline "
+            "partial rather than silently claiming complete coverage.",
+        ])
     if followup:
         instructions.append(
             "Treat this as a continuation of the prior topic. Explain the "
@@ -113,6 +148,7 @@ def build_contract(question, history=(), dimensions=()):
         "depth": depth,
         "is_followup": bool(followup),
         "compared_countries": countries,
+        "case_lifecycle": case_lifecycle,
         "instructions": instructions,
     }
 
@@ -145,6 +181,45 @@ def remove_adjacent_exact_duplicate_prose(answer):
     return {**answer, "body": "\n\n".join(kept)}
 
 
+_ORDERED_ITEM = re.compile(r"^([ \t]{0,3})([0-9]{1,2})([.)])([ \t]+)(\S.*)$")
+
+
+def _restore_numbered_list_continuity(lines):
+    """Reindex surviving Markdown list items, never restoring deleted facts.
+
+    Called only on a post-audit answer with removed claims. Keep continuous
+    list groups together across blank lines; stop at any non-list content.
+    Do not touch headings, article references or fenced code.
+    """
+    repaired = list(lines)
+    index = 0
+    while index < len(lines):
+        if not _ORDERED_ITEM.fullmatch(lines[index]):
+            index += 1
+            continue
+        indexes = []
+        cursor = index
+        while cursor < len(lines):
+            if not lines[cursor].strip():
+                cursor += 1
+                continue
+            if not _ORDERED_ITEM.fullmatch(lines[cursor]):
+                break
+            indexes.append(cursor)
+            cursor += 1
+        if len(indexes) >= 2:
+            numbers = [int(_ORDERED_ITEM.fullmatch(lines[i]).group(2))
+                       for i in indexes]
+            if numbers != list(range(1, len(indexes) + 1)):
+                for number, pos in enumerate(indexes, 1):
+                    found = _ORDERED_ITEM.fullmatch(lines[pos])
+                    repaired[pos] = (
+                        found.group(1) + str(number) + found.group(3)
+                        + found.group(4) + found.group(5))
+        index = max(cursor, index + 1)
+    return repaired
+
+
 def _repair_markdown_sections(body):
     """Close deletion gaps and remove orphan headings without adding facts."""
     if not isinstance(body, str) or not body.strip():
@@ -164,7 +239,7 @@ def _repair_markdown_sections(body):
             if not any(item.strip() for item in following[:next_heading]):
                 continue
         kept.append(row.rstrip())
-    cleaned = "\n".join(kept).strip()
+    cleaned = "\n".join(_restore_numbered_list_continuity(kept)).strip()
     return re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", cleaned)
 
 

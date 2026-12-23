@@ -35,6 +35,7 @@ def collect_public(
         return unavailable("PUBLIC_QUERY_BLOCKED")
     if not key:
         return unavailable("SEARCH_NOT_CONFIGURED")
+    use_builtin_provider = provider is None
     if provider is None:
         from app.ai5.web import research
         provider = research
@@ -63,8 +64,10 @@ def collect_public(
     # evidence, make one bounded public-only recovery attempt. We never count
     # discovered snippets or inaccessible URLs as verified research.
     gaps = gaps_to_research(query, eligible)
-    recovery_status = "NOT_NEEDED"
-    if gaps:
+    recovery_status = "NOT_NEEDED" if not gaps else "NOT_CONFIGURED"
+    # Offline/injected providers must never implicitly invoke real web tools.
+    # Production uses the default provider and can do a bounded gap rescue.
+    if gaps and (gap_filler is not None or use_builtin_provider):
         if gap_filler is None:
             from app.ai5.web import fill_answer_gaps
             gap_filler = fill_answer_gaps

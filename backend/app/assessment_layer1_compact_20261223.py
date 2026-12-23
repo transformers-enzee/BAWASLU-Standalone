@@ -158,6 +158,79 @@ def strict_wire_schema():
     """The enforced form of :func:`wire_schema`, for provider-side schema validation."""
     return wire_schema(strict=True)
 
+# Keywords a strict structured-output mode does not accept. A schema that carries one is
+# refused by the provider, so it is caught here instead of costing a paid attempt.
+STRICT_UNSUPPORTED=("pattern","patternProperties","minLength","maxLength","minimum",
+                    "maximum","exclusiveMinimum","exclusiveMaximum","multipleOf","format",
+                    "minItems","maxItems","uniqueItems","minProperties","maxProperties",
+                    "prefixItems","propertyNames","dependentRequired","dependentSchemas",
+                    "if","then","else","oneOf","not","const","default","examples")
+
+def validate_strict_schema(schema=None):
+    """Every way this schema could be refused before a paid request is sent.
+
+    Checked against the rules a strict mode enforces: the root is an object, every object
+    is closed with ``additionalProperties: false``, every property is listed in
+    ``required`` exactly once, no keyword outside the supported subset appears, a nullable
+    value is written as a type union with null or an ``anyOf`` containing null, and an
+    enum's values match its type. An empty list means the schema uses only supported
+    constructs; it does not promise the provider accepts the model.
+    """
+    schema=strict_wire_schema() if schema is None else schema
+    problems=[]
+    def bad(path,problem):
+        problems.append({"path":path or "/","problem":problem})
+    def walk(node,path):
+        if not isinstance(node,dict):
+            bad(path,"schema node is not an object");return
+        for keyword in STRICT_UNSUPPORTED:
+            if keyword in node:
+                bad(path,"unsupported keyword "+keyword)
+        types=node.get("type")
+        if isinstance(types,list):
+            if len([t for t in types if t!="null"])!=1 or types.count("null")!=1:
+                bad(path,"a type union must be exactly one type plus null")
+        if "properties" in node or types=="object":
+            properties=node.get("properties")
+            if not isinstance(properties,dict) or not properties:
+                bad(path,"object without properties");return
+            if node.get("additionalProperties") is not False:
+                bad(path,"object must set additionalProperties false")
+            required=node.get("required")
+            if not isinstance(required,list) or sorted(required)!=sorted(properties):
+                bad(path,"required must list every property exactly once")
+            for name,child in properties.items():
+                walk(child,path+"/properties/"+name)
+            return
+        if "enum" in node:
+            values=node["enum"]
+            if not isinstance(values,list) or not values:
+                bad(path,"empty enum")
+            elif types=="string" and any(not isinstance(v,str) for v in values):
+                bad(path,"enum value does not match the string type")
+        if "anyOf" in node:
+            options=node["anyOf"]
+            if not isinstance(options,list) or len(options)<2:
+                bad(path,"anyOf needs at least two options")
+            else:
+                for index,option in enumerate(options):
+                    walk(option,path+"/anyOf/"+str(index))
+            return
+        if types=="array":
+            items=node.get("items")
+            if not isinstance(items,dict):
+                bad(path,"array without an item schema")
+            else:
+                walk(items,path+"/items")
+            return
+        if types is None and "enum" not in node:
+            bad(path,"node has neither a type nor an enum")
+    if not isinstance(schema,dict) or schema.get("type")!="object":
+        bad("","the root schema must be an object")
+    else:
+        walk(schema,"")
+    return problems
+
 def _shown(value):
     """The offending value, quoted and bounded, for the error and the repair re-ask."""
     text=value if isinstance(value,str) else repr(value)

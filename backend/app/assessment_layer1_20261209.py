@@ -7,6 +7,7 @@ as an explicit technical failure so it is never treated as a clear.
 """
 import json
 import os
+import time
 
 from . import ai_provider_config
 from .assessment_contextual_phase1_20261207 import (
@@ -34,6 +35,25 @@ def _strict_enabled():
     """Deployment switch for provider-enforced schema validation. Off unless enabled."""
     return os.getenv("BAWASLU_LAYER1_STRICT_SCHEMA", "0").strip().lower() in (
         "1", "true", "yes", "on")
+
+
+SCHEMA_MODE_STRICT = "STRICT_JSON_SCHEMA"
+SCHEMA_MODE_OBJECT = "JSON_OBJECT"
+
+
+def schema_mode():
+    """The schema mode a run asks the provider for, recorded with the run."""
+    return SCHEMA_MODE_STRICT if (_strict_enabled() and COMPACT) else SCHEMA_MODE_OBJECT
+
+
+class ProviderRejection(RuntimeError):
+    """A provider response the layer does not retry. Carries its own status and body."""
+
+    def __init__(self, status, body, mode):
+        self.status = status
+        self.body = body
+        self.schema_mode = mode
+        super().__init__("Provider rejected request (HTTP %d): %s" % (status, body[:400]))
 
 
 # The compact contract is a different response format, so it is a different contract
@@ -320,7 +340,7 @@ def _truncated(choice, content, raw):
     return False
 
 
-def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMPTS):
+def _run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMPTS):
     """Execute one Layer 1 pass. Returns ok/False with an explicit error on failure.
 
     A provider or transport failure is never retried. A contract or JSON rejection is
@@ -338,9 +358,12 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
         try:
             raw = send(messages)
         except Exception as exc:  # provider or transport failure: never retried
-            return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "error": type(exc).__name__,
-                    "detail": str(exc)[:300], "usage": _combined_usage(usages),
-                    "layer": None, "attempts": attempt}
+            # The provider's own status and body are kept: a refused schema has to be
+            # reportable exactly as the provider stated it, not paraphrased.
+            return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION,
+                    "error": type(exc).__name__, "detail": str(exc)[:500],
+                    "provider_status": getattr(exc, "status", None),
+                    "usage": _combined_usage(usages), "layer": None, "attempts": attempt}
         usages.append(usage_summary(raw.get("usage")))
         choice = (raw.get("choices") or [{}])[0] if isinstance(raw.get("choices"), list) else {}
         content = choice.get("message", {}).get("content") if isinstance(choice, dict) else None
@@ -383,6 +406,21 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
                 "layer": normalise(result, post_text, cache), "attempts": len(usages)}
 
 
+def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMPTS):
+    """One Layer 1 pass, plus what a run record needs to describe the attempt.
+
+    The schema mode and the provider status come from the sender that was actually used,
+    and the duration covers every request the attempt made, so a canary reports what it
+    sent instead of what it intended to send.
+    """
+    started = time.monotonic()
+    out = _run_layer1(post_text, send, cache, system_prompt, max_attempts)
+    out["schema_mode"] = getattr(send, "last_schema_mode", None) or schema_mode()
+    out["provider_status"] = getattr(send, "last_status", None)
+    out["duration_ms"] = int((time.monotonic() - started) * 1000)
+    return out
+
+
 def layer_sender(model_env="OPENAI_MODEL", system_prompt=None):
     """Deployment-configured sender for one layer's prompt contract.
 
@@ -393,10 +431,12 @@ def layer_sender(model_env="OPENAI_MODEL", system_prompt=None):
     ``BAWASLU_LAYER1_STRICT_SCHEMA`` (off unless set to 1/true/yes/on) asks the provider
     to enforce the compact schema at generation time. Strict mode makes a missing or
     invented key the provider's error instead of a lost post, which is the class of
-    defect that cost a post in the first V3 round. It stays off by default because a
-    provider or model that does not accept the schema would otherwise fail every post;
-    a request the provider rejects is not billed, so a rejection degrades to object mode
-    for the same attempt instead of losing the answer.
+    defect that cost a post in the first V3 round.
+
+    Strict mode never degrades. A provider that refuses the schema is not asked again in
+    another mode and not retried without the seed: the caller receives the provider's own
+    status and error text and the layer stops. A benchmark that changed mode by itself
+    would measure a contract it never named.
     """
     import httpx
     key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -405,7 +445,8 @@ def layer_sender(model_env="OPENAI_MODEL", system_prompt=None):
     prompt = system_prompt or SYSTEM_PROMPT
     if not key or not base.startswith("https://"):
         raise ValueError("Valid deployment-configured AI provider required")
-    enforced = strict_wire_schema() if (_strict_enabled() and COMPACT) else None
+    mode = schema_mode()
+    enforced = strict_wire_schema() if mode == SCHEMA_MODE_STRICT else None
 
     def _post(client, messages, seeded, strict):
         format_ = ({"type": "json_schema",
@@ -430,19 +471,21 @@ def layer_sender(model_env="OPENAI_MODEL", system_prompt=None):
                           follow_redirects=False,
                           transport=httpx.HTTPTransport(retries=0)) as client:
             response = _post(client, messages, ai_provider_config.seed(), bool(enforced))
-            if response.status_code == 400 and "seed" in response.text.lower():
-                response = _post(client, messages, None, bool(enforced))
-            if (response.status_code == 400 and enforced
-                    and any(word in response.text.lower()
-                            for word in ("json_schema", "response_format", "schema"))):
-                # The provider refused the enforced schema. A rejected request is not
-                # billed, so degrade to the advisory object mode for this same attempt.
+            send.last_status = response.status_code
+            if (not enforced and response.status_code == 400
+                    and "seed" in response.text.lower()):
+                # Object mode keeps its documented tolerance for a provider that does not
+                # accept the seed. Strict mode does not: a refusal there is reported.
                 response = _post(client, messages, None, False)
+                send.last_status = response.status_code
             if response.status_code >= 400:
-                raise ValueError("Provider rejected request: " + response.text[:200])
+                raise ProviderRejection(response.status_code, response.text, mode)
             raw = response.json()
         if not isinstance(raw, dict):
             raise ValueError("Invalid assessment response")
         return raw
+
+    send.last_status = None
+    send.last_schema_mode = mode
 
     return send

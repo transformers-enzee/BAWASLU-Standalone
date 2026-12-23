@@ -415,7 +415,7 @@ def provider(monkeypatch):
 
 
 class TestStrictSchemaRequest:
-    """Provider-enforced schema is a switch, and a refusal degrades without a loss."""
+    """Provider-enforced schema is a switch, and a refusal is reported, not worked around."""
 
     def test_object_mode_is_the_default(self, provider, monkeypatch):
         monkeypatch.delenv("BAWASLU_LAYER1_STRICT_SCHEMA", raising=False)
@@ -430,14 +430,18 @@ class TestStrictSchemaRequest:
         assert format_["json_schema"]["strict"] is True
         assert format_["json_schema"]["schema"] == strict_wire_schema()
 
-    def test_a_provider_refusal_degrades_to_object_mode_in_the_same_attempt(
+    def test_a_provider_refusal_is_reported_and_never_switches_mode(
             self, provider, monkeypatch):
+        """Strict mode does not degrade: the refusal is the answer, and it is not retried."""
         monkeypatch.setenv("BAWASLU_LAYER1_STRICT_SCHEMA", "1")
         provider.script = [_Response(status=400,
                                      text='{"error":{"message":"json_schema unsupported"}}')]
-        raw = layer1.layer_sender()(layer1.build_messages(TEXT))
-        assert raw["choices"][0]["message"]["content"]
-        assert provider.calls[-1]["response_format"] == {"type": "json_object"}
+        with pytest.raises(layer1.ProviderRejection) as exc:
+            layer1.layer_sender()(layer1.build_messages(TEXT))
+        assert exc.value.status == 400
+        assert "json_schema unsupported" in exc.value.body
+        assert len(provider.calls) == 1
+        assert provider.calls[0]["response_format"]["type"] == "json_schema"
 
 
 class TestPaidCeiling:

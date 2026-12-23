@@ -14,8 +14,8 @@ from .assessment_contextual_phase1_20261207 import (
 )
 from .assessment_cue_guard_20261209 import escalate
 from .assessment_layer1_compact_20261223 import (
-    COMPACT_CONTRACT, SCHEMA_NOTE as COMPACT_SCHEMA_NOTE, validate_compact_phase1,
-    wire_schema,
+    COMPACT_CONTRACT, INTERPRETATION_NOTE as COMPACT_INTERPRETATION_NOTE,
+    SCHEMA_NOTE as COMPACT_SCHEMA_NOTE, validate_compact_phase1, wire_schema,
 )
 from .assessment_provider_v13 import usage_summary
 from .assessment_registry_cache_20261207 import DraftRegistryCache, read_bundled_review
@@ -35,17 +35,21 @@ def _compact_enabled():
 def identifiers(compact=None):
     """(contract, prompt version) for a mode. Pure, so a test can read both."""
     compact = _compact_enabled() if compact is None else compact
-    return ("LAYER1_20261223_COMPACT_1" if compact else "LAYER1_20261209_DRAFT_1",
-            "LAYER1_PROMPT_20261223_3" if compact else "LAYER1_PROMPT_20261223_2")
+    return ("LAYER1_20261223_COMPACT_2" if compact else "LAYER1_20261209_DRAFT_1",
+            "LAYER1_PROMPT_20261223_4" if compact else "LAYER1_PROMPT_20261223_2")
 
 
 COMPACT = _compact_enabled()
-CONTRACT = "LAYER1_20261223_COMPACT_1" if COMPACT else "LAYER1_20261209_DRAFT_1"
+# Contract and prompt are versioned apart and recorded apart: COMPACT_2 changed the
+# letter-count rule the schema states and how a malformed letter string is reported,
+# PROMPT_20261223_4 added the opinion/allegation register rule. A run record names both,
+# and the cache key covers both, so an answer from the previous pair is never reused.
+CONTRACT = "LAYER1_20261223_COMPACT_2" if COMPACT else "LAYER1_20261209_DRAFT_1"
 # The contract identifier is validated inside the model's answer, so the prompt is
 # versioned separately: an instruction change must be visible in a run record and must
 # not silently reuse a cached answer produced by the previous wording.
 # LAYER1_PROMPT_20261209_1 was the wording before the relevance decision rule below.
-PROMPT_VERSION = "LAYER1_PROMPT_20261223_3" if COMPACT else "LAYER1_PROMPT_20261223_2"
+PROMPT_VERSION = "LAYER1_PROMPT_20261223_4" if COMPACT else "LAYER1_PROMPT_20261223_2"
 MAX_POST_CHARS = 20000
 MAX_ATTEMPTS = 2
 
@@ -137,8 +141,11 @@ SYSTEM_PROMPT_COMPACT = (
     "describe is exactly \"NNNN\". Explain an answer only in the support list, and only for an "
     "answer that needs it, with a short reason in English (reason_en) and Indonesian (reason_id). "
     "A YES requires a 'quote' in its support entry that is an exact substring of the post; when you "
-    "cannot quote the post exactly, answer U instead of Y. An opinion, criticism or general "
-    "grievance is not a specific conduct: answer VS01 N for it. Copy the contract identifier "
+    "cannot quote the post exactly, answer U instead of Y. Decide first what the post is doing "
+    "- general opinion or criticism, factual statement, specific allegation, or documented "
+    "finding - and screen only an act the post itself describes: an opinion, criticism or "
+    "general grievance is not a specific conduct, so answer VS01 N and record no incident for "
+    "it. Copy the contract identifier "
     "exactly as instructed. "
     "Quoting rules are strict: every quote must be a verbatim substring of the POST; a location "
     "mention must be a verbatim substring of its quote; a location province must be either an "
@@ -179,6 +186,7 @@ def build_messages(post_text, cache=None, system_prompt=None):
             f"{RELEVANCE_NOTE}\n\n"
             f"VIOLATION TYPES\n{violations}\n\n"
             f"{SCREENING_NOTE}\n\n"
+            f"{COMPACT_INTERPRETATION_NOTE}\n\n"
             f"{COMPACT_SCHEMA_NOTE}\n\n"
             f"RESPONSE SCHEMA (all keys required, exact nesting)\n{schema}\n\n"
             f"POST\n{post_text}"

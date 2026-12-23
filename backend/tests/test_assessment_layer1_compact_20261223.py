@@ -286,7 +286,7 @@ class TestVersionIdentifiers:
         full = layer1.identifiers(False)
         compact = layer1.identifiers(True)
         assert full == ("LAYER1_20261209_DRAFT_1", "LAYER1_PROMPT_20261223_2")
-        assert compact == ("LAYER1_20261223_COMPACT_1", "LAYER1_PROMPT_20261223_3")
+        assert compact == ("LAYER1_20261223_COMPACT_2", "LAYER1_PROMPT_20261223_4")
         assert full != compact, "a run record must be able to tell the two apart"
 
     def test_the_switch_selects_the_identifiers_it_names(self, monkeypatch):

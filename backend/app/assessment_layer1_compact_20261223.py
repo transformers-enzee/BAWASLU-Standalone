@@ -23,7 +23,15 @@ same code as before. The compact contract never decides relevance or a violation
 it only decides how the model writes its answer down.
 
 Deployment switch: ``BAWASLU_LAYER1_COMPACT_CONTRACT`` (off unless set to 1/true/yes/on).
+
+The provider is called in JSON-object mode, so the letter pattern in the schema is
+advisory and the provider never enforces it. Two deviations that carry no meaning are
+therefore accepted (letter case, surrounding whitespace) and recorded as a diagnostic;
+anything else - a wrong length, an unknown letter, a non-string - is rejected with the
+offending value, so the repair re-ask can name it and a failed run keeps the evidence.
 """
+import json
+
 from .assessment_contextual_phase1_20261207 import (
     CONTEXT_CONTRACT, CLUE_TYPES, MAX_CLUES, validate_contextual_phase1,
 )
@@ -34,6 +42,9 @@ from .assessment_phase1_contract_20261207 import (
 )
 from .incident_context_v13 import LOCATION_ROLES, ACTIVITY_TYPES
 
+# The identifier the model echoes back inside its answer. It names the answer semantics,
+# which are unchanged since the first compact draft; the wire contract the run record
+# stores (LAYER1_20261223_COMPACT_*) is versioned separately in assessment_layer1_20261209.
 COMPACT_CONTRACT="PHASE1_CONTEXT_20261223_C1"
 LETTERS={"N":"NO","Y":"YES","U":"UNDETERMINED"}
 CRITERIA=tuple(ER+BR)
@@ -42,9 +53,10 @@ OTHERS=("specific_conduct","in_scope","not_covered")
 SCHEMA_NOTE=(
     "HOW TO ANSWER (compact encoding)\n"
     "- states: one entry for every code listed in the schema, in the same order.\n"
-    "  Relevance criteria take one letter; every violation type takes four letters, one "
-    "per screening question in this fixed order: VS01 conduct, VS02 electoral scope, "
-    "VS03 in-text support, VS04 exclusion applies.\n"
+    "  Relevance criteria take one letter; every violation type takes exactly four "
+    "letters, one per screening question in this fixed order: VS01 conduct, VS02 "
+    "electoral scope, VS03 in-text support, VS04 exclusion applies. Exactly four - never "
+    "three, five or a word.\n"
     "  Letters: N = no, Y = yes, U = undetermined.\n"
     "  A violation type the post does not describe is exactly \"NNNN\". Do not invent a "
     "reason for it and do not leave the code out.\n"
@@ -61,6 +73,26 @@ SCHEMA_NOTE=(
     "turn criticism of an institution into a violation type.\n"
     "- An allegation the post states is screened even when it is unverified, but screening "
     "never turns an allegation into an established fact."
+)
+
+INTERPRETATION_NOTE=(
+    "WHAT THE POST IS DOING (decide this before you answer any screening question)\n"
+    "- General opinion or criticism: the writer judges, complains about or laments standards, "
+    "morality, performance or integrity. Nobody is described doing a specific act. Answer VS01 N "
+    "for every violation type and record no incident: no possible type, no incident date, no "
+    "event anchor, no place the post does not name. The relevance criteria are answered on their "
+    "own merits, so such a post can still be relevant.\n"
+    "- Factual statement: the post reports what happened, was announced or was decided, without "
+    "accusing anyone. It may carry a date or an event anchor, but a violation type still needs an "
+    "act the post describes; a figure, a wealth or tenure detail is not one.\n"
+    "- Specific allegation: the post states who did what, in an electoral setting, attributed to a "
+    "source or presented as a claim. Screen the type it describes and record the incident as "
+    "reported, never as established.\n"
+    "- Verified finding: the post reports a decision, ruling or finding by an institution. "
+    "Attribute it to that institution in the summary and keep every legal reading out of the "
+    "answer.\n"
+    "Only a specific allegation or a verified finding can shortlist a violation type. A grievance "
+    "about standards never does, and no register turns an allegation into a fact."
 )
 
 SCREENING_QUESTIONS_COMPACT=(
@@ -93,10 +125,26 @@ def wire_schema():
             "summary_en":s,"summary_id":s,
             "clues":{"type":"array","items":clue}})})
 
-def _letters(value,length,path):
-    if not isinstance(value,str) or len(value)!=length or any(c not in LETTERS for c in value):
-        raise ValueError(path+": expected "+str(length)+" letter(s) from N, Y, U")
-    return [LETTERS[c] for c in value]
+def _shown(value):
+    """The offending value, quoted and bounded, for the error and the repair re-ask."""
+    text=value if isinstance(value,str) else repr(value)
+    text=str(text).replace("\n"," ")
+    return json.dumps(text[:40]+("..." if len(text)>40 else ""))
+
+def _letters(value,length,path,diagnostics=None):
+    """Letters for one code. Case and surrounding space are tolerated, nothing else.
+
+    A wrong length, an unknown letter or a non-string is never padded, guessed or read as
+    "no": it raises with the path and the offending value, so the caller can re-ask with
+    that reason and a failed run keeps the evidence of what the model wrote.
+    """
+    text=value.strip().upper() if isinstance(value,str) else None
+    if text is None or len(text)!=length or any(c not in LETTERS for c in text):
+        raise ValueError(path+": expected "+str(length)+" letter(s) from N, Y, U, got "
+                         +_shown(value))
+    if text!=value and diagnostics is not None:
+        diagnostics.append({"code":"LETTERS_NORMALISED","path":path,"value":_shown(value)})
+    return [LETTERS[c] for c in text]
 
 def _support_index(entries):
     """ref -> support entry. A duplicate ref is a contract error, not a last-wins."""
@@ -126,7 +174,7 @@ def _answer(ref,state,support):
     return {"state":state,"reason_en":reason_en,"reason_id":reason_id,
             "quote":quote if isinstance(quote,str) else None}
 
-def expand(parsed):
+def expand(parsed,diagnostics=None):
     """Wire answer -> canonical raw object for the existing validator.
 
     Raises ValueError with an explicit path when the wire answer is incomplete, so a
@@ -143,14 +191,14 @@ def expand(parsed):
     unknown=[ref for ref in support if ref not in known]
     if unknown:
         raise ValueError("unknown support ref: "+unknown[0])
-    relevance={code:_answer(code,_letters(states[code],1,"states."+code)[0],support)
+    relevance={code:_answer(code,_letters(states[code],1,"states."+code,diagnostics)[0],support)
                for code in CRITERIA}
     named={}
     for code in NAMED:
-        answers=_letters(states[code],4,"states."+code)
+        answers=_letters(states[code],4,"states."+code,diagnostics)
         named[code]={q:_answer(code+"."+q,answers[i],support)
                      for i,q in enumerate(SCREEN_QUESTIONS)}
-    others=_letters(parsed["others"],3,"others")
+    others=_letters(parsed["others"],3,"others",diagnostics)
     return {"contract":CONTEXT_CONTRACT,
             "assessment":{"contract":"PHASE1_20261207_DRAFT_1","relevance":relevance,
                           "named_screening":named,
@@ -161,7 +209,7 @@ def expand(parsed):
 def validate_compact_phase1(parsed,source,cache,diagnostics=None):
     """Expand and validate. Same canonical output, plus what the tolerant pass dropped."""
     diagnostics=diagnostics if diagnostics is not None else []
-    return validate_contextual_phase1(expand(parsed),source,cache,
+    return validate_contextual_phase1(expand(parsed,diagnostics),source,cache,
                                       tolerant=True,diagnostics=diagnostics)
 
 def answered_count(states):

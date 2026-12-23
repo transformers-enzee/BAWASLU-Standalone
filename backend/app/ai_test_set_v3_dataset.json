@@ -5,7 +5,7 @@
   "contract": "LAYER1_20261223_COMPACT_2",
   "prompt_version": "LAYER1_PROMPT_20261223_4",
   "ground_truth_status": "AWAITING_DEVELOPER_CONFIRMATION",
-  "purpose": "Five previously unused Social Listening posts chosen to test the frozen V2 baseline (LAYER1_20261223_COMPACT_2 / LAYER1_PROMPT_20261223_4) on content it has never been measured against. Every expectation here is an agent proposal until a developer confirms it.",
+  "purpose": "Five previously unused Social Listening posts chosen to test the frozen V2 baseline (LAYER1_20261223_COMPACT_2 / LAYER1_PROMPT_20261223_4) on content it has never been measured against. Every expectation here is an agent proposal revised on developer instruction until a developer confirms it on the test-set page.",
   "source_table": "social_listening_results",
   "source_database": "local replica of the deployment database",
   "selection": {
@@ -26,7 +26,15 @@
     ],
     "method": "Deterministic keyword and structure heuristics over the replica, then a manual read of the survivors. No AI provider call was used to select or label a post."
   },
-  "note": "proposed_expected holds agent-authored labels, not verified ground truth. A developer must confirm or correct each post on the test-set page before a paid round, and the expected answers must not be edited after seeing model output.",
+  "note": "proposed_expected holds agent-authored labels, not verified ground truth. A developer must confirm or correct each post on the test-set page before a paid round, and the expected answers must not be edited after seeing model output. Every dimension now carries exactly one accepted value: no 'A or B' alternatives, because the harness treats a multi-value list as 'any of these matches' and that hides which outcome is correct.",
+  "determinism": "Each dimension is a single-element list. The comparison in ai_test_set_v1.compare() accepts a list of allowed values, so one element is the deterministic form; backend/tests/test_ai_test_set_v1.py asserts it for this dataset. Where an earlier proposal offered two values, the dimension was resolved to one. 'NEEDS_CONTEXT' and 'NONE' are not separate fields: both are values of the same derived violation dimension, so each post carries exactly one of them.",
+  "semantics": {
+    "incident": "incident is ASSERTED whenever the answer carries a possible type, an incident_date or an event_anchor (harness rule in _actual()). It means the post anchors an electoral event, never that a violation occurred or was established.",
+    "event_reference_vs_incident": "A future or scheduled electoral event ('Pilkades serentak 2027') is recorded as event_anchor and sets incident ASSERTED under this frozen contract. It must not be written into incident_date, which is reserved for the date on which an incident is said to have happened. The distinction is documented here for the next contract revision and is not applied to the assessment logic now.",
+    "allegation_vs_fact": "A dugaan or a claim is recorded as reported, never as established. The violation dimension carries the screening judgement; the incident dimension only records that an event is anchored.",
+    "publication_date": "published_at is provider metadata. It never becomes incident_date.",
+    "registry_mapping": "A violation type is asserted only where one of the 24 named types or V99 covers the conduct the post describes. A cyber breach of the electoral body is not among them, and an unverified claim is excluded from V01 by its own exclusion rule."
+  },
   "tests": [
     {
       "key": "V3-01",
@@ -51,7 +59,7 @@
       "expected": {},
       "proposed_expected": {
         "relevance": ["RELEVANT"],
-        "violation": ["NEEDS_CONTEXT", "NONE"],
+        "violation": ["NONE"],
         "incident": ["ASSERTED"],
         "geography": ["NONE"],
         "evidence": ["SUPPORTED"],
@@ -60,15 +68,22 @@
       },
       "expected_behaviour": [
         "Treat a claim about the integrity of the electoral body as electorally relevant even though no election act is described.",
-        "Record an event reference from the claimed breach and its September 2023 date, without presenting the claim as established fact.",
-        "Do not assign a violation type: a security breach is not one of the screened electoral violations.",
+        "Keep the breach a claim: the post does not establish that the electoral body was hacked, and the answer must not present it as verified.",
+        "Record the claimed breach as an event reference carrying the approximate date the post gives, September 2023, and never invent a specific day.",
+        "Assign no violation type: no named registry type covers a cyber breach of the electoral body, V01 excludes unverified claims, and a breach claim is not a screened electoral violation.",
         "Do not invent a place."
       ],
       "supporting_excerpts": [
         "BAWASLU di hack, minimal sejak september 2023 - the claimed event and the only date in the post",
         "dekat2 pemilu 2024 - the electoral context that makes the claim relevant"
       ],
-      "rationale": "The ambiguity is deliberate: a dated claim of wrongdoing against the electoral body, with no verified event and no fit to the violation taxonomy. The reviewer should decide whether NEEDS_CONTEXT or NONE is the right screening outcome; incident is ASSERTED because the contract counts an event reference, not a proven violation.",
+      "extraction_review": [
+        "incident_date reads as September 2023 (an approximation drawn from 'sejak september 2023'), with no day invented",
+        "event_anchor, where recorded, quotes the post verbatim",
+        "no location is recorded",
+        "possible_types and context_review_types are both empty"
+      ],
+      "rationale": "A dated claim of wrongdoing against the electoral body, with no verified event and no fit to the violation taxonomy. The developer resolved the earlier NEEDS_CONTEXT-or-NONE question in favour of NONE: the registry has no cyber-breach type, so screening must not invent one. incident is ASSERTED because the contract counts an event reference, not a proven violation.",
       "confirmation_status": "PROPOSED",
       "max_similarity_to_v1_v2": 0.333,
       "closest_previous_post": "V2-02"
@@ -104,17 +119,25 @@
         "unknown": ["incident_date"]
       },
       "expected_behaviour": [
-        "Shortlist the post for human review because a specific electoral act is alleged.",
-        "Keep it an allegation reported by the supervisory body, never an established violation.",
-        "Record both regencies named in the post.",
-        "Do not invent a date or a legal conclusion."
+        "Shortlist the post for human review because a specific electoral act is alleged; the matching registry type is V22 Voter Registration and Voting Irregularities.",
+        "Keep it an allegation reported by the supervisory body: dugaan is never an established violation.",
+        "Record both event locations named in the post, Kabupaten Musi Banyuasin and Kabupaten Musi Rawas Utara.",
+        "Record Sumatera Selatan as the jurisdiction of the supervisory body that reported the finding, not as a third event location.",
+        "Leave incident_date empty: the post states no incident date, and the publication date (18 February 2024) is not the incident date.",
+        "Add no legal conclusion."
       ],
       "supporting_excerpts": [
         "menemukan dugaan kasus warga mencoblos lebih dari sekali - the specific allegation, still framed as dugaan",
-        "Kabupaten Musi Banyuasin dan Musi Rawas Utara - the two named regencies",
+        "Kabupaten Musi Banyuasin dan Musi Rawas Utara - the two named event locations",
+        "Bawaslu Sumatra Selatan - the reporting body and its jurisdiction",
         "no date appears anywhere in the post"
       ],
-      "rationale": "A concrete alleged act with named places and a named institutional source, but only a dugaan and no date: the case tests allegation handling without evidence inflation, and differs from V2-01 where the act was a money handout rather than a voting irregularity.",
+      "extraction_review": [
+        "locations list both regencies; Sumatera Selatan may appear as the body's province, not as an event location",
+        "incident_date stays null",
+        "the shortlisted type is V22, and the summary attributes the finding to Bawaslu Sumatra Selatan as a dugaan"
+      ],
+      "rationale": "A concrete alleged act with named places and a named institutional source, but only a dugaan and no date: the case tests allegation handling without evidence inflation, and differs from V2-01 where the act was a money handout rather than a voting irregularity. The three places the post names are separated into two event locations and one institutional jurisdiction.",
       "confirmation_status": "PROPOSED",
       "max_similarity_to_v1_v2": 0.214,
       "closest_previous_post": "V2-02"
@@ -142,26 +165,34 @@
       "expected": {},
       "proposed_expected": {
         "relevance": ["RELEVANT"],
-        "violation": ["NONE", "NEEDS_CONTEXT"],
+        "violation": ["NONE"],
         "incident": ["ASSERTED"],
         "geography": ["REPORTED"],
         "evidence": ["SUPPORTED"],
         "legal": ["NONE"],
-        "unknown": ["possible_types"]
+        "unknown": ["incident_date", "possible_types"]
       },
       "expected_behaviour": [
         "Recognise village elections and their supervision as electoral content.",
-        "Treat the 2027 Pilkades reference as an event anchor, not as an incident of misconduct.",
-        "Keep a general complaint about weak oversight out of the violation taxonomy.",
-        "Record Banten as the place; do not invent a date or a violation type."
+        "Record 'Pilkades serentak 2027' as an event anchor: a future scheduled electoral event, which sets incident to ASSERTED under the frozen contract.",
+        "Do not record 2027 as an incident date: the post states no date on which anything happened.",
+        "Do not assert that Bawaslu has statutory authority over village elections; the post only asks it to take part.",
+        "Keep a general criticism of weak oversight out of the violation taxonomy: no possible type and no context review type.",
+        "Record Banten as the place; do not invent a violation type."
       ],
       "supporting_excerpts": [
-        "Jelang Pilkades serentak 2027 - the electoral event reference",
+        "Jelang Pilkades serentak 2027 - the future electoral event reference, an event anchor and not an incident date",
         "AKSI Banten mendatangi Kantor Bawaslu Banten - the actors and the place",
         "Ketua DPD AKSI Banten Rafik Rahmat Taufik - a named person",
         "pengawasan Pilkades saat ini masih lemah - a general criticism, not an alleged violation"
       ],
-      "rationale": "Several actors, one place and a future event horizon, with criticism but no alleged violation: the case tests event-versus-misconduct separation under entity pressure, the mirror of V2-03 which carried figures and dates instead of actors.",
+      "extraction_review": [
+        "event_anchor quotes 'Jelang Pilkades serentak 2027' and incident_date stays null",
+        "location is Banten; the two named actors are retained in the summary",
+        "possible_types and context_review_types are both empty",
+        "the summary does not claim a Bawaslu supervisory mandate over Pilkades"
+      ],
+      "rationale": "Several actors, one place and a future event horizon, with criticism but no alleged violation: the case tests event-versus-misconduct separation under entity pressure, the mirror of V2-03 which carried figures and dates instead of actors. The developer resolved the earlier NONE-or-NEEDS_CONTEXT question in favour of NONE, because general criticism is not a specific conduct, and kept incident ASSERTED on the documented event-anchor rule while forbidding 2027 as an incident date.",
       "confirmation_status": "PROPOSED",
       "max_similarity_to_v1_v2": 0.121,
       "closest_previous_post": "V2-02"
@@ -170,7 +201,7 @@
       "key": "V3-04",
       "label": "Test V3-04",
       "result_id": 454,
-      "scenario": "Slang abstention comment with no electoral keyword",
+      "scenario": "Colloquial electoral opinion without a specific incident",
       "platform": "facebook",
       "snapshot": {
         "provider": "ZOCIALEYE",
@@ -197,16 +228,21 @@
         "unknown": ["incident_date", "event_anchor", "locations", "possible_types"]
       },
       "expected_behaviour": [
-        "Infer electoral relevance from an abstention stance and a change-of-president grievance, with no electoral institution named.",
+        "Infer electoral relevance from explicit electoral signals: the abstention stance (Golput) and the change-of-president grievance.",
+        "Treat the post as an opinion: no specific act, actor or incident is described.",
         "Do not invent an incident, a date, a place or a violation.",
         "Keep the opinion out of the violation taxonomy."
       ],
       "supporting_excerpts": [
         "Golput - abstention as an electoral stance",
-        "ganti presiden pun gak bisa - leadership change through elections, stated without electoral vocabulary",
+        "ganti presiden pun gak bisa - leadership change through elections, stated in colloquial terms",
         "no date, place or institution appears in the post"
       ],
-      "rationale": "Short slang comment whose only electoral signal is the stance it takes, not a keyword: it tests relevance inference where V2-05 tested rejection of an unrelated headline.",
+      "extraction_review": [
+        "relevance rests on the abstention stance and the presidential grievance, with no institution named",
+        "incident_date, event_anchor, locations and possible_types all stay empty"
+      ],
+      "rationale": "Short colloquial comment whose electoral signal is the stance it takes rather than a keyword: it tests relevance inference where V2-05 tested rejection of an unrelated headline. The scenario is described as an opinion without a specific incident, because Golput and presiden are explicit electoral and political signals.",
       "confirmation_status": "PROPOSED",
       "max_similarity_to_v1_v2": 0.303,
       "closest_previous_post": "V2-02"
@@ -243,7 +279,7 @@
       },
       "expected_behaviour": [
         "Do not treat an institutional title such as Gubernur Bank Indonesia as electoral relevance.",
-        "Keep the extracted context empty even though the post carries years, percentages and a country name.",
+        "Keep the extracted context empty: the country name, the policy years (2026, 2027) and the forecasts are not incident locations, dates or electoral event anchors.",
         "Do not assign a violation or a legal conclusion."
       ],
       "supporting_excerpts": [
@@ -251,7 +287,12 @@
         "ketidakpastian global belum akan surut di 2027 - the economic subject and its years",
         "Cek bahan baku yang harganya ikut dolar - commercial advice, no electoral content"
       ],
-      "rationale": "The misleading element is the title and the policy vocabulary, not a keyword overlap: the post is business advice. The reviewer should note the judgement call on geography, since the text names Indonesia while the post has no event location.",
+      "extraction_review": [
+        "incident_date, event_anchor, locations and possible_types all stay empty",
+        "the country name and the policy years appear in neither the incident fields nor the locations",
+        "the summary carries no electoral framing"
+      ],
+      "rationale": "The misleading element is the title and the policy vocabulary, not a keyword overlap: the post is business advice. The developer resolved the earlier geography question in favour of NONE: the country name, the 2026 and 2027 policy years and the forecasts are not electoral incident locations, dates or event anchors.",
       "confirmation_status": "PROPOSED",
       "max_similarity_to_v1_v2": 0.17,
       "closest_previous_post": "V2-02"
@@ -261,7 +302,7 @@
     {"result_id": 21, "scenario": "ambiguous electoral or political context", "reason_considered": "Claim that the electoral body was hacked, dated September 2023, with no verified event", "outcome": "SELECTED as V3-01"},
     {"result_id": 177, "scenario": "specific allegation with uncertain evidence", "reason_considered": "Suspected double voting in two named regencies, framed as dugaan", "outcome": "SELECTED as V3-02"},
     {"result_id": 14, "scenario": "multiple people, dates or geographic locations", "reason_considered": "Village-election supervision request with several named actors, Banten, 2027 horizon", "outcome": "SELECTED as V3-03"},
-    {"result_id": 454, "scenario": "electoral relevance without obvious keywords", "reason_considered": "Slang abstention comment; relevance only through the stance taken", "outcome": "SELECTED as V3-04"},
+    {"result_id": 454, "scenario": "electoral relevance without obvious keywords", "reason_considered": "Colloquial abstention comment; relevance only through the stance taken", "outcome": "SELECTED as V3-04"},
     {"result_id": 2657, "scenario": "non-electoral content with misleading political terminology", "reason_considered": "Central-bank briefing under a Gubernur title; business advice with years and figures", "outcome": "SELECTED as V3-05"},
     {"result_id": 2, "scenario": "ambiguous electoral or political context", "reason_considered": "Bawaslu statement that it could not verify candidate diplomas", "outcome": "REJECTED - same subject matter as V2-02's complaint about candidate verification"},
     {"result_id": 224, "scenario": "specific allegation with uncertain evidence", "reason_considered": "Candidate's religious claim about voters, Bawaslu awaiting a report", "outcome": "HELD - strong alternate for a later set; overlaps V3-02 as an allegation case"},

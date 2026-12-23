@@ -175,6 +175,26 @@ def test_v3_dataset_proposes_without_confirming_anything():
     assert not ({t["result_id"] for t in v3["tests"]} & (v1_ids | v2_ids))
 
 
+def test_v3_expectations_are_deterministic():
+    """One accepted value per dimension: no 'NONE or NEEDS_CONTEXT' alternatives."""
+    v3 = ts.load_dataset("BAWASLU_AI_TEST_SET_V3")
+    by_key = {t["key"]: t for t in v3["tests"]}
+    for test in v3["tests"]:
+        assert test["extraction_review"], test["key"]
+        for dimension, values in test["proposed_expected"].items():
+            assert dimension in ts.ALLOWED, (test["key"], dimension)
+            assert values, (test["key"], dimension)
+            assert set(values) <= set(ts.ALLOWED[dimension]), (test["key"], dimension, values)
+            if dimension != "unknown":  # unknown lists the fields that must stay empty
+                assert len(values) == 1, (test["key"], dimension, values)
+    # The alternatives the developer resolved, pinned so they cannot drift back.
+    assert by_key["V3-01"]["proposed_expected"]["violation"] == ["NONE"]
+    assert by_key["V3-03"]["proposed_expected"]["violation"] == ["NONE"]
+    assert by_key["V3-03"]["proposed_expected"]["incident"] == ["ASSERTED"]
+    assert by_key["V3-03"]["proposed_expected"]["unknown"] == ["incident_date", "possible_types"]
+    assert by_key["V3-04"]["scenario"] == "Colloquial electoral opinion without a specific incident"
+
+
 def test_v2_dataset_is_frozen_apart_from_v1():
     v1 = ts.load_dataset("BAWASLU_AI_TEST_SET_V1")
     v2 = ts.load_dataset("BAWASLU_AI_TEST_SET_V2")

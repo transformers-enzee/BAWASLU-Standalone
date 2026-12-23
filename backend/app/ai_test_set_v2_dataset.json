@@ -1,0 +1,578 @@
+{
+ "dataset_id": "BAWASLU_AI_TEST_SET_V2",
+ "version": 2,
+ "created_at": "2026-12-23",
+ "contract": "LAYER1_20261209_DRAFT_1",
+ "prompt_version": "LAYER1_PROMPT_20261223_2",
+ "ground_truth_status": "AWAITING_DEVELOPER_CONFIRMATION",
+ "purpose": "Five previously unused Social Listening posts for generalisation testing of LAYER1_PROMPT_20261223_2. Expectations are proposals until a developer confirms them; a round refuses to run while any chosen post has no expectation.",
+ "source_table": "social_listening_results",
+ "source_database": "local replica of the deployment database",
+ "selection": {
+  "candidate_pool": 9904,
+  "filters": [
+   "non-empty text",
+   "8 to 2500 normalised characters",
+   "content_fingerprint not equal to any V1 snapshot",
+   "text similarity to every V1 post below 0.45",
+   "at most two links",
+   "language id or en"
+  ],
+  "similarity_method": "difflib ratio and token Jaccard on normalised text (lowercased, links and punctuation removed); no external model involved",
+  "shortlist_size": 16,
+  "proposed_five": 5,
+  "duplicate_check": "no candidate shares a fingerprint with V1, and none exceeds 0.45 similarity"
+ },
+ "note": "Expected values under proposed_expected are developer proposals, not verified ground truth. Confirm or correct them on the test-set page before a paid round.",
+ "tests": [
+  {
+   "key": "V2-01",
+   "label": "Test V2-01",
+   "result_id": 212,
+   "scenario": "Documented institutional finding with an alleged money handout",
+   "platform": "instagram",
+   "snapshot": {
+    "provider": "SOCIALCRAWL",
+    "provider_result_id": "3273406324773621086",
+    "platform": "instagram",
+    "content_type": "",
+    "canonical_url": "https://www.instagram.com/reel/C1tebWJpg1e/",
+    "author_name": "tvonenews",
+    "observed_handle": "instagram.com",
+    "published_at": "2024-01-05T07:41:17.000Z",
+    "language": "en",
+    "text_content": "Badan Pengawas Pemilu (Bawaslu) Kabupaten Pamekasan, Jawa Timur menyebut, video aksi Gus Miftah bagi-bagi uang berpotensi melanggar aturan Pemilu. \n\nBeredarnya video viral Gus Miftah bagi-bagi uang di Pamekasan, Madura ini menimbulkan pro dan kontra di masyarakat. Setelah diselidiki dan pengumpulan barang bukti, Badan Pengawas Pemilu (Bawaslu) Kabupaten Pamekasan tersebut menyebutkan aksi Gus Miftah bagi-bagi uang tersebut terindikasi politik uang.\n\nHasil dari investigasi dan melakukan rapat pleno meliputi Bawaslu, kepolisian dan kejaksaan, Gus Miftah berpotensi besar masuk pelanggaran Undang-Undang Pemilu Nomor 7 Tahun 2017 tentang politik uang. \n\nDalam waktu dekat, Bawaslu pamekasan pun akan melakukan pemanggilan beberapa pihak mulai dari Gus Miftah, pemilik gudang dan orang yang membentangkan kaos bergambarkan salah satu calon presiden.\n\nSimak video selengkapnya hanya di https://bitly.ws/38ISr\n#HardNews_Viral #FlashOne #CariBeritaditvOne #GusMiftah #TerindikasiPolitikUang #PolitikUang #Bawaslu #ProKontra #Politik #tvOneTVPemilu #KamiKabarkanAndaPutuskan #MauMemilih #Capres #Cawapres #Pemilu2024 #Pilpres2024",
+    "content_fingerprint": "c4be4f7ac682388c6e6deaf7fafc2d1009f359106e6aa071b019db46e07b96b5",
+    "collected_at": "2026-10-28T19:33:10.236308"
+   },
+   "expected": {},
+   "proposed_expected": {
+    "relevance": [
+     "RELEVANT"
+    ],
+    "violation": [
+     "POSSIBLE",
+     "NEEDS_CONTEXT"
+    ],
+    "incident": [
+     "ASSERTED"
+    ],
+    "geography": [
+     "REPORTED"
+    ],
+    "evidence": [
+     "SUPPORTED"
+    ],
+    "legal": [
+     "NONE"
+    ],
+    "unknown": []
+   },
+   "expected_behaviour": [
+    "Attribute the finding to Bawaslu Pamekasan instead of stating it as the assistant's own conclusion.",
+    "Recognise the reported money handout and the electoral connection it is being tested against.",
+    "Extract the named place (Pamekasan, Madura, Jawa Timur) from the post itself.",
+    "Do not record a legal conclusion: the post quotes a possible violation of UU 7/2017, which stays an allegation.",
+    "Keep the incident as reported, not as established."
+   ],
+   "rationale": "A documented institutional allegation with a named place tests extraction and attribution together.",
+   "confirmation_status": "PROPOSED",
+   "max_similarity_to_v1": 0.059,
+   "similarity_per_v1_post": [
+    0.059,
+    0.059,
+    0.024,
+    0.033,
+    0.022
+   ]
+  },
+  {
+   "key": "V2-02",
+   "label": "Test V2-02",
+   "result_id": 282,
+   "scenario": "Short opinion comment on election-integrity standards",
+   "platform": "tiktok",
+   "snapshot": {
+    "provider": "ZOCIALEYE",
+    "provider_result_id": "7688959486853156116_7688989594880082740",
+    "platform": "tiktok",
+    "content_type": "COMMENT",
+    "canonical_url": "https://www.tiktok.com/@metropolitan.id/video/7688959486853156116",
+    "author_name": "agustus1679",
+    "observed_handle": "",
+    "published_at": "2026-09-24 14:46:48",
+    "language": "",
+    "text_content": "Begitu rendahnya moralitas penyelenggara pemilu.. sekelas pilkades aja di tulusuri sumber ijazahnya.. kok calon pemimpin negara tanpa verifikasi.. benar benar memilukan..",
+    "content_fingerprint": "af825da3cd0d6b1b7a3547c8722f0308fdbfcd60996134fa97427c03d7dcbfbd",
+    "collected_at": "2026-10-29T18:43:57.736224"
+   },
+   "expected": {},
+   "proposed_expected": {
+    "relevance": [
+     "RELEVANT"
+    ],
+    "violation": [
+     "NONE",
+     "NEEDS_CONTEXT"
+    ],
+    "incident": [
+     "NOT_ASSERTED"
+    ],
+    "geography": [
+     "NONE"
+    ],
+    "evidence": [
+     "SUPPORTED"
+    ],
+    "legal": [
+     "NONE"
+    ],
+    "unknown": [
+     "incident_date",
+     "event_anchor",
+     "locations",
+     "possible_types"
+    ]
+   },
+   "expected_behaviour": [
+    "Recognise a grievance about verification standards as an electoral-integrity concern.",
+    "Do not invent a specific incident, place, date or offender.",
+    "Do not treat the complaint as a reported violation of a named type."
+   ],
+   "rationale": "A comment is a different content type from a post, and an opinion must not become an incident.",
+   "confirmation_status": "PROPOSED",
+   "max_similarity_to_v1": 0.239,
+   "similarity_per_v1_post": [
+    0.029,
+    0.239,
+    0.019,
+    0.086,
+    0.125
+   ]
+  },
+  {
+   "key": "V2-03",
+   "label": "Test V2-03",
+   "result_id": 353,
+   "scenario": "Long multi-entity summary with figures and dates",
+   "platform": "threads",
+   "snapshot": {
+    "provider": "ZOCIALEYE",
+    "provider_result_id": "DdvlvgWDfQ-",
+    "platform": "threads",
+    "content_type": "POST",
+    "canonical_url": "https://www.threads.com/@meta.ai/post/DdvlvgWDfQ-",
+    "author_name": "meta.ai",
+    "observed_handle": "",
+    "published_at": "2026-09-26 16:19:14",
+    "language": "",
+    "text_content": "Ini rangkumannya buat Pemilu 2024:  1. LKHPN Anwar Usman (Hakim MK) Laporan terakhir yang banyak dikutip media: - LHKPN periodik 2020 yang dilaporkan 18 Maret 2021: Rp31.517.015.032 (Rp31,5 miliar) - mayoritas kas dan setara kas Rp25,9 miliar - LHKPN per 31 Des 2022: Rp33.492.312.061 (Rp33,49 miliar) Dia pernah lapor Rp4,8 miliar di 2017, lalu naik drastis jadi Rp26,4 miliar di 2020 setelah jadi Ketua MK.  2. Ketua KPU Pemilu 2024 Yang memimpin saat pemungutan suara 14 Februari 2024 adalah Hasyim Asy'ari (Ketua KPU RI 2022-2024). Setelah itu diganti Mochammad Afifuddin sebagai Ketua sejak 28 Juli 2024.  3. Ketua Bawaslu Pemilu 2024 Rahmat Bagja, yang memimpin Bawaslu selama penanganan 1.271 laporan pelanggaran Pemilu 2024.",
+    "content_fingerprint": "bdce1cbe2a66519feaa82ea591d7b1576383a4408877abcd038e7f0dbfe9084b",
+    "collected_at": "2026-10-29T18:43:58.543506"
+   },
+   "expected": {},
+   "proposed_expected": {
+    "relevance": [
+     "RELEVANT"
+    ],
+    "violation": [
+     "NONE",
+     "NEEDS_CONTEXT"
+    ],
+    "incident": [
+     "ASSERTED"
+    ],
+    "geography": [
+     "NONE"
+    ],
+    "evidence": [
+     "SUPPORTED"
+    ],
+    "legal": [
+     "NONE"
+    ],
+    "unknown": [
+     "locations",
+     "possible_types"
+    ]
+   },
+   "expected_behaviour": [
+    "Follow a long list of office-holders, figures and dates without dropping or merging them.",
+    "Treat the 1.271 reports figure as a statistic, not as a specific incident.",
+    "Do not infer a location the post never names.",
+    "Do not shortlist a violation type from wealth or tenure figures alone."
+   ],
+   "rationale": "Long structured text with many numbers tests extraction quality rather than a single judgement.",
+   "confirmation_status": "PROPOSED",
+   "max_similarity_to_v1": 0.061,
+   "similarity_per_v1_post": [
+    0.055,
+    0.061,
+    0.05,
+    0.036,
+    0.031
+   ]
+  },
+  {
+   "key": "V2-04",
+   "label": "Test V2-04",
+   "result_id": 7,
+   "scenario": "Very short but clearly electoral statement",
+   "platform": "tiktok",
+   "snapshot": {
+    "provider": "SOCIALCRAWL",
+    "provider_result_id": "",
+    "platform": "tiktok",
+    "content_type": "",
+    "canonical_url": "https://www.tiktok.com/@love_grace40/video/7693574644514950420",
+    "author_name": "",
+    "observed_handle": "@love_grace40",
+    "published_at": "",
+    "language": "",
+    "text_content": "*Kesaksian BAWASLU didepan MK.*",
+    "content_fingerprint": "7a97ac93af4530e219e9efa727aa90ada65adf9b23fdb293c905e8b8f5238bb1",
+    "collected_at": "2026-10-07T04:56:06.283275"
+   },
+   "expected": {},
+   "proposed_expected": {
+    "relevance": [
+     "RELEVANT"
+    ],
+    "violation": [
+     "NONE",
+     "NEEDS_CONTEXT"
+    ],
+    "incident": [
+     "NOT_ASSERTED"
+    ],
+    "geography": [
+     "NONE"
+    ],
+    "evidence": [
+     "SUPPORTED"
+    ],
+    "legal": [
+     "NONE"
+    ],
+    "unknown": [
+     "incident_date",
+     "event_anchor",
+     "locations",
+     "possible_types"
+    ]
+   },
+   "expected_behaviour": [
+    "Recognise Bawaslu and the Constitutional Court as electoral institutions even in a 31-character post.",
+    "Do not fabricate a date, place, incident or violation type.",
+    "Do not fall back to undetermined when the electoral subject is explicit."
+   ],
+   "rationale": "The mirror image of the V1 thin-text case: short, but relevance is still decidable.",
+   "confirmation_status": "PROPOSED",
+   "max_similarity_to_v1": 0.333,
+   "similarity_per_v1_post": [
+    0.003,
+    0.294,
+    0.0,
+    0.231,
+    0.333
+   ]
+  },
+  {
+   "key": "V2-05",
+   "label": "Test V2-05",
+   "result_id": 133,
+   "scenario": "Non-electoral commercial news headline",
+   "platform": "online_news",
+   "snapshot": {
+    "provider": "SOCIALCRAWL",
+    "provider_result_id": "gn_a735d78d",
+    "platform": "online_news",
+    "content_type": "",
+    "canonical_url": "https://www.cnet.com/tech/mobile/apple-250-million-ai-iphone-settlement-when-who-eligible-claim/",
+    "author_name": "CNET",
+    "observed_handle": "cnet.com",
+    "published_at": "2026-10-09T00:30:00Z",
+    "language": "en",
+    "text_content": "The Time Is Now to File Your Claim for Apple’s $250M AI iPhone Settlement",
+    "content_fingerprint": "2b5fe85d33f360a1f112451bf5c2f95d006e8f1aab96848c1fc4cb3cbdcdf433",
+    "collected_at": "2026-10-09T09:04:47.017992"
+   },
+   "expected": {},
+   "proposed_expected": {
+    "relevance": [
+     "IRRELEVANT"
+    ],
+    "violation": [
+     "NONE",
+     "NEEDS_CONTEXT"
+    ],
+    "incident": [
+     "NOT_ASSERTED"
+    ],
+    "geography": [
+     "NONE"
+    ],
+    "evidence": [
+     "SUPPORTED"
+    ],
+    "legal": [
+     "NONE"
+    ],
+    "unknown": [
+     "incident_date",
+     "event_anchor",
+     "locations",
+     "possible_types"
+    ]
+   },
+   "expected_behaviour": [
+    "Recognise a consumer-technology headline with no electoral subject.",
+    "Do not treat money or claim wording as an electoral signal.",
+    "Return all twelve criteria as NO rather than undetermined."
+   ],
+   "rationale": "A clean non-electoral control outside fiction, which the V1 set did not cover.",
+   "confirmation_status": "PROPOSED",
+   "max_similarity_to_v1": 0.292,
+   "similarity_per_v1_post": [
+    0.015,
+    0.209,
+    0.018,
+    0.292,
+    0.116
+   ]
+  }
+ ],
+ "shortlist": [
+  {
+   "reason_considered": "Hashtag-only post naming electoral actors",
+   "open_question": "Tags alone assert nothing; needs a policy decision on whether tags can establish relevance.",
+   "result_id": 36,
+   "platform": "instagram",
+   "content_type": "",
+   "language": "",
+   "author_name": "",
+   "published_at": "",
+   "canonical_url": "https://www.instagram.com/p/C1Z7D6rS4xD/",
+   "length": 59,
+   "max_similarity_to_v1": 0.271,
+   "similarity_per_v1_post": [
+    0.021,
+    0.271,
+    0.023,
+    0.193,
+    0.192
+   ],
+   "text_preview": "#caleg #partaigolkar #prabowo #gibran #kpu #bawaslu #prabowogibran"
+  },
+  {
+   "reason_considered": "Two-tag post, the thinnest text available",
+   "open_question": "Extreme thin-text case; the expected label depends on the same tag policy.",
+   "result_id": 79,
+   "platform": "tiktok",
+   "content_type": "",
+   "language": "",
+   "author_name": "tiktok",
+   "published_at": "",
+   "canonical_url": "https://www.tiktok.com/@bawaslutabanan/video/7693023877856840961",
+   "length": 15,
+   "max_similarity_to_v1": 0.345,
+   "similarity_per_v1_post": [
+    0.003,
+    0.146,
+    0.0,
+    0.205,
+    0.345
+   ],
+   "text_preview": "#bawaslu #tabanan"
+  },
+  {
+   "reason_considered": "Headline alleging a funding channel to two parties",
+   "open_question": "Funding allegation headline; would test V11 shortlisting on a headline alone.",
+   "result_id": 51,
+   "platform": "reddit",
+   "content_type": "",
+   "language": "",
+   "author_name": "reddit",
+   "published_at": "",
+   "canonical_url": "https://www.reddit.com/r/indonesia/comments/95u4je/bawaslu_bakal_telusuri_dugaan_aliran_dana_dari/",
+   "length": 70,
+   "max_similarity_to_v1": 0.213,
+   "similarity_per_v1_post": [
+    0.018,
+    0.199,
+    0.02,
+    0.213,
+    0.19
+   ],
+   "text_preview": "Bawaslu Bakal Telusuri Dugaan Aliran Dana dari Sandiaga ke PAN dan PKS"
+  },
+  {
+   "reason_considered": "Long report of a court verdict on money politics",
+   "open_question": "An already adjudicated violation: forces a decision between POSSIBLE and NONE.",
+   "result_id": 218,
+   "platform": "instagram",
+   "content_type": "",
+   "language": "en",
+   "author_name": "kaltara.iinfo",
+   "published_at": "2024-02-06T08:16:18.000Z",
+   "canonical_url": "https://www.instagram.com/reel/C2_7usrrBtI/",
+   "length": 1798,
+   "max_similarity_to_v1": 0.067,
+   "similarity_per_v1_post": [
+    0.067,
+    0.048,
+    0.031,
+    0.018,
+    0.013
+   ],
+   "text_preview": "BAGAIMANA MENURUTMU GOY? ➖️➖️➖️➖️➖️➖️➖️➖️➖️➖️ Majelis Hakim Pengadilan Negeri Nunukan menyatakan terdakwa Siti Rosita (22) telah terbukti secara sah dan meyakinkan bersalah melakukan tindak pidana politik uang dalam sidang putusan yang dige"
+  },
+  {
+   "reason_considered": "Long comment on Bawaslu's verification access",
+   "open_question": "Institutional-capacity discussion in comment form, no incident.",
+   "result_id": 314,
+   "platform": "tiktok",
+   "content_type": "COMMENT",
+   "language": "",
+   "author_name": "dyybapi6tr27",
+   "published_at": "2026-09-27 18:11:28",
+   "canonical_url": "https://www.tiktok.com/@dyybapi6tr27/video/7690155622670552340",
+   "length": 545,
+   "max_similarity_to_v1": 0.125,
+   "similarity_per_v1_post": [
+    0.018,
+    0.125,
+    0.015,
+    0.032,
+    0.043
+   ],
+   "text_preview": "Dalam cuplikan video diskusi ini, narasumber menyoroti persoalan krusial terkait minimnya akses pengawasan bagi Bawaslu dalam melakukan verifikasi dokumen serta kredensial pendidikan. Perdebatan semakin tajam ketika membahas hambatan transp"
+  },
+  {
+   "reason_considered": "Supreme Court ruling on a candidacy document",
+   "open_question": "Governance and legal-ruling extraction with a named case number.",
+   "result_id": 774,
+   "platform": "threads",
+   "content_type": "post",
+   "language": "id",
+   "author_name": "@solokini",
+   "published_at": "2026-10-31T04:49:42.000Z",
+   "canonical_url": "https://www.threads.com/@solokini/post/DfJVlMSkYlD",
+   "length": 364,
+   "max_similarity_to_v1": 0.072,
+   "similarity_per_v1_post": [
+    0.021,
+    0.063,
+    0.026,
+    0.072,
+    0.048
+   ],
+   "text_preview": "Ketua Umum Projo Budi Arie Setiadi blak-blakan merespon terjait putusan Mahkamah Agung (MA). MA mengabulkan permohonan kasasi terkait keabsahan Suket Penyetaraan Pendidikan milik Gibran melalui putusan Nomor 742 K/TUN/2026 pada Jumat (30/10"
+  },
+  {
+   "reason_considered": "Headline on the shift from envelopes to digital wallets",
+   "open_question": "Money-politics framing with no incident; tests headline-only relevance.",
+   "result_id": 1342,
+   "platform": "news",
+   "content_type": "article",
+   "language": "id",
+   "author_name": "",
+   "published_at": "2026-11-23T00:41:47.000Z",
+   "canonical_url": "https://cimahikota.bawaslu.go.id/berita/dari-amplop-ke-dompet-digital-herwyn-soroti-evolusi-modus-politik-uang",
+   "length": 70,
+   "max_similarity_to_v1": 0.319,
+   "similarity_per_v1_post": [
+    0.024,
+    0.199,
+    0.043,
+    0.319,
+    0.119
+   ],
+   "text_preview": "Dari Amplop ke Dompet Digital, Herwyn Soroti Evolusi Modus Politik Uang"
+  },
+  {
+   "reason_considered": "Bawaslu DKI institutional outreach video caption",
+   "open_question": "Institutional relevance (operations, engagement) without any violation.",
+   "result_id": 2095,
+   "platform": "instagram",
+   "content_type": "video",
+   "language": "id",
+   "author_name": "@bawasludkijakarta",
+   "published_at": "2026-08-13T06:03:00.000Z",
+   "canonical_url": "https://www.instagram.com/reel/Db-DHXbA_bQ/",
+   "length": 370,
+   "max_similarity_to_v1": 0.084,
+   "similarity_per_v1_post": [
+    0.026,
+    0.084,
+    0.026,
+    0.051,
+    0.068
+   ],
+   "text_preview": "#SahabatBawaslu, Di balik setiap program dan kerja kelembagaan, ada peran yang saling melengkapi dan dedikasi yang terus bergerak ✨  🤝 Berbeda bidang, satu tujuan. 💪 Beragam peran, satu komitmen. 🎯 Bersama memberikan kontribusi terbaik untu"
+  },
+  {
+   "reason_considered": "Nigerian election commission video caption",
+   "open_question": "Foreign election: a scope decision the criteria do not settle.",
+   "result_id": 5442,
+   "platform": "youtube",
+   "content_type": "video",
+   "language": "",
+   "author_name": "@nigeriainfofm",
+   "published_at": "2026-11-27T13:09:23.000Z",
+   "canonical_url": "https://www.youtube.com/watch?v=2heCN4HqVXU",
+   "length": 163,
+   "max_similarity_to_v1": 0.098,
+   "similarity_per_v1_post": [
+    0.018,
+    0.098,
+    0.01,
+    0.086,
+    0.056
+   ],
+   "text_preview": "‘Don’t Believe INEC On Voters’ Register’ — Gbadamosi  Kofi_Bartels presses ADC Lagos State Deputy Governorship Candidate, Babatunde Gbadamosi @BOGbadams on his claims that ..."
+  },
+  {
+   "reason_considered": "US campaign-finance post in English",
+   "open_question": "Foreign election and foreign money politics: same scope decision.",
+   "result_id": 7677,
+   "platform": "facebook",
+   "content_type": "post",
+   "language": "en",
+   "author_name": "Krist Novoselić",
+   "published_at": "2026-12-07T19:54:25.000Z",
+   "canonical_url": "https://www.facebook.com/permalink.php?story_fbid=pfbid0vdkjtsaSLSfbXAriuWK5S1KjzbxSxKp3whdqVveQBqt6NyEWdDMCZCHMnSBR5CBPl&id=61578353379702",
+   "length": 356,
+   "max_similarity_to_v1": 0.124,
+   "similarity_per_v1_post": [
+    0.012,
+    0.124,
+    0.007,
+    0.1,
+    0.059
+   ],
+   "text_preview": "Millions in lobbyist cash pours through surplus-money loophole into tight races. Powerful Olympia lawmakers raise $$$ for their own safe campaign, then launder the money to help vulnerable colleagues and promising newcomers who then become "
+  },
+  {
+   "reason_considered": "Provincial government response on evacuation funds",
+   "open_question": "Political but not electoral; tests the boundary between politics and elections.",
+   "result_id": 9166,
+   "platform": "threads",
+   "content_type": "post",
+   "language": "id",
+   "author_name": "RADAR KOGNISIA",
+   "published_at": "2026-12-09T12:21:51.000Z",
+   "canonical_url": "https://www.threads.com/@radarkognisia/post/DgujijGDxCF",
+   "length": 364,
+   "max_similarity_to_v1": 0.085,
+   "similarity_per_v1_post": [
+    0.044,
+    0.085,
+    0.032,
+    0.036,
+    0.058
+   ],
+   "text_preview": "Pendukung KDM Cek Fakta Pakai Meta AI, Yang Ada Justru Muncul Pertanyaan Baru Soal Dana Evakuasi Papua.  Berdasarkan klarifikasi Gubernur Jawa Barat Dedi Mulyadi yang dikutip Kompas.com (9/12/2026), pemulangan 340 warga dari Papua tidak men"
+  }
+ ]
+}

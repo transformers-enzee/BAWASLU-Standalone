@@ -25,6 +25,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import ai_provider_config
@@ -37,9 +38,14 @@ from .models import AITestSetExpectation, AITestSetRun, AuditEvent, SocialListen
 router = APIRouter(prefix="/api/ai-test-set-v1", tags=["ai-test-set-v1"])
 
 DATASET_ID = "BAWASLU_AI_TEST_SET_V1"
-DATASET_FILE = Path(__file__).with_name("ai_test_set_v1_dataset.json")
+DATASETS = {
+    "BAWASLU_AI_TEST_SET_V1": "ai_test_set_v1_dataset.json",
+    "BAWASLU_AI_TEST_SET_V2": "ai_test_set_v2_dataset.json",
+}
 MAX_CALLS_PER_RUN = 5
-AUDIT_KIND = "AI_TEST_SET_V1"
+AUDIT_KIND = "AI_TEST_SET"
+# Rounds written before the V2 milestone used the dataset-specific label.
+AUDIT_KINDS = ("AI_TEST_SET", "AI_TEST_SET_V1")
 DIMENSIONS = ("relevance", "violation", "incident", "geography", "evidence", "legal", "unknown")
 ALLOWED = {
     "relevance": ("RELEVANT", "IRRELEVANT", "UNDETERMINED"),
@@ -67,15 +73,17 @@ SUGGESTIONS = {
                "or specific incident.",
 }
 
-_DATASET = None
+_DATASETS = {}
 
 
-def load_dataset():
-    """The frozen five-post dataset. Read once; the file is the permanent record."""
-    global _DATASET
-    if _DATASET is None:
-        _DATASET = json.loads(DATASET_FILE.read_text(encoding="utf-8"))
-    return _DATASET
+def load_dataset(dataset_id=DATASET_ID):
+    """A frozen dataset. Read once per id; the file is the permanent record."""
+    if dataset_id not in DATASETS:
+        raise HTTPException(404, "Unknown test-set dataset")
+    if dataset_id not in _DATASETS:
+        path = Path(__file__).with_name(DATASETS[dataset_id])
+        _DATASETS[dataset_id] = json.loads(path.read_text(encoding="utf-8"))
+    return _DATASETS[dataset_id]
 
 
 def _flag(name):
@@ -97,26 +105,36 @@ def limits():
 
 
 def _used_today(db):
-    """Paid rounds today. A round served entirely from the cache costs nothing."""
+    """Paid rounds today across every dataset.
+
+    A round served entirely from the cache costs nothing. The ceiling is shared so
+    adding a second dataset cannot double the paid rounds a day.
+    """
     start = datetime.combine(datetime.utcnow().date(), time.min)
     return (db.query(AITestSetRun)
-            .filter(AITestSetRun.dataset_id == DATASET_ID, AITestSetRun.started_at >= start,
-                    AITestSetRun.requests_used > 0)
+            .filter(AITestSetRun.started_at >= start, AITestSetRun.requests_used > 0)
             .count())
 
 
 def _total_calls_used(db):
-    return db.query(AuditEvent).filter(AuditEvent.subject_type == AUDIT_KIND).count()
+    """Paid calls ever sent, across every dataset.
+
+    A replica refresh deletes the audit rows it copies over, so the run history is
+    used as a floor: the lifetime ceiling must never reset silently.
+    """
+    audited = db.query(AuditEvent).filter(AuditEvent.subject_type.in_(AUDIT_KINDS)).count()
+    recorded = db.query(func.coalesce(func.sum(AITestSetRun.requests_used), 0)).scalar() or 0
+    return max(audited, int(recorded))
 
 
-def _reserve(db, user, test_key, model):
+def _reserve(db, user, test_key, model, dataset_id=DATASET_ID):
     """Reserve one paid request before it is sent; False when the ceiling is reached."""
     if _total_calls_used(db) >= limits()["total_calls"]:
         return False
     db.add(AuditEvent(subject_type=AUDIT_KIND, subject_id=test_key,
                       action="PAID_TEST_SET_CALL_RESERVED", actor_id=str(user.id),
                       actor_name=getattr(user, "email", "") or "developer",
-                      changes_json=json.dumps({"dataset": DATASET_ID, "model": model,
+                      changes_json=json.dumps({"dataset": dataset_id, "model": model,
                                                "real_post": True,
                                                "officer_records_changed": False}),
                       occurred_at=datetime.utcnow().isoformat()))
@@ -132,9 +150,9 @@ def _cache_key(test, model):
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
 
 
-def _cached_result(db, cache_key):
+def _cached_result(db, cache_key, dataset_id=DATASET_ID):
     """Reuse an identical earlier assessment instead of paying for it twice."""
-    runs = (db.query(AITestSetRun).filter(AITestSetRun.dataset_id == DATASET_ID)
+    runs = (db.query(AITestSetRun).filter(AITestSetRun.dataset_id == dataset_id)
             .order_by(AITestSetRun.run_version.desc()).limit(10).all())
     for run in runs:
         for row in json.loads(run.results_json or "[]"):
@@ -248,9 +266,9 @@ def build_report(comparisons, failures=None):
                     "approves them."}
 
 
-def _expectations(db):
+def _expectations(db, dataset_id=DATASET_ID):
     rows = (db.query(AITestSetExpectation)
-            .filter(AITestSetExpectation.dataset_id == DATASET_ID).all())
+            .filter(AITestSetExpectation.dataset_id == dataset_id).all())
     return {row.test_key: row for row in rows}
 
 
@@ -289,10 +307,10 @@ def _run_summary(run):
                       for c in comparison]}
 
 
-def catalog_payload(db):
-    dataset = load_dataset()
-    confirmed = _expectations(db)
-    runs = (db.query(AITestSetRun).filter(AITestSetRun.dataset_id == DATASET_ID)
+def catalog_payload(db, dataset_id=DATASET_ID):
+    dataset = load_dataset(dataset_id)
+    confirmed = _expectations(db, dataset_id)
+    runs = (db.query(AITestSetRun).filter(AITestSetRun.dataset_id == dataset_id)
             .order_by(AITestSetRun.run_version.desc()).limit(10).all())
     tests = []
     for test in dataset["tests"]:
@@ -301,6 +319,7 @@ def catalog_payload(db):
         tests.append({"key": test["key"], "label": test["label"], "result_id": test["result_id"],
                       "scenario": test["scenario"], "platform": test["platform"],
                       "snapshot": test["snapshot"], "expected": expected,
+                      "proposed_expected": test.get("proposed_expected") or {},
                       "expected_status": status,
                       "confirmed_by": row.confirmed_by if row else "",
                       "confirmed_at": row.confirmed_at.isoformat() if row else None,
@@ -310,10 +329,13 @@ def catalog_payload(db):
     return {"dataset_id": dataset["dataset_id"], "dataset_version": dataset["version"],
             "dataset_created": dataset["created_at"], "contract": CONTRACT,
             "prompt_version": PROMPT_VERSION,
+            "dataset_prompt_version": dataset.get("prompt_version") or PROMPT_VERSION,
+            "dataset_ids": list(DATASETS),
             "model": ai_provider_config.model("OPENAI_MODEL"),
             "ground_truth_status": dataset["ground_truth_status"],
             "note": dataset["note"],
-            "source_databases": dataset["source_databases"],
+            "source_databases": (dataset.get("source_databases")
+                                 or dataset.get("source_database") or ""),
             "enabled": _flag("BAWASLU_AI_TEST_SET_ENABLED"),
             "provider_configured": bool(os.getenv("OPENAI_API_KEY", "").strip()),
             "max_calls_per_run": MAX_CALLS_PER_RUN,
@@ -331,18 +353,21 @@ class ExpectationRequest(BaseModel):
     test_key: str
     expected: dict
     note: str = ""
+    dataset_id: str = DATASET_ID
 
 
 class RunRequest(BaseModel):
     confirm_ai_cost: bool = False
     test_keys: list[str] | None = None
     use_cache: bool = True
+    dataset_id: str = DATASET_ID
 
 
 @router.get("/catalog")
-def catalog(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def catalog(dataset: str = DATASET_ID, user: User = Depends(current_user),
+            db: Session = Depends(get_db)):
     require_national_admin(db, user)
-    return catalog_payload(db)
+    return catalog_payload(db, dataset)
 
 
 @router.post("/expectations")
@@ -350,7 +375,7 @@ def save_expectation(body: ExpectationRequest, user: User = Depends(current_user
                      db: Session = Depends(get_db)):
     """Record a developer-confirmed expectation. Never calls the provider."""
     require_national_admin(db, user)
-    dataset = load_dataset()
+    dataset = load_dataset(body.dataset_id)
     if body.test_key not in {t["key"] for t in dataset["tests"]}:
         raise HTTPException(404, "Unknown test case")
     expected = {}
@@ -363,10 +388,10 @@ def save_expectation(body: ExpectationRequest, user: User = Depends(current_user
     if not expected.get("relevance"):
         raise HTTPException(422, "A relevance expectation is required")
     row = (db.query(AITestSetExpectation)
-           .filter(AITestSetExpectation.dataset_id == DATASET_ID,
+           .filter(AITestSetExpectation.dataset_id == body.dataset_id,
                    AITestSetExpectation.test_key == body.test_key).first())
     if row is None:
-        row = AITestSetExpectation(dataset_id=DATASET_ID, test_key=body.test_key)
+        row = AITestSetExpectation(dataset_id=body.dataset_id, test_key=body.test_key)
         db.add(row)
     row.expected_json = json.dumps(expected, ensure_ascii=False)
     row.status = "CONFIRMED"
@@ -385,7 +410,7 @@ def run_test_set(db, user, body, send_factory=None):
         raise HTTPException(404, "AI test set is disabled for this environment")
     if body.confirm_ai_cost is not True:
         raise HTTPException(400, "Explicit AI cost confirmation required")
-    dataset = load_dataset()
+    dataset = load_dataset(body.dataset_id)
     known = [t["key"] for t in dataset["tests"]]
     chosen = body.test_keys or known
     if any(key not in known for key in chosen):
@@ -394,11 +419,16 @@ def run_test_set(db, user, body, send_factory=None):
         raise HTTPException(422, "No test case selected")
     if len(chosen) > MAX_CALLS_PER_RUN:
         raise HTTPException(422, "A run is limited to five provider requests")
+    confirmed = _expectations(db, body.dataset_id)
+    by_key = {t["key"]: t for t in dataset["tests"]}
+    unconfirmed = [key for key in chosen if not _effective_expected(by_key[key], confirmed)[0]]
+    if unconfirmed:
+        raise HTTPException(400, "Confirm the expected answers for " + ", ".join(unconfirmed)
+                            + " before a paid round")
     limits_now = limits()
     if _used_today(db) >= limits_now["daily_runs"]:
         raise HTTPException(429, "Daily paid-round limit reached; no AI request made")
     model = ai_provider_config.model("OPENAI_MODEL")
-    confirmed = _expectations(db)
     sender = None
     started = datetime.utcnow()
     results, comparisons = [], []
@@ -410,13 +440,14 @@ def run_test_set(db, user, body, send_factory=None):
             continue
         text = test["snapshot"]["text_content"]
         key = _cache_key(test, model)
-        cached = _cached_result(db, key) if body.use_cache else None
+        cached = _cached_result(db, key, body.dataset_id) if body.use_cache else None
         if cached:
             row = {"test_key": test["key"], "result_id": test["result_id"], "status": "OK",
                    "cache_key": key, "cache_hit": True, "attempts": cached.get("attempts"),
                    "usage": cached.get("usage"), "error": None, "result": cached.get("result")}
             hits += 1
-        elif calls >= MAX_CALLS_PER_RUN or not _reserve(db, user, test["key"], model):
+        elif calls >= MAX_CALLS_PER_RUN or not _reserve(db, user, test["key"], model,
+                                                        body.dataset_id):
             row = {"test_key": test["key"], "result_id": test["result_id"],
                    "status": "NOT_RUN", "cache_key": key, "cache_hit": False,
                    "attempts": 0, "usage": None, "error": "BUDGET_EXHAUSTED", "result": None}
@@ -457,8 +488,9 @@ def run_test_set(db, user, body, send_factory=None):
     report = build_report(comparisons,
                           [{"test_key": row["test_key"], "error": row["error"]}
                            for row in results if row["status"] != "OK"])
-    version = 1 + (db.query(AITestSetRun).filter(AITestSetRun.dataset_id == DATASET_ID).count())
-    run = AITestSetRun(dataset_id=DATASET_ID, run_version=version, contract=CONTRACT,
+    version = 1 + (db.query(AITestSetRun)
+                   .filter(AITestSetRun.dataset_id == body.dataset_id).count())
+    run = AITestSetRun(dataset_id=body.dataset_id, run_version=version, contract=CONTRACT,
                        prompt_version=PROMPT_VERSION, model=model,
                        status=status, requests_used=calls, cache_hits=hits,
                        usage_json=json.dumps(usage), results_json=json.dumps(results),
@@ -468,8 +500,8 @@ def run_test_set(db, user, body, send_factory=None):
                        started_at=started, completed_at=datetime.utcnow())
     db.add(run)
     db.commit()
-    return {"run_version": version, "status": status, "contract": CONTRACT,
-            "prompt_version": PROMPT_VERSION, "model": model,
+    return {"dataset_id": body.dataset_id, "run_version": version, "status": status,
+            "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "model": model,
             "requests_used": calls, "cache_hits": hits, "usage": usage,
             "results": results, "comparison": comparisons, "report": report}
 

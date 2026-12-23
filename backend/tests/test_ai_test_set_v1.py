@@ -125,6 +125,58 @@ def test_report_lists_recurring_weakness_and_requires_approval():
     assert report["suggestions"][0]["requires_developer_approval"] is True
 
 
+def test_v2_dataset_is_frozen_apart_from_v1():
+    v1 = ts.load_dataset("BAWASLU_AI_TEST_SET_V1")
+    v2 = ts.load_dataset("BAWASLU_AI_TEST_SET_V2")
+    assert v2["dataset_id"] == "BAWASLU_AI_TEST_SET_V2"
+    assert v2["prompt_version"] == ts.PROMPT_VERSION
+    assert len(v2["tests"]) == 5
+    assert v2["ground_truth_status"] == "AWAITING_DEVELOPER_CONFIRMATION"
+    v1_fingerprints = {t["snapshot"]["content_fingerprint"] for t in v1["tests"]}
+    v2_fingerprints = {t["snapshot"]["content_fingerprint"] for t in v2["tests"]}
+    assert not (v1_fingerprints & v2_fingerprints)
+    for test in v2["tests"]:
+        assert test["expected"] == {}, "a proposal is not an expectation"
+        assert test["proposed_expected"]["relevance"]
+        assert test["max_similarity_to_v1"] < 0.45
+        assert test["snapshot"]["canonical_url"].startswith("http")
+
+
+def test_run_refuses_a_dataset_whose_expectations_are_unconfirmed(db, admin, monkeypatch):
+    monkeypatch.setattr(ts, "run_layer1", _fake_run)
+    with pytest.raises(HTTPException) as exc:
+        ts.run_test_set(db, admin,
+                        ts.RunRequest(dataset_id="BAWASLU_AI_TEST_SET_V2", confirm_ai_cost=True),
+                        send_factory=lambda: (lambda messages: {}))
+    assert exc.value.status_code == 400
+    assert "Confirm the expected answers" in exc.value.detail
+    assert db.query(AuditEvent).count() == 0
+    assert db.query(AITestSetRun).count() == 0
+
+
+def test_datasets_keep_separate_expectations_and_runs(db, admin, monkeypatch):
+    ts.save_expectation(ts.ExpectationRequest(dataset_id="BAWASLU_AI_TEST_SET_V2",
+                                              test_key="V2-05",
+                                              expected={"relevance": ["IRRELEVANT"]}),
+                        user=admin, db=db)
+    v2 = ts.catalog_payload(db, "BAWASLU_AI_TEST_SET_V2")
+    v1 = ts.catalog_payload(db, "BAWASLU_AI_TEST_SET_V1")
+    v2_status = {t["key"]: t["expected_status"] for t in v2["tests"]}
+    assert v2_status["V2-05"] == "CONFIRMED"
+    assert v2_status["V2-01"] == "PROVISIONAL"
+    assert all(t["expected_status"] == "PROVISIONAL" for t in v1["tests"])
+    assert v1["dataset_id"] != v2["dataset_id"]
+
+
+def test_lifetime_call_ceiling_survives_a_lost_audit_trail(db):
+    db.add(AITestSetRun(dataset_id="BAWASLU_AI_TEST_SET_V1", run_version=1,
+                        contract="C", prompt_version="P", model="m", status="COMPLETED",
+                        requests_used=5, cache_hits=0))
+    db.commit()
+    assert db.query(AuditEvent).count() == 0
+    assert ts._total_calls_used(db) == 5, "a refresh that clears the audit log must not reset the ceiling"
+
+
 def test_cache_key_changes_with_the_prompt_version(monkeypatch):
     dataset = ts.load_dataset()
     test = next(t for t in dataset["tests"] if t["key"] == "T02")
@@ -222,6 +274,23 @@ def test_run_respects_the_daily_run_ceiling(db, admin, monkeypatch):
                         send_factory=lambda: (lambda messages: {}))
     assert exc.value.status_code == 429
     assert db.query(AuditEvent).filter(AuditEvent.subject_type == ts.AUDIT_KIND).count() == 5
+
+
+def test_daily_round_ceiling_is_shared_across_datasets(db, admin, monkeypatch):
+    monkeypatch.setattr(ts, "run_layer1", _fake_run)
+    monkeypatch.setenv("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", "1")
+    ts.run_test_set(db, admin, ts.RunRequest(confirm_ai_cost=True, test_keys=["T04"]),
+                    send_factory=lambda: (lambda messages: {}))
+    ts.save_expectation(ts.ExpectationRequest(dataset_id="BAWASLU_AI_TEST_SET_V2",
+                                              test_key="V2-05",
+                                              expected={"relevance": ["IRRELEVANT"]}),
+                        user=admin, db=db)
+    with pytest.raises(HTTPException) as exc:
+        ts.run_test_set(db, admin,
+                        ts.RunRequest(dataset_id="BAWASLU_AI_TEST_SET_V2",
+                                      confirm_ai_cost=True, test_keys=["V2-05"]),
+                        send_factory=lambda: (lambda messages: {}))
+    assert exc.value.status_code == 429
 
 
 def test_run_records_a_provider_failure_without_retrying(db, admin, monkeypatch):

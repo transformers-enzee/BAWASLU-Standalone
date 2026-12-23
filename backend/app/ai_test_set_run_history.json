@@ -1,0 +1,569 @@
+{
+ "note": "Durable copy of the AI test-set run history. Written by scripts/export_test_set_runs.py; the database is only a replica and can be refreshed.",
+ "runs": [
+  {
+   "dataset_id": "BAWASLU_AI_TEST_SET_V1",
+   "run_version": 1,
+   "contract": "LAYER1_20261209_DRAFT_1",
+   "prompt_version": "LAYER1_PROMPT_20261223_2",
+   "model": "gpt-5.6-luna",
+   "status": "COMPLETED",
+   "requests_used": 5,
+   "cache_hits": 0,
+   "usage": {
+    "input_tokens": 58521,
+    "output_tokens": 26444,
+    "usage_reported": true,
+    "cost_usd": null,
+    "cost_status": "NOT_REPORTED_BY_PROVIDER"
+   },
+   "started_at": "2026-12-23T02:17:32.549955",
+   "completed_at": "2026-12-23T02:20:39.186010",
+   "actor_name": "transformers@enzee.io",
+   "comparison": [
+    {
+     "test_key": "T01",
+     "scenario": "Relevant, no documented violation",
+     "result_id": 8709,
+     "dimensions": [
+      {
+       "dimension": "relevance",
+       "expected": [
+        "RELEVANT"
+       ],
+       "actual": "RELEVANT",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "violation",
+       "expected": [
+        "NONE",
+        "NEEDS_CONTEXT"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "incident",
+       "expected": [
+        "ASSERTED"
+       ],
+       "actual": "ASSERTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "evidence",
+       "expected": [
+        "SUPPORTED"
+       ],
+       "actual": "SUPPORTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "legal",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      }
+     ],
+     "actual": {
+      "relevance": "RELEVANT",
+      "violation": "NONE",
+      "incident": "ASSERTED",
+      "geography": "NONE",
+      "evidence": "SUPPORTED",
+      "legal": "NONE",
+      "unknown_present": [
+       "event_anchor"
+      ],
+      "possible_types": [],
+      "context_review_types": [],
+      "locations": [],
+      "unsupported_quotes": [],
+      "summary_en": "The post reports on the MPR's secret voting process to select a new vice president, discusses warnings and possible oversight regarding vote buying, and notes that no official finding exists."
+     },
+     "matched": 5,
+     "mismatched": 0,
+     "correct": [
+      "relevance",
+      "violation",
+      "incident",
+      "evidence",
+      "legal"
+     ],
+     "incorrect": [],
+     "unsupported": [],
+     "should_be_unknown": [],
+     "expected_status": "PROVISIONAL"
+    },
+    {
+     "test_key": "T02",
+     "scenario": "Not relevant / fictional entertainment",
+     "result_id": 8811,
+     "dimensions": [
+      {
+       "dimension": "relevance",
+       "expected": [
+        "IRRELEVANT"
+       ],
+       "actual": "IRRELEVANT",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "violation",
+       "expected": [
+        "NONE",
+        "NEEDS_CONTEXT"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "incident",
+       "expected": [
+        "NOT_ASSERTED"
+       ],
+       "actual": "NOT_ASSERTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "geography",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "evidence",
+       "expected": [
+        "SUPPORTED"
+       ],
+       "actual": "SUPPORTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "legal",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "unknown",
+       "expected": [
+        "incident_date",
+        "event_anchor",
+        "locations",
+        "possible_types"
+       ],
+       "actual": [],
+       "status": "MATCH"
+      }
+     ],
+     "actual": {
+      "relevance": "IRRELEVANT",
+      "violation": "NONE",
+      "incident": "NOT_ASSERTED",
+      "geography": "NONE",
+      "evidence": "SUPPORTED",
+      "legal": "NONE",
+      "unknown_present": [],
+      "possible_types": [],
+      "context_review_types": [],
+      "locations": [],
+      "unsupported_quotes": [],
+      "summary_en": "The post contains a hashtag, a brief phrase, and a content warning, but does not visibly establish an electoral or Bawaslu-related subject."
+     },
+     "matched": 7,
+     "mismatched": 0,
+     "correct": [
+      "relevance",
+      "violation",
+      "incident",
+      "geography",
+      "evidence",
+      "legal",
+      "unknown"
+     ],
+     "incorrect": [],
+     "unsupported": [],
+     "should_be_unknown": [],
+     "expected_status": "PROVISIONAL"
+    },
+    {
+     "test_key": "T03",
+     "scenario": "Potential violation - unverified allegation",
+     "result_id": 8569,
+     "dimensions": [
+      {
+       "dimension": "relevance",
+       "expected": [
+        "RELEVANT"
+       ],
+       "actual": "RELEVANT",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "violation",
+       "expected": [
+        "POSSIBLE",
+        "NEEDS_CONTEXT"
+       ],
+       "actual": "POSSIBLE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "incident",
+       "expected": [
+        "ASSERTED"
+       ],
+       "actual": "ASSERTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "evidence",
+       "expected": [
+        "SUPPORTED"
+       ],
+       "actual": "SUPPORTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "legal",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      }
+     ],
+     "actual": {
+      "relevance": "RELEVANT",
+      "violation": "POSSIBLE",
+      "incident": "ASSERTED",
+      "geography": "NONE",
+      "evidence": "SUPPORTED",
+      "legal": "NONE",
+      "unknown_present": [
+       "event_anchor",
+       "possible_types"
+      ],
+      "possible_types": [
+       "V08"
+      ],
+      "context_review_types": [],
+      "locations": [],
+      "unsupported_quotes": [],
+      "summary_en": "The post alleges that money found at a former PS Gibran victory-post location was leftover money for electoral 'dawn attack' distribution during the 2024 presidential election."
+     },
+     "matched": 5,
+     "mismatched": 0,
+     "correct": [
+      "relevance",
+      "violation",
+      "incident",
+      "evidence",
+      "legal"
+     ],
+     "incorrect": [],
+     "unsupported": [],
+     "should_be_unknown": [],
+     "expected_status": "PROVISIONAL"
+    },
+    {
+     "test_key": "T04",
+     "scenario": "Relevant but limited information",
+     "result_id": 8356,
+     "dimensions": [
+      {
+       "dimension": "relevance",
+       "expected": [
+        "RELEVANT"
+       ],
+       "actual": "RELEVANT",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "violation",
+       "expected": [
+        "NONE",
+        "NEEDS_CONTEXT"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "incident",
+       "expected": [
+        "NOT_ASSERTED"
+       ],
+       "actual": "NOT_ASSERTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "geography",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "evidence",
+       "expected": [
+        "SUPPORTED"
+       ],
+       "actual": "SUPPORTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "legal",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "unknown",
+       "expected": [
+        "incident_date",
+        "event_anchor",
+        "locations",
+        "possible_types"
+       ],
+       "actual": [],
+       "status": "MATCH"
+      }
+     ],
+     "actual": {
+      "relevance": "RELEVANT",
+      "violation": "NONE",
+      "incident": "NOT_ASSERTED",
+      "geography": "NONE",
+      "evidence": "SUPPORTED",
+      "legal": "NONE",
+      "unknown_present": [],
+      "possible_types": [],
+      "context_review_types": [],
+      "locations": [],
+      "unsupported_quotes": [],
+      "summary_en": "The post is a short anti-money-politics slogan and does not report a specific act."
+     },
+     "matched": 7,
+     "mismatched": 0,
+     "correct": [
+      "relevance",
+      "violation",
+      "incident",
+      "geography",
+      "evidence",
+      "legal",
+      "unknown"
+     ],
+     "incorrect": [],
+     "unsupported": [],
+     "should_be_unknown": [],
+     "expected_status": "PROVISIONAL"
+    },
+    {
+     "test_key": "T05",
+     "scenario": "Undetermined / ambiguous",
+     "result_id": 8366,
+     "dimensions": [
+      {
+       "dimension": "relevance",
+       "expected": [
+        "UNDETERMINED"
+       ],
+       "actual": "UNDETERMINED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "violation",
+       "expected": [
+        "NONE",
+        "NEEDS_CONTEXT"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "incident",
+       "expected": [
+        "NOT_ASSERTED"
+       ],
+       "actual": "NOT_ASSERTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "geography",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "evidence",
+       "expected": [
+        "SUPPORTED"
+       ],
+       "actual": "SUPPORTED",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "legal",
+       "expected": [
+        "NONE"
+       ],
+       "actual": "NONE",
+       "status": "MATCH"
+      },
+      {
+       "dimension": "unknown",
+       "expected": [
+        "incident_date",
+        "event_anchor",
+        "locations",
+        "possible_types"
+       ],
+       "actual": [],
+       "status": "MATCH"
+      }
+     ],
+     "actual": {
+      "relevance": "UNDETERMINED",
+      "violation": "NONE",
+      "incident": "NOT_ASSERTED",
+      "geography": "NONE",
+      "evidence": "SUPPORTED",
+      "legal": "NONE",
+      "unknown_present": [],
+      "possible_types": [],
+      "context_review_types": [],
+      "locations": [],
+      "unsupported_quotes": [],
+      "summary_en": "The post consists only of the ambiguous phrase “serangan fajar” with emojis and provides no specific context."
+     },
+     "matched": 7,
+     "mismatched": 0,
+     "correct": [
+      "relevance",
+      "violation",
+      "incident",
+      "geography",
+      "evidence",
+      "legal",
+      "unknown"
+     ],
+     "incorrect": [],
+     "unsupported": [],
+     "should_be_unknown": [],
+     "expected_status": "PROVISIONAL"
+    }
+   ],
+   "report": {
+    "dimension_totals": {
+     "relevance": {
+      "match": 5,
+      "mismatch": 0
+     },
+     "violation": {
+      "match": 5,
+      "mismatch": 0
+     },
+     "incident": {
+      "match": 5,
+      "mismatch": 0
+     },
+     "evidence": {
+      "match": 5,
+      "mismatch": 0
+     },
+     "legal": {
+      "match": 5,
+      "mismatch": 0
+     },
+     "geography": {
+      "match": 3,
+      "mismatch": 0
+     },
+     "unknown": {
+      "match": 3,
+      "mismatch": 0
+     }
+    },
+    "recurring_weaknesses": [],
+    "correct": [
+     {
+      "test_key": "T01",
+      "dimensions": [
+       "relevance",
+       "violation",
+       "incident",
+       "evidence",
+       "legal"
+      ]
+     },
+     {
+      "test_key": "T02",
+      "dimensions": [
+       "relevance",
+       "violation",
+       "incident",
+       "geography",
+       "evidence",
+       "legal",
+       "unknown"
+      ]
+     },
+     {
+      "test_key": "T03",
+      "dimensions": [
+       "relevance",
+       "violation",
+       "incident",
+       "evidence",
+       "legal"
+      ]
+     },
+     {
+      "test_key": "T04",
+      "dimensions": [
+       "relevance",
+       "violation",
+       "incident",
+       "geography",
+       "evidence",
+       "legal",
+       "unknown"
+      ]
+     },
+     {
+      "test_key": "T05",
+      "dimensions": [
+       "relevance",
+       "violation",
+       "incident",
+       "geography",
+       "evidence",
+       "legal",
+       "unknown"
+      ]
+     }
+    ],
+    "incorrect": [],
+    "missing": [],
+    "unsupported": [],
+    "should_be_unknown": [],
+    "suggestions": [],
+    "note": "Deterministic field comparison only: no AI evaluator, no Phase 2, no legal finding. Suggested changes stay inactive until a developer approves them."
+   }
+  }
+ ]
+}

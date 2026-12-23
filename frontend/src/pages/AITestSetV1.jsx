@@ -20,6 +20,7 @@ const chip=on=>'rounded-full border px-3 py-1 text-xs font-semibold '+(on?'borde
 const statusPill=s=>'rounded-full px-2 py-0.5 text-xs font-semibold '+(s==='MATCH'?'bg-emerald-50 text-emerald-800':s==='MISMATCH'?'bg-amber-50 text-amber-900':'bg-slate-100 text-slate-600');
 
 export default function AITestSetV1(){
+ const [dataset,setDataset]=useState('BAWASLU_AI_TEST_SET_V1');
  const [catalog,setCatalog]=useState(null),[edits,setEdits]=useState({}),[error,setError]=useState('');
  const [busy,setBusy]=useState(''),[confirm,setConfirm]=useState(false),[saved,setSaved]=useState('');
  const [base,setBase]=useState(''),[head,setHead]=useState('');
@@ -27,14 +28,14 @@ export default function AITestSetV1(){
  async function refresh(){
   setError('');
   try{
-   const c=await request('/api/ai-test-set-v1/catalog');
+   const c=await request('/api/ai-test-set-v1/catalog?dataset='+encodeURIComponent(dataset));
    setCatalog(c);
-   setEdits(Object.fromEntries(c.tests.map(t=>[t.key,t.expected])));
+   setEdits(Object.fromEntries(c.tests.map(t=>[t.key,(t.expected&&Object.keys(t.expected).length)?t.expected:(t.proposed_expected||{})])));
    const versions=c.runs.map(r=>r.run_version);
    setHead(versions[0]?String(versions[0]):'');setBase(versions[1]?String(versions[1]):'');
   }catch(e){setError(e.message);setCatalog(null)}
  }
- useEffect(()=>{refresh()},[]);
+ useEffect(()=>{refresh()},[dataset]);
 
  function toggle(key,dimension,value){
   setSaved('');
@@ -46,12 +47,12 @@ export default function AITestSetV1(){
  }
  async function save(key){
   setBusy('save-'+key);setError('');
-  try{await request('/api/ai-test-set-v1/expectations',{test_key:key,expected:edits[key],note:''});setSaved(key);await refresh()}
+  try{await request('/api/ai-test-set-v1/expectations',{dataset_id:dataset,test_key:key,expected:edits[key],note:''});setSaved(key);await refresh()}
   catch(e){setError(e.message)}finally{setBusy('')}
  }
  async function runAll(){
   setBusy('run');setError('');
-  try{const out=await request('/api/ai-test-set-v1/run',{confirm_ai_cost:true,use_cache:true});
+  try{const out=await request('/api/ai-test-set-v1/run',{dataset_id:dataset,confirm_ai_cost:true,use_cache:true});
    setConfirm(false);await refresh();setSaved('ran:'+out.run_version);
   }catch(e){setError(e.message)}finally{setBusy('')}
  }
@@ -66,14 +67,21 @@ export default function AITestSetV1(){
   <section className={panel+' space-y-3'}>
    <div className="flex flex-wrap items-center gap-2">
     <FlaskConical size={20} className="text-[#851b29]"/>
-    <h1 className="text-lg font-semibold">AI Assessment Test Set V1</h1>
+    <h1 className="text-lg font-semibold">AI Assessment Test Sets</h1>
     {catalog&&<span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{catalog.dataset_id} · v{catalog.dataset_version}</span>}
     {catalog&&<span className={'rounded-full px-2 py-0.5 text-xs font-semibold '+(catalog.enabled?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-900')}>{catalog.enabled?'Enabled':'Disabled in this environment'}</span>}
    </div>
-   <p className="text-sm text-slate-600">Five real Social Listening posts assessed with the existing Phase 1 contract, then compared against human expectations. A run sends at most {catalog?.max_calls_per_run||5} paid AI requests, one per post, with no automatic retry, and reuses an identical earlier result only when the contract, prompt version, model and post snapshot are unchanged. No operational record, Human Review queue entry or violation finding is created here.</p>
+   <div className="flex flex-wrap items-center gap-2" data-testid="dataset-switch">
+    <span className="text-xs font-semibold text-slate-700">Dataset</span>
+    {(catalog?.dataset_ids||['BAWASLU_AI_TEST_SET_V1']).map(id=><button key={id} type="button" className={chip(dataset===id)}
+     disabled={busy==='run'} onClick={()=>{setDataset(id);setSaved('');setConfirm(false)}}>{id.replace('BAWASLU_AI_TEST_SET_','Test Set ')}</button>)}
+   </div>
+   <p className="text-sm text-slate-600">Real Social Listening posts assessed with the existing Phase 1 contract, then compared against human expectations. A run sends at most {catalog?.max_calls_per_run||5} paid AI requests, one per post, with no automatic retry, and reuses an identical earlier result only when the contract, prompt version, model and post snapshot are unchanged. No operational record, Human Review queue entry or violation finding is created here.</p>
+   {catalog&&catalog.dataset_prompt_version&&catalog.dataset_prompt_version!==catalog.prompt_version&&
+    <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">This dataset was written for {catalog.dataset_prompt_version}, but the running prompt is {catalog.prompt_version}. A round now measures the running prompt against these expectations.</p>}
    {catalog&&<dl className="grid grid-cols-2 gap-2 text-xs text-slate-600 sm:grid-cols-5">
     <div><dt className="font-semibold text-slate-800">Contract</dt><dd>{catalog.contract}</dd></div>
-    <div><dt className="font-semibold text-slate-800">Prompt</dt><dd>{catalog.prompt_version}</dd></div>
+    <div><dt className="font-semibold text-slate-800">Prompt</dt><dd>{catalog.dataset_prompt_version||catalog.prompt_version}</dd></div>
     <div><dt className="font-semibold text-slate-800">Model</dt><dd>{catalog.model}</dd></div>
     <div><dt className="font-semibold text-slate-800">Paid rounds today</dt><dd>{catalog.limits.daily_used} of {catalog.limits.daily_runs}</dd></div>
     <div><dt className="font-semibold text-slate-800">Paid calls used</dt><dd>{catalog.limits.total_calls_used} of {catalog.limits.total_calls}</dd></div>
@@ -102,7 +110,7 @@ export default function AITestSetV1(){
      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{test.platform}</span>
      <span className="text-xs text-slate-500">post {test.result_id}</span>
      <span className={'ml-auto rounded-full px-2 py-0.5 text-xs font-semibold '+(test.expected_status==='CONFIRMED'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-900')}>
-      {test.expected_status==='CONFIRMED'?'Confirmed by '+(test.confirmed_by||'a developer'):'Provisional'}</span>
+      {test.expected_status==='CONFIRMED'?'Confirmed by '+(test.confirmed_by||'a developer'):(test.proposed_expected&&Object.keys(test.proposed_expected).length?'Proposed — confirm before running':'Provisional')}</span>
     </div>
     <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm leading-6">{test.snapshot.text_content}</pre>
     <div className="grid gap-2 text-xs text-slate-600 sm:grid-cols-2">

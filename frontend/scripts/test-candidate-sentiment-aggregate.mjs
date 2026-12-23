@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {candidateVolumeTrend} from '../src/components/intel/candidateIntelligenceTimeline.mjs';
+import {candidateVolumeTrend,candidateSentimentDay} from '../src/components/intel/candidateIntelligenceTimeline.mjs';
+import {allowedSentimentGroups,defaultSentimentGroup,nextSentimentDrillGroup,sentimentChartPeriods} from '../src/components/intel/candidateSentimentGrouping.mjs';
 import {electoralCoverageStats} from '../src/lib/commandCentreRegional.mjs';
 import {aggregateCandidateSentiment,candidateSentimentLeaders,candidateSentimentEvidenceScope} from '../src/components/intel/candidateSentimentAggregate.mjs';
 
@@ -76,5 +77,39 @@ assert.ok(electoralMetric.includes("Potential Violation") && electoralMetric.inc
  'Potential Violation label must use the dedicated flagged-record count');
 assert.ok(!electoralMetric.includes("stats.aiAssessed"),
  'Never substitute the total AI-assessed count for potential violation evidence');
+
+
+const sentimentOn=(date,positive,neutral,negative)=>({date,...candidateSentimentDay({sentiment_counts:{positive,neutral,negative}})});
+assert.deepEqual([7,14,30,90].map(allowedSentimentGroups),[
+ ['daily'],['daily','weekly'],['daily','weekly'],['weekly','monthly']
+]);
+assert.deepEqual([7,14,30,90].map(defaultSentimentGroup),['daily','daily','weekly','monthly']);
+assert.equal(nextSentimentDrillGroup('monthly'),'weekly');
+assert.equal(nextSentimentDrillGroup('weekly'),'daily');
+assert.equal(nextSentimentDrillGroup('daily'),null);
+const calendarSample=[
+ sentimentOn('2026-11-29',1,0,0),
+ sentimentOn('2026-11-30',0,0,9),
+ sentimentOn('2026-12-01',0,4,0),
+ sentimentOn('2026-12-06',2,0,0),
+ sentimentOn('2026-12-07',3,0,0)
+];
+const weeklySample=sentimentChartPeriods(calendarSample,'weekly');
+assert.deepEqual(weeklySample.map(x=>[x.start,x.end,x.days]),[
+ ['2026-11-29','2026-11-29',1],
+ ['2026-11-30','2026-12-06',3],
+ ['2026-12-07','2026-12-07',1]
+]);
+assert.equal(weeklySample[1].netSentiment,-70);
+const monthlySample=sentimentChartPeriods(calendarSample,'monthly');
+assert.deepEqual(monthlySample.map(x=>[x.start,x.end,x.days]),[
+ ['2026-11-29','2026-11-30',2],
+ ['2026-12-01','2026-12-07',3]
+]);
+assert.equal(monthlySample[0].netSentiment,-80);
+assert.equal(monthlySample[0].negative,90);
+assert.equal(monthlySample[1].neutral,100*4/9);
+assert.equal(monthlySample[1].partial,true);
+assert.equal(sentimentChartPeriods(calendarSample.slice(0,1),'daily')[0].partial,false);
 
 console.log('All-candidate sentiment deduplication and leaders PASS');

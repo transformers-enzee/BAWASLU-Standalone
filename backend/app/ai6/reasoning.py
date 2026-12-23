@@ -165,10 +165,12 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 **context,
                 "draft_to_correct_not_evidence": clean,
                 "correction_instruction": (
-                    "The proposed general Pemilu report timeline incorrectly "
-                    "places registration BEFORE kajian awal. Use ONLY the "
-                    "eligible READ primary law passages supplied above. "
-                    "If they establish the sequence, distinguish receipt, "
+                    "The proposed general Pemilu report timeline either "
+                    "places registration before kajian awal or omits the "
+                    "initial plenary deciding kajian awal results under "
+                    "Article 16. Use ONLY eligible READ primary law passages "
+                    "supplied above. If they establish the sequence, "
+                    "distinguish receipt, "
                     "kajian awal, the initial plenary on its result, THEN "
                     "registration, followed by the category-specific steps. "
                     "Do not cite or invent articles, deadlines, or claims "

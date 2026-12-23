@@ -122,6 +122,15 @@ def build_contract(question, history=(), dimensions=()):
         ])
     if case_lifecycle:
         instructions.extend([
+            "For a general PEMILU report (not PILKADA), do not confuse the "
+            "case narrative in agency news with the controlling statutory "
+            "sequence. When the relevant READ primary text of Perbawaslu "
+            "7/2022 supports it, explain filing, kajian awal under Pasal 15, "
+            "initial plenary on kajian awal under Pasal 16, then registration "
+            "under Pasal 17. Do NOT state registration comes before kajian "
+            "awal as a general legal rule. Cite exact articles or deadlines "
+            "only if actually present in eligible READ enacted legal text; "
+            "otherwise disclose the remaining legal-source gap.",
             "For an election-violation case lifecycle, explain the sequence "
             "from the report or official finding through preliminary review, "
             "registration, evidence examination, classification, the competent "
@@ -266,21 +275,16 @@ def _mark_partial_sections(original, current, language):
     }
     note = notes.get(language, notes["English"])
     lines = current.splitlines()
+    first = next((i for i, row in enumerate(lines)
+                  if _NUMBERED_HEADING.fullmatch(row)), None)
     for i, row in enumerate(lines):
         m = _NUMBERED_HEADING.fullmatch(row)
         if m:
             # Unnumber partial sections instead of calling a surviving
-            # 'Registration' section Step 1 after a missing intake/review.
+            # 'Registration' section Step 1 after missing intake/review.
             lines[i] = m.group(1) + m.group(2) + m.group(3) + m.group(7)
-    for i, row in enumerate(lines):
-        if _ANY_HEADING.match(row) and row == row and row.startswith("#"):
-            # Insert near first remaining process heading, not as a source fact.
-            if (i > 0 and lines[i - 1].strip()):
-                lines.insert(i, "")
-                i += 1
-            lines.insert(i, note)
-            lines.insert(i + 1, "")
-            break
+    if first is not None:
+        lines[first:first] = ["", note, ""]
     return "\n".join(lines)
 
 

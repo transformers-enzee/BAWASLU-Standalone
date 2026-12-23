@@ -44,9 +44,13 @@ def research_query(question, prior):
         if not safe_for_public(old):
             continue
         oldwords = set(re.findall(r"[a-z]+", old.lower())) - STOPWORDS
-        if len(qwords) >= 5 and len(qwords & oldwords) < 2:
-            continue
-        if len(qwords) < 5 and position != 0:
+        # A substantive follow-up must share a topic with the earlier turn.
+        # Only truly context-dependent short prompts ("Why?", "Tell me more")
+        # may inherit the immediately preceding Bawaslu topic by proximity.
+        if len(qwords) >= 2:
+            if len(qwords & oldwords) < 2:
+                continue
+        elif position != 0:
             continue
         focused = question.strip() + PUBLIC_FOCUS
         if safe_for_public(focused):

@@ -56,3 +56,22 @@ def test_followup_reuses_only_previous_independently_read_public_evidence():
     assert [s["id"] for s in merged] == ["WEB-CURRENT", "WEB-OLD"]
     assert "SECRET" not in str(merged)
     assert append_prior_public_sources(current, None) == current
+
+
+def test_short_deictic_followup_retains_immediate_bawaslu_context():
+    old = {"question": QUESTION1, "sources": [source("WEB-OLD")]}
+    query, anchor = research_query("Why?", [old])
+    assert anchor is old
+    assert "Bawaslu election supervision in Indonesia" in query
+
+
+def test_substantive_topic_switch_never_inherits_bawaslu_focus():
+    old = {"question": QUESTION1, "sources": [source("WEB-OLD")]}
+    for question in (
+        "Can you explain further how quantum physics works?",
+        "Can you explain further how mortgage interest works?",
+        "Please explain further how software deployments work?",
+    ):
+        query, anchor = research_query(question, [old])
+        assert query == question
+        assert anchor is None

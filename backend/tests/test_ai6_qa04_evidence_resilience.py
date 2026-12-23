@@ -262,6 +262,10 @@ def test_qa04_model_input_marks_actual_primary_and_case_sources(monkeypatch):
     monkeypatch.setattr(httpx, "Client", Client)
     monkeypatch.setattr(engine, "_text",
                         lambda response: json.dumps(response["raw"]))
+    # This test targets the evidence packet, not the shared AI5 sanitizer.
+    # Existing integration tests separately cover sanitizer and citation gates.
+    monkeypatch.setattr(engine, "sanitize",
+                        lambda raw, sources, cfg, web_status: raw)
     monkeypatch.setattr(reasoning.verification, "review",
                         lambda *args: {"status": "MODEL_REVIEW_NO_ISSUES",
                                        "issues": []})

@@ -223,10 +223,13 @@ def collect_public(
                 primary_pdf_read = "UNAVAILABLE"
     result["ai6_direct_primary_pdf_read"] = primary_pdf_read
 
-    # Prefer an actual national Pemilu case over Pilkada when the question
-    # explicitly requests a case example. Do not relabel Pilkada evidence
-    # or invent case outcomes if the official article cannot be read.
+    # Prefer a proven national Pemilu case whenever one is actually READ.
+    # Two fixed Bawaslu URLs give resilience to regionally unavailable pages;
+    # no search snippets, metadata, Pilkada articles or undocumented cases
+    # are promoted to evidence. Record safe probe outcomes for QA diagnostics.
     pemilu_case_read = "NOT_NEEDED"
+    pemilu_case_probes = []
+    national_case_source_id = ""
     if use_builtin_provider and national_process and re.search(
             r"\b(?:contoh\s+kasus|contoh\s+nyata|case\s+example|"
             r"real[- ]?case|case\s+study|practical\s+example)\b",
@@ -234,50 +237,89 @@ def collect_public(
         from .legal import _read_official
 
         def is_national_case(row):
-            content = (str(row.get("title") or "") + " "
-                       + str(row.get("excerpt") or ""))
+            text = (str(row.get("title") or "") + " "
+                    + str(row.get("excerpt") or ""))
             return bool(
                 _read_official(row)
-                and re.search(r"\btindak\s+pidana\s+pemilu\b", content, re.I)
+                and re.search(r"\btindak\s+pidana\s+pemilu\b", text, re.I)
+                and re.search(r"\b(?:laporan|temuan|nomor\s+regist)", text, re.I)
                 and re.search(r"\b(?:gakkumdu|penyidik|klarifikasi)\b",
-                              content, re.I)
+                              text, re.I)
                 and not re.search(
                     r"\b(?:pilkada|pemilihan\s+(?:bupati|gubernur|wali\s+kota))\b",
-                    content, re.I))
+                    text, re.I))
 
         existing_case = next((row for row in eligible
                               if is_national_case(row)), None)
         if existing_case is not None:
-            # Keep verified national evidence early in the model packet.
+            existing_case["ai6_verified_pemilu_case"] = True
             eligible.remove(existing_case)
             eligible.insert(1 if primary_pdf_read == "READ" else 0,
                             existing_case)
+            national_case_source_id = existing_case["id"]
             pemilu_case_read = "EXISTING_READ"
-        elif len(eligible) < 34:
+        else:
             pemilu_case_read = "UNAVAILABLE"
-            url = ("https://sumenep.bawaslu.go.id/index.php/berita/"
-                   "bawaslu-sumenep-teruskan-laporan-dugaaan-tindak-pidana-"
-                   "pemilu-ke-tingkat-penyidik-di")
-            try:
-                from app.unified_ai.web import read_page
-                case = read_page({
-                    "url": url,
-                    "title": "Bawaslu Sumenep meneruskan perkara Pemilu 2024",
-                    "snippet": "",
-                })
-                if is_national_case(case):
-                    case["id"] = next(
-                        "WEB-AI6-PEMILU-CASE-" + str(i)
-                        for i in range(1, 100)
-                        if "WEB-AI6-PEMILU-CASE-" + str(i) not in seen)
-                    case["consulted_at"] = as_of
-                    eligible.insert(1 if primary_pdf_read == "READ" else 0,
-                                    case)
-                    seen.add(case["id"])
-                    pemilu_case_read = "READ"
-            except Exception:
-                pemilu_case_read = "UNAVAILABLE"
+            case_urls = (
+                (
+                    "https://sumenep.bawaslu.go.id/index.php/berita/"
+                    "bawaslu-sumenep-teruskan-laporan-dugaaan-tindak-pidana-"
+                    "pemilu-ke-tingkat-penyidik-di",
+                    "Bawaslu Sumenep: penerusan dugaan pidana Pemilu 2024",
+                    "SUMENEP",
+                ),
+                (
+                    "https://sumsel.bawaslu.go.id/berita/"
+                    "gakkumdu-sumsel-keputusan-perkara-kades-di-oi-"
+                    "hasil-pembahasan-bersama",
+                    "Bawaslu Sumsel: pembahasan perkara pidana Pemilu 2024",
+                    "SUMSEL",
+                ),
+            )
+            known_case_urls = {
+                str(s.get("resolved_url") or s.get("url") or "").split("#")[0]
+                for s in eligible
+            }
+            for url, title, key in case_urls:
+                if url in known_case_urls:
+                    pemilu_case_probes.append({"case": key,
+                                              "result": "ALREADY_DISCOVERED"})
+                    continue
+                try:
+                    from app.unified_ai.web import read_page
+                    read = read_page({
+                        "url": url, "title": title, "snippet": "",
+                    })
+                    if is_national_case(read):
+                        case = dict(read)
+                        case["id"] = next(
+                            "WEB-AI6-PEMILU-CASE-" + str(i)
+                            for i in range(1, 100)
+                            if "WEB-AI6-PEMILU-CASE-" + str(i) not in seen)
+                        case["consulted_at"] = as_of
+                        case["ai6_verified_pemilu_case"] = True
+                        case["basis"] = "LIVE_READ_OFFICIAL_PEMILU_CASE"
+                        eligible.insert(1 if primary_pdf_read == "READ" else 0,
+                                        case)
+                        seen.add(case["id"])
+                        national_case_source_id = case["id"]
+                        pemilu_case_read = "READ"
+                        pemilu_case_probes.append({"case": key,
+                                                  "result": "READ_ELIGIBLE"})
+                        # The Research Trail and model packet have a bounded
+                        # source cap; keep verified priority sources at front.
+                        eligible = eligible[:34]
+                        break
+                    status = (str(read.get("read_status") or "UNAVAILABLE")
+                              if isinstance(read, dict) else "UNAVAILABLE")
+                    pemilu_case_probes.append({
+                        "case": key, "result": "REJECTED_" + status[:24]})
+                except Exception:
+                    pemilu_case_probes.append({"case": key,
+                                              "result": "READER_FAILED"})
     result["ai6_direct_pemilu_case_read"] = pemilu_case_read
+    result["ai6_pemilu_case_probes"] = pemilu_case_probes
+    result["ai6_priority_pemilu_case_id"] = national_case_source_id
     result["country_coverage"] = country_coverage(query, eligible)
     result["legal_evidence"] = {
         "requested": is_legal_request(query),

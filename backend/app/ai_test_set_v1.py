@@ -41,6 +41,7 @@ DATASET_ID = "BAWASLU_AI_TEST_SET_V1"
 DATASETS = {
     "BAWASLU_AI_TEST_SET_V1": "ai_test_set_v1_dataset.json",
     "BAWASLU_AI_TEST_SET_V2": "ai_test_set_v2_dataset.json",
+    "BAWASLU_AI_TEST_SET_V3": "ai_test_set_v3_dataset.json",
 }
 MAX_CALLS_PER_RUN = 5
 AUDIT_KIND = "AI_TEST_SET"
@@ -282,7 +283,7 @@ def compare(test, expected, payload):
             "should_be_unknown": [r["actual"] for r in mismatched if r["dimension"] == "unknown"]}
 
 
-def build_report(comparisons, failures=None):
+def build_report(comparisons, failures=None, results=None):
     """Deterministic round report. Suggestions need developer approval before use."""
     totals = {}
     for comparison in comparisons:
@@ -291,7 +292,37 @@ def build_report(comparisons, failures=None):
             bucket["match" if row["status"] == "MATCH" else "mismatch"] += 1
     weak = [{"dimension": name, "match": counts["match"], "mismatch": counts["mismatch"]}
             for name, counts in totals.items() if counts["mismatch"]]
+    results = results or []
+    completed = [row for row in results if row.get("status") == "OK"]
+    failed = [row for row in results if row.get("status") != "OK"]
+    relevance = {"correct": 0, "false_positive": 0, "false_negative": 0}
+    for comparison in comparisons:
+        row = next((r for r in comparison["dimensions"] if r["dimension"] == "relevance"), None)
+        if row is None:
+            continue
+        if row["status"] == "MATCH":
+            relevance["correct"] += 1
+        elif "IRRELEVANT" in row["expected"] and row["actual"] == "RELEVANT":
+            relevance["false_positive"] += 1
+        elif "RELEVANT" in row["expected"] and row["actual"] == "IRRELEVANT":
+            relevance["false_negative"] += 1
+    evidence = {"supported": 0, "unsupported": 0}
+    for comparison in comparisons:
+        row = next((r for r in comparison["dimensions"] if r["dimension"] == "evidence"), None)
+        if row is not None:
+            evidence["unsupported" if row["actual"] == "UNSUPPORTED" else "supported"] += 1
+    metrics = {"structured_output": {"valid": len(completed), "invalid": len(failed),
+                                     "first_attempt": sum(1 for r in completed
+                                                          if (r.get("attempts") or 0) <= 1)},
+               "relevance": relevance,
+               "evidence_support": evidence,
+               "critical_omissions": [{"test_key": r["test_key"],
+                                       "reason": r.get("error") or "not assessed"}
+                                      for r in failed],
+               "invented_information": [{"test_key": c["test_key"], "fields": c["should_be_unknown"]}
+                                        for c in comparisons if c["should_be_unknown"]]}
     return {"dimension_totals": totals,
+            "metrics": metrics,
             "recurring_weaknesses": weak,
             "correct": [{"test_key": c["test_key"], "dimensions": c["correct"]}
                         for c in comparisons if c["correct"]],
@@ -535,7 +566,11 @@ def run_test_set(db, user, body, send_factory=None):
               "FAILED" if not comparisons else "PARTIAL")
     report = build_report(comparisons,
                           [{"test_key": row["test_key"], "error": row["error"]}
-                           for row in results if row["status"] != "OK"])
+                           for row in results if row["status"] != "OK"],
+                          results)
+    completed_at = datetime.utcnow()
+    report["usage"] = usage
+    report["duration_seconds"] = round((completed_at - started).total_seconds(), 1)
     version = 1 + (db.query(AITestSetRun)
                    .filter(AITestSetRun.dataset_id == body.dataset_id).count())
     run = AITestSetRun(dataset_id=body.dataset_id, run_version=version, contract=CONTRACT,
@@ -545,7 +580,7 @@ def run_test_set(db, user, body, send_factory=None):
                        comparison_json=json.dumps(comparisons, ensure_ascii=False),
                        report_json=json.dumps(report, ensure_ascii=False),
                        actor_id=str(user.id), actor_name=getattr(user, "email", "") or "",
-                       started_at=started, completed_at=datetime.utcnow())
+                       started_at=started, completed_at=completed_at)
     db.add(run)
     db.commit()
     return {"dataset_id": body.dataset_id, "run_version": version, "status": status,

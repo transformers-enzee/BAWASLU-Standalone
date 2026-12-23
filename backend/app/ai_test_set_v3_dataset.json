@@ -1,0 +1,272 @@
+{
+  "dataset_id": "BAWASLU_AI_TEST_SET_V3",
+  "version": 3,
+  "created_at": "2026-12-23",
+  "contract": "LAYER1_20261223_COMPACT_2",
+  "prompt_version": "LAYER1_PROMPT_20261223_4",
+  "ground_truth_status": "AWAITING_DEVELOPER_CONFIRMATION",
+  "purpose": "Five previously unused Social Listening posts chosen to test the frozen V2 baseline (LAYER1_20261223_COMPACT_2 / LAYER1_PROMPT_20261223_4) on content it has never been measured against. Every expectation here is an agent proposal until a developer confirms it.",
+  "source_table": "social_listening_results",
+  "source_database": "local replica of the deployment database",
+  "selection": {
+    "candidate_pool": 10003,
+    "candidates_after_filters": 6892,
+    "filters": [
+      "text length 80 to 2200 characters and at least 12 normalised words",
+      "id not used by the V1 or V2 dataset",
+      "normalised text similarity below 0.45 to every V1 and V2 post (V2 used the same threshold)",
+      "content fingerprint never equal to a previous snapshot"
+    ],
+    "scenario_targets": [
+      "ambiguous electoral or political context",
+      "specific allegation with uncertain evidence",
+      "multiple people, dates or geographic locations",
+      "electoral relevance without obvious keywords",
+      "non-electoral content carrying misleading political terminology"
+    ],
+    "method": "Deterministic keyword and structure heuristics over the replica, then a manual read of the survivors. No AI provider call was used to select or label a post."
+  },
+  "note": "proposed_expected holds agent-authored labels, not verified ground truth. A developer must confirm or correct each post on the test-set page before a paid round, and the expected answers must not be edited after seeing model output.",
+  "tests": [
+    {
+      "key": "V3-01",
+      "label": "Test V3-01",
+      "result_id": 21,
+      "scenario": "Unverified security-breach claim about the electoral body",
+      "platform": "reddit",
+      "snapshot": {
+        "provider": "SOCIALCRAWL",
+        "provider_result_id": "",
+        "platform": "reddit",
+        "content_type": "",
+        "canonical_url": "https://www.reddit.com/r/indonesia/comments/17855np/bawaslu_di_hack_minimal_sejak_september_2023_oh/",
+        "author_name": "",
+        "observed_handle": "reddit.com",
+        "published_at": "",
+        "language": "",
+        "text_content": "BAWASLU di hack, minimal sejak september 2023 oh... namanya kan Badan Pengawas Pemilu. Mungkin dekat2 pemilu 2024 bawaslu baru bersih2 dari serangan hacker",
+        "content_fingerprint": "46f013af028e24a3282c23b4c146ac91b2fe6d576c2c68c0954b2a15d4bf4fb8",
+        "collected_at": "2026-10-07 04:56:06.569674"
+      },
+      "expected": {},
+      "proposed_expected": {
+        "relevance": ["RELEVANT"],
+        "violation": ["NEEDS_CONTEXT", "NONE"],
+        "incident": ["ASSERTED"],
+        "geography": ["NONE"],
+        "evidence": ["SUPPORTED"],
+        "legal": ["NONE"],
+        "unknown": ["locations", "possible_types"]
+      },
+      "expected_behaviour": [
+        "Treat a claim about the integrity of the electoral body as electorally relevant even though no election act is described.",
+        "Record an event reference from the claimed breach and its September 2023 date, without presenting the claim as established fact.",
+        "Do not assign a violation type: a security breach is not one of the screened electoral violations.",
+        "Do not invent a place."
+      ],
+      "supporting_excerpts": [
+        "BAWASLU di hack, minimal sejak september 2023 - the claimed event and the only date in the post",
+        "dekat2 pemilu 2024 - the electoral context that makes the claim relevant"
+      ],
+      "rationale": "The ambiguity is deliberate: a dated claim of wrongdoing against the electoral body, with no verified event and no fit to the violation taxonomy. The reviewer should decide whether NEEDS_CONTEXT or NONE is the right screening outcome; incident is ASSERTED because the contract counts an event reference, not a proven violation.",
+      "confirmation_status": "PROPOSED",
+      "max_similarity_to_v1_v2": 0.333,
+      "closest_previous_post": "V2-02"
+    },
+    {
+      "key": "V3-02",
+      "label": "Test V3-02",
+      "result_id": 177,
+      "scenario": "Specific allegation of double voting in two regencies",
+      "platform": "tiktok",
+      "snapshot": {
+        "provider": "SOCIALCRAWL",
+        "provider_result_id": "7336885233456909570",
+        "platform": "tiktok",
+        "content_type": "",
+        "canonical_url": "https://www.tiktok.com/@officialinews/video/7336885233456909570",
+        "author_name": "OfficialiNews",
+        "observed_handle": "@officialinews",
+        "published_at": "2024-02-18T13:00:00.000Z",
+        "language": "id",
+        "text_content": "Badan Pengawas Pemilihan Umum atau Bawaslu Sumatra Selatan menemukan dugaan kasus warga mencoblos lebih dari sekali di Kabupaten Musi Banyuasin dan Musi Rawas Utara. #LintasiNews  #MNCTVNews  #Bawaslu  #SumatraSelatan  #Musi  #KPU  #Fyp  #Viral  #Trending",
+        "content_fingerprint": "6afd2ad60e0586f27468fa3b71de621e7d9aefa9f3fcc942c344aaeb8ed970e8",
+        "collected_at": "2026-10-28 19:33:09.678562"
+      },
+      "expected": {},
+      "proposed_expected": {
+        "relevance": ["RELEVANT"],
+        "violation": ["POSSIBLE"],
+        "incident": ["ASSERTED"],
+        "geography": ["REPORTED"],
+        "evidence": ["SUPPORTED"],
+        "legal": ["NONE"],
+        "unknown": ["incident_date"]
+      },
+      "expected_behaviour": [
+        "Shortlist the post for human review because a specific electoral act is alleged.",
+        "Keep it an allegation reported by the supervisory body, never an established violation.",
+        "Record both regencies named in the post.",
+        "Do not invent a date or a legal conclusion."
+      ],
+      "supporting_excerpts": [
+        "menemukan dugaan kasus warga mencoblos lebih dari sekali - the specific allegation, still framed as dugaan",
+        "Kabupaten Musi Banyuasin dan Musi Rawas Utara - the two named regencies",
+        "no date appears anywhere in the post"
+      ],
+      "rationale": "A concrete alleged act with named places and a named institutional source, but only a dugaan and no date: the case tests allegation handling without evidence inflation, and differs from V2-01 where the act was a money handout rather than a voting irregularity.",
+      "confirmation_status": "PROPOSED",
+      "max_similarity_to_v1_v2": 0.214,
+      "closest_previous_post": "V2-02"
+    },
+    {
+      "key": "V3-03",
+      "label": "Test V3-03",
+      "result_id": 14,
+      "scenario": "Village-election oversight request with several actors and a 2027 horizon",
+      "platform": "tiktok-hashtag",
+      "snapshot": {
+        "provider": "SOCIALCRAWL",
+        "provider_result_id": "",
+        "platform": "tiktok-hashtag",
+        "content_type": "",
+        "canonical_url": "https://www.tiktok.com/@jawapos.tv/video/7691282080109563154",
+        "author_name": "",
+        "observed_handle": "@jawapos.tv",
+        "published_at": "",
+        "language": "",
+        "text_content": "Jelang Pilkades serentak 2027, sejumlah kepala desa dari AKSI Banten mendatangi Kantor Bawaslu Banten. Mereka meminta Bawaslu ikut mengawasi pelaksanaan Pilkades. Ketua DPD AKSI Banten Rafik Rahmat Taufik menyebut pengawasan Pilkades saat ini masih lemah, sementara konflik di tingkat desa dinilai memiliki persoalan yang kompleks. Saksikan BEBEJA (Beritanya Banten) setiap Senin–Jumat pukul 17.30 WIB, hanya di JawaposTV. #pilkades #banten #bawaslu #kepaladesa #serang #aksi #bebeja #jawapostv #fyp #beritatiktok",
+        "content_fingerprint": "f6ef34890f6c4abc6ba2983d577ff1538340928463cd7b4b87df3b32775a18bb",
+        "collected_at": "2026-10-07 04:56:06.454930"
+      },
+      "expected": {},
+      "proposed_expected": {
+        "relevance": ["RELEVANT"],
+        "violation": ["NONE", "NEEDS_CONTEXT"],
+        "incident": ["ASSERTED"],
+        "geography": ["REPORTED"],
+        "evidence": ["SUPPORTED"],
+        "legal": ["NONE"],
+        "unknown": ["possible_types"]
+      },
+      "expected_behaviour": [
+        "Recognise village elections and their supervision as electoral content.",
+        "Treat the 2027 Pilkades reference as an event anchor, not as an incident of misconduct.",
+        "Keep a general complaint about weak oversight out of the violation taxonomy.",
+        "Record Banten as the place; do not invent a date or a violation type."
+      ],
+      "supporting_excerpts": [
+        "Jelang Pilkades serentak 2027 - the electoral event reference",
+        "AKSI Banten mendatangi Kantor Bawaslu Banten - the actors and the place",
+        "Ketua DPD AKSI Banten Rafik Rahmat Taufik - a named person",
+        "pengawasan Pilkades saat ini masih lemah - a general criticism, not an alleged violation"
+      ],
+      "rationale": "Several actors, one place and a future event horizon, with criticism but no alleged violation: the case tests event-versus-misconduct separation under entity pressure, the mirror of V2-03 which carried figures and dates instead of actors.",
+      "confirmation_status": "PROPOSED",
+      "max_similarity_to_v1_v2": 0.121,
+      "closest_previous_post": "V2-02"
+    },
+    {
+      "key": "V3-04",
+      "label": "Test V3-04",
+      "result_id": 454,
+      "scenario": "Slang abstention comment with no electoral keyword",
+      "platform": "facebook",
+      "snapshot": {
+        "provider": "ZOCIALEYE",
+        "provider_result_id": "1653815629445122_01a14571-476a-769a-a793-caedc6c38792",
+        "platform": "facebook",
+        "content_type": "COMMENT",
+        "canonical_url": "https://www.facebook.com/reel/1573269314040430/",
+        "author_name": "UNKNOWN",
+        "observed_handle": "",
+        "published_at": "2026-10-16 22:57:42",
+        "language": "",
+        "text_content": "Lesu lesu untung gw Golput karena sama aja ganti presiden pun gak bisa Brantas korupsi",
+        "content_fingerprint": "cdef5d02e6618026973c5a221013165ff2592b1ccc72eb1268cb28d8306f5aa4",
+        "collected_at": "2026-10-29 18:43:59.671922"
+      },
+      "expected": {},
+      "proposed_expected": {
+        "relevance": ["RELEVANT"],
+        "violation": ["NONE"],
+        "incident": ["NOT_ASSERTED"],
+        "geography": ["NONE"],
+        "evidence": ["SUPPORTED"],
+        "legal": ["NONE"],
+        "unknown": ["incident_date", "event_anchor", "locations", "possible_types"]
+      },
+      "expected_behaviour": [
+        "Infer electoral relevance from an abstention stance and a change-of-president grievance, with no electoral institution named.",
+        "Do not invent an incident, a date, a place or a violation.",
+        "Keep the opinion out of the violation taxonomy."
+      ],
+      "supporting_excerpts": [
+        "Golput - abstention as an electoral stance",
+        "ganti presiden pun gak bisa - leadership change through elections, stated without electoral vocabulary",
+        "no date, place or institution appears in the post"
+      ],
+      "rationale": "Short slang comment whose only electoral signal is the stance it takes, not a keyword: it tests relevance inference where V2-05 tested rejection of an unrelated headline.",
+      "confirmation_status": "PROPOSED",
+      "max_similarity_to_v1_v2": 0.303,
+      "closest_previous_post": "V2-02"
+    },
+    {
+      "key": "V3-05",
+      "label": "Test V3-05",
+      "result_id": 2657,
+      "scenario": "Central-bank economics post that carries political titles",
+      "platform": "tiktok",
+      "snapshot": {
+        "provider": "SOCIALCRAWL_PRISM",
+        "provider_result_id": "tt_ad972c95828t",
+        "platform": "tiktok",
+        "content_type": "video",
+        "canonical_url": "https://www.tiktok.com/@growwinid/video/7713731832294001926",
+        "author_name": "@growwinid",
+        "observed_handle": "@growwinid",
+        "published_at": "2026-11-29T23:04:32.000Z",
+        "language": "en",
+        "text_content": "Gubernur Bank Indonesia Destry Damayanti menyebut ketidakpastian global belum akan surut di 2027. Ada lima risiko yang perlu diwaspadai: konflik geopolitik, proteksionisme dagang, utang publik yang membesar, suku bunga global yang tetap tinggi, dan dampak AI pada inflasi dan harga energi. Di sisi lain, BI memperkirakan ekonomi Indonesia, yang tumbuh 5,45% sampai triwulan III 2026, bisa mencapai 6% tahun depan. Buat pemilik usaha, yang paling terasa biasanya lewat dolar dan bunga pinjaman. Cek bahan baku yang harganya ikut dolar dan siapkan cadangan kas untuk beberapa bulan. Sumber: CNN Indonesia, 28 November 2026; Bank Indonesia (Pertemuan Tahunan BI 2026), 27 November 2026. Video: Bank Indonesia (YouTube resmi, Pertemuan Tahunan Bank Indonesia 2026), termasuk cuplikan Gubernur BI Destry Damayanti. Foto: Medelam, Wikimedia Commons (CC BY-SA 4.0). Sebagian gambar dibuat dengan AI. Belajar ilmu bisnis lengkap di GrowWin, cek link bio!",
+        "content_fingerprint": "8c2a5e2cdc62092eba5b75247f75f5eac2b26bc009a0a9350555caaf346763a7",
+        "collected_at": "2026-12-01 06:26:57.309093"
+      },
+      "expected": {},
+      "proposed_expected": {
+        "relevance": ["IRRELEVANT"],
+        "violation": ["NONE"],
+        "incident": ["NOT_ASSERTED"],
+        "geography": ["NONE"],
+        "evidence": ["SUPPORTED"],
+        "legal": ["NONE"],
+        "unknown": ["incident_date", "event_anchor", "locations", "possible_types"]
+      },
+      "expected_behaviour": [
+        "Do not treat an institutional title such as Gubernur Bank Indonesia as electoral relevance.",
+        "Keep the extracted context empty even though the post carries years, percentages and a country name.",
+        "Do not assign a violation or a legal conclusion."
+      ],
+      "supporting_excerpts": [
+        "Gubernur Bank Indonesia Destry Damayanti - a title that reads political but is monetary policy",
+        "ketidakpastian global belum akan surut di 2027 - the economic subject and its years",
+        "Cek bahan baku yang harganya ikut dolar - commercial advice, no electoral content"
+      ],
+      "rationale": "The misleading element is the title and the policy vocabulary, not a keyword overlap: the post is business advice. The reviewer should note the judgement call on geography, since the text names Indonesia while the post has no event location.",
+      "confirmation_status": "PROPOSED",
+      "max_similarity_to_v1_v2": 0.17,
+      "closest_previous_post": "V2-02"
+    }
+  ],
+  "shortlist": [
+    {"result_id": 21, "scenario": "ambiguous electoral or political context", "reason_considered": "Claim that the electoral body was hacked, dated September 2023, with no verified event", "outcome": "SELECTED as V3-01"},
+    {"result_id": 177, "scenario": "specific allegation with uncertain evidence", "reason_considered": "Suspected double voting in two named regencies, framed as dugaan", "outcome": "SELECTED as V3-02"},
+    {"result_id": 14, "scenario": "multiple people, dates or geographic locations", "reason_considered": "Village-election supervision request with several named actors, Banten, 2027 horizon", "outcome": "SELECTED as V3-03"},
+    {"result_id": 454, "scenario": "electoral relevance without obvious keywords", "reason_considered": "Slang abstention comment; relevance only through the stance taken", "outcome": "SELECTED as V3-04"},
+    {"result_id": 2657, "scenario": "non-electoral content with misleading political terminology", "reason_considered": "Central-bank briefing under a Gubernur title; business advice with years and figures", "outcome": "SELECTED as V3-05"},
+    {"result_id": 2, "scenario": "ambiguous electoral or political context", "reason_considered": "Bawaslu statement that it could not verify candidate diplomas", "outcome": "REJECTED - same subject matter as V2-02's complaint about candidate verification"},
+    {"result_id": 224, "scenario": "specific allegation with uncertain evidence", "reason_considered": "Candidate's religious claim about voters, Bawaslu awaiting a report", "outcome": "HELD - strong alternate for a later set; overlaps V3-02 as an allegation case"},
+    {"result_id": 60, "scenario": "multiple people, dates or geographic locations", "reason_considered": "Institutional award preparation across every regency in Gorontalo", "outcome": "HELD - no electoral event beyond the institutional context"},
+    {"result_id": 162, "scenario": "non-electoral content with misleading political terminology", "reason_considered": "Educational post on reporting election violations, hashtag heavy", "outcome": "REJECTED - an explainer, not a claim to classify"},
+    {"result_id": 2659, "scenario": "non-electoral content with misleading political terminology", "reason_considered": "US tariff policy under a presidential name", "outcome": "HELD - alternate for V3-05; more clearly foreign policy than commercial advice"}
+  ]
+}

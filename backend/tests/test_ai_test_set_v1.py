@@ -126,6 +126,55 @@ def test_report_lists_recurring_weakness_and_requires_approval():
     assert report["suggestions"][0]["requires_developer_approval"] is True
 
 
+def test_report_metrics_count_structured_output_and_relevance_errors():
+    def row(dimension, expected, actual):
+        return {"dimension": dimension, "expected": expected, "actual": actual,
+                "status": "MATCH" if actual in expected else "MISMATCH"}
+
+    comparisons = [
+        {"test_key": "A", "scenario": "", "result_id": 1,
+         "dimensions": [row("relevance", ["RELEVANT"], "IRRELEVANT"),
+                        row("evidence", ["SUPPORTED"], "SUPPORTED")],
+         "actual": {"unsupported_quotes": []}, "matched": 1, "mismatched": 1,
+         "correct": ["evidence"], "incorrect": ["relevance"], "unsupported": [],
+         "should_be_unknown": []},
+        {"test_key": "B", "scenario": "", "result_id": 2,
+         "dimensions": [row("relevance", ["IRRELEVANT"], "RELEVANT"),
+                        row("evidence", ["SUPPORTED"], "UNSUPPORTED"),
+                        {"dimension": "unknown", "expected": ["locations"],
+                         "actual": ["locations"], "status": "MISMATCH"}],
+         "actual": {"unsupported_quotes": ["di Jakarta"]}, "matched": 0, "mismatched": 3,
+         "correct": [], "incorrect": ["relevance", "evidence", "unknown"],
+         "unsupported": ["di Jakarta"], "should_be_unknown": [["locations"]]},
+    ]
+    results = [{"test_key": "A", "status": "OK", "attempts": 1},
+               {"test_key": "B", "status": "OK", "attempts": 2},
+               {"test_key": "C", "status": "FAILED", "attempts": 1, "error": "schema"}]
+    report = ts.build_report(comparisons, [{"test_key": "C", "error": "schema"}], results)
+    metrics = report["metrics"]
+    assert metrics["structured_output"] == {"valid": 2, "invalid": 1, "first_attempt": 1}
+    assert metrics["relevance"] == {"correct": 0, "false_positive": 1, "false_negative": 1}
+    assert metrics["evidence_support"] == {"supported": 1, "unsupported": 1}
+    assert metrics["critical_omissions"] == [{"test_key": "C", "reason": "schema"}]
+    assert metrics["invented_information"] == [{"test_key": "B", "fields": [["locations"]]}]
+
+
+def test_v3_dataset_proposes_without_confirming_anything():
+    v3 = ts.load_dataset("BAWASLU_AI_TEST_SET_V3")
+    assert v3["dataset_id"] == "BAWASLU_AI_TEST_SET_V3"
+    assert len(v3["tests"]) == 5
+    assert v3["ground_truth_status"] == "AWAITING_DEVELOPER_CONFIRMATION"
+    assert {t["key"] for t in v3["tests"]} == {"V3-01", "V3-02", "V3-03", "V3-04", "V3-05"}
+    for test in v3["tests"]:
+        assert test["expected"] == {}
+        assert test["confirmation_status"] == "PROPOSED"
+        assert test["proposed_expected"]["relevance"]
+        assert test["snapshot"]["text_content"].strip()
+    v1_ids = {t["result_id"] for t in ts.load_dataset("BAWASLU_AI_TEST_SET_V1")["tests"]}
+    v2_ids = {t["result_id"] for t in ts.load_dataset("BAWASLU_AI_TEST_SET_V2")["tests"]}
+    assert not ({t["result_id"] for t in v3["tests"]} & (v1_ids | v2_ids))
+
+
 def test_v2_dataset_is_frozen_apart_from_v1():
     v1 = ts.load_dataset("BAWASLU_AI_TEST_SET_V1")
     v2 = ts.load_dataset("BAWASLU_AI_TEST_SET_V2")

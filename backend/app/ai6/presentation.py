@@ -6,6 +6,7 @@ No independent evidence is created here and no model setting is changed.
 import re
 
 from .quality import COMPARISON, compared_countries, is_legal_request
+from .context import is_plenary_followup
 
 BRIEF = re.compile(
     r"\b(?:briefly|concise|in one sentence|short answer|in a nutshell|"
@@ -45,7 +46,9 @@ def build_contract(question, history=(), dimensions=()):
     """
     question = str(question or "")
     has_prior = bool(history)
-    followup = has_prior and bool(EXPLAIN_MORE.search(question))
+    plenary_comparison = is_plenary_followup(question)
+    followup = has_prior and bool(
+        EXPLAIN_MORE.search(question) or plenary_comparison)
     comparison = bool(COMPARISON.search(question))
     legal = is_legal_request(question)
     process = bool(PROCESS.search(question))
@@ -119,6 +122,23 @@ def build_contract(question, history=(), dimensions=()):
             "show who verifies evidence and who can take lawful action.",
             "Use a short concrete example only if it clarifies how a stage "
             "works; distinguish illustrative examples from real cases.",
+        ])
+    if plenary_comparison:
+        instructions.extend([
+            "The user asks for a side-by-side comparison of two distinct "
+            "plenary decisions. Give BOTH stages substantive explanations: "
+            "function, timing relative to registration/clarification, "
+            "evidence examined and legally supported possible outcomes. "
+            "A comparison table may follow but must not replace those details.",
+            "When the READ primary law is supplied, cite Article 16(2) "
+            "for the initial assessment plenary, Article 36(3) for "
+            "the later kajian plenary, Article 37 for categories, and "
+            "Articles 48(2) or 49(2) ONLY for their particular decisions. "
+            "Do NOT claim Articles 48/49 govern every case type.",
+            "Do not confuse the kajian awal deadline with a fixed deadline "
+            "for the later plenary. Attribute any period ONLY when present "
+            "in the cited READ source. Preserve prior context without "
+            "treating an earlier assistant answer as legal evidence.",
         ])
     if case_lifecycle:
         instructions.extend([

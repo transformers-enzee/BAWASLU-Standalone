@@ -146,7 +146,17 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  const chart=dash.getByTestId('candidate-trend-chart');
  await expect(chart.getByTestId('candidate-sentiment-zone-positive')).toBeVisible();
  await expect(chart.getByTestId('candidate-sentiment-zone-negative')).toBeVisible();
- await expect(chart.getByTestId('candidate-sentiment-zero-baseline')).toBeVisible();
+ const zeroLine=chart.getByTestId('candidate-sentiment-zero-baseline');
+ await expect(zeroLine).toHaveCount(1);
+ await expect(zeroLine).toHaveAttribute('stroke','#718096');
+ // An SVG <line> has a zero-height bounding box in Chromium and must not
+ // be checked using Playwright's toBeVisible() assertion.
+ const zeroLineGeometry=await zeroLine.evaluate(line=>{
+  const x1=Number(line.getAttribute('x1')),x2=Number(line.getAttribute('x2'));
+  const y1=Number(line.getAttribute('y1')),y2=Number(line.getAttribute('y2'));
+  return x2>x1&&y1===y2&&Number(line.getAttribute('stroke-width'))>0;
+ });
+ expect(zeroLineGeometry).toBe(true);
  const baselineOverBars=await chart.getByTestId('candidate-sentiment-zero-baseline').evaluate(line=>{
   const bar=line.ownerSVGElement?.querySelector('[data-testid="candidate-net-sentiment-bar"]');
   return Boolean(bar&&(bar.compareDocumentPosition(line)&Node.DOCUMENT_POSITION_FOLLOWING));

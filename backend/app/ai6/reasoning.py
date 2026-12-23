@@ -6,6 +6,7 @@ the BAWASLU topic. Retry once on a strongly detected wrong-language draft.
 import json
 
 from .language import preferred_language, strongly_mismatched
+from . import verification
 
 
 def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
@@ -30,7 +31,19 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "BAWASLU terminology or previous chat turns. Keep source names "
         "and direct quotations in their original language when necessary. "
         "If the latest question requests translation, follow its stated "
-        "target language, not the language of the question itself."
+        "target language, not the language of the question itself. "
+        "For LEGAL questions, separate duties, legal powers and obligations; "
+        "give exact articles and amendments ONLY when the READ primary legal "
+        "text supports them. Agency overviews and news are not substitutes "
+        "for the enacted text. Separate Pemilu and Pilkada jurisdictions. "
+        "State when an exact provision, amendment or court ruling cannot "
+        "be verified from readable primary sources. Never invent legal "
+        "articles, dates, courts or authority. For COUNTRY COMPARISONS, "
+        "address every named location with substantive supported evidence; "
+        "where a location still lacks readable evidence, disclose that "
+        "specific limitation rather than inventing a comparison. "
+        "Place exact eligible citations next to the claims they support, "
+        "including legal and numerical claims, not solely in a sources list."
     )
     context = {
         "user_request": cfg["question"], "today_indonesia": cfg["today"],
@@ -40,6 +53,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "requested_dimensions": cfg.get("research_dimensions", []),
         "dimension_coverage": cfg.get("research_coverage", []),
         "comparative_coverage": cfg.get("comparative_coverage"),
+        "country_coverage": cfg.get("country_coverage", {}),
+        "primary_legal_evidence_status": cfg.get("legal_evidence", {}),
         "requested_evidence_type": cfg.get("evidence_intent", "GENERAL"),
         "response_language_required": language,
         "prior_conversation_not_independent_evidence": list(history)[-7:],
@@ -93,7 +108,58 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 raw, status = parse_response(revised)
                 if status != "COMPLETE" or strongly_mismatched(raw, language):
                     return None, "MODEL_LANGUAGE_MISMATCH"
-        return engine.sanitize(raw, sources, cfg, web_status), "COMPLETE"
+        clean = engine.sanitize(raw, sources, cfg, web_status)
+        if cfg.get("source_support_audit_required") and sources:
+            report = verification.review(
+                clean, sources, cfg["question"], key, model, base)
+            cfg["source_verification"] = report
+            if report["status"] in ("UNSUPPORTED_CLAIMS",
+                                    "NO_CITED_CLAIMS",
+                                    "NO_READABLE_CITED_SOURCE"):
+                # One evidence-grounded correction attempt, not a new search.
+                # Never use the earlier answer as independent evidence.
+                correction = {
+                    **context,
+                    "draft_to_correct_not_evidence": clean,
+                    "independent_source_audit": report,
+                    "correction_instruction": (
+                        "Rewrite the ENTIRE answer in " + language +
+                        " using only the readable public source passages. "
+                        "Remove or qualify unsupported claims and wrong "
+                        "jurisdiction, article, period, number or attribution. "
+                        "Every externally sourced material factual assertion "
+                        "must have an exact eligible citation beside it. "
+                        "Do not fabricate URLs, source IDs, article numbers "
+                        "or fresh information. Keep substantial supported "
+                        "explanations and all requested question parts. "
+                        "Output the required JSON schema."),
+                }
+                corrected_request = {**request, "input": [
+                    request["input"][0],
+                    {"role": "user", "content": json.dumps(
+                        correction, ensure_ascii=False)},
+                ]}
+                revised = client.post(
+                    base.rstrip("/") + "/responses",
+                    json=corrected_request,
+                    headers={"Authorization": "Bearer " + key,
+                             "Content-Type": "application/json"})
+                revised_raw, revised_status = parse_response(revised)
+                if (revised_status != "COMPLETE"
+                        or strongly_mismatched(revised_raw, language)):
+                    return None, "MODEL_SOURCE_CORRECTION_FAILED"
+                clean = engine.sanitize(revised_raw, sources, cfg, web_status)
+                checked = verification.review(
+                    clean, sources, cfg["question"], key, model, base)
+                cfg["source_verification"] = {
+                    **checked, "correction_attempted": True}
+                if checked["status"] in (
+                        "UNSUPPORTED_CLAIMS", "NO_CITED_CLAIMS",
+                        "NO_READABLE_CITED_SOURCE", "AUDIT_UNAVAILABLE"):
+                    # Fail closed rather than deliver a claim known to lack
+                    # source support after one correction attempt.
+                    return None, "MODEL_SOURCE_SUPPORT_UNVERIFIED"
+        return clean, "COMPLETE"
     except httpx.TimeoutException:
         return None, "MODEL_TIMEOUT"
     except httpx.HTTPError:

@@ -65,6 +65,9 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     cfg["research_dimensions"] = public.get("dimensions", [])
     cfg["research_coverage"] = public.get("coverage", [])
     cfg["comparative_coverage"] = public.get("comparative_coverage")
+    cfg["country_coverage"] = public.get("country_coverage", {})
+    cfg["legal_evidence"] = public.get("legal_evidence", {})
+    cfg["source_support_audit_required"] = synthesizer is None and search and bool(sources)
     cfg["recent"] = cfg["recent"] or bool(ai5_web.needs_recent(cfg["question"]))
     status = "CURRENT_EVIDENCE_UNAVAILABLE" if cfg["recent"] and not sources else ""
     answer = None
@@ -78,6 +81,10 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
                 "source_mode": "WEB_ONLY", "answer": answer,
                 "research_status": public.get("status"), "synthesis_status": status,
                 "sources": [{k: v for k, v in s.items() if k != "excerpt"} for s in sources],
+                "country_coverage": cfg.get("country_coverage", {}),
+                "legal_evidence": cfg.get("legal_evidence", {}),
+                "source_verification": cfg.get("source_verification", {
+                    "status": "NOT_RUN"}),
                 "actions_executed": False, "save_status": "NOT_SAVED"}
     if status != "COMPLETE" or not isinstance(answer, dict):
         return response

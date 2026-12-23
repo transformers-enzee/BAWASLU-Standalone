@@ -229,14 +229,23 @@ export default function CandidateIntelligence(){
   <Section number="01" title={t.trend} description={t.trendDescription} action={<button type="button" disabled={pending||registryLoading} onClick={()=>setRefreshKey(k=>k+1)} className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 disabled:opacity-50"><RotateCcw size={13}/>{t.refresh}</button>}>
    <div className="space-y-2.5 px-4 py-4 sm:px-5" data-testid="candidate-trend-prototype">
     <div className="flex flex-wrap items-end justify-between gap-3">
-     <label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><span>{t.metric}</span><select aria-label={t.metric} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs" value={metric} onChange={e=>{const next=e.target.value;setMetric(next);if(next!=='sentiment')setVolumeMetric(next);else setSelected('all');setPickedDate(null);setSentimentSelection(null)}}>
+     <label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><span>{t.metric}</span><select aria-label={t.metric} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs" value={metric} onChange={e=>{const next=e.target.value;setMetric(next);if(next!=='sentiment')setVolumeMetric(next);setPickedDate(null);setSentimentSelection(null)}}>
       <option value="mentions">{t.mentions}</option><option value="engagement">{t.engagement}</option><option value="sentiment">{t.sentiment}</option>
      </select></label>
-
+     {metric==='sentiment'&&<label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+      <span>{t.chooseSentimentCandidate}</span>
+      <select aria-label={t.chooseSentimentCandidate}
+       className="h-9 max-w-[240px] rounded-md border border-slate-300 bg-white px-2 text-xs"
+       value={available} onChange={e=>selectCandidate(e.target.value)}>
+       <option value="all">{t.allCandidates}</option>
+       {byCandidate.filter(c=>!c.missing).map(c=><option key={c.id} value={String(c.id)}>{c.name}</option>)}
+      </select>
+     </label>}
     </div>
     {metric==='sentiment'?<div ref={chartContainerRef} className="relative isolate" data-testid="candidate-sentiment-chart-with-popover">
      <CandidateSentimentTrend chart={chart} t={t} formatDate={date=>formatDate(date,locale)} formatNumber={fmt} formatPercent={fmtPercent}
-      selection={activeSentimentSelection}
+      selection={activeSentimentSelection} language={language}
+      onClearSelection={()=>setSentimentSelection(null)}
       onPick={item=>setSentimentSelection(current=>current?.kind==='bar'&&current?.date===item.date&&current?.sentiment===item.sentiment?null:{...item,kind:'bar',metric:'sentiment'})}
       onPickNet={item=>setSentimentSelection(current=>current?.kind==='net'&&current?.date===item.date?null:{...item,kind:'net',metric:'sentiment'})}/>
      {activeSentimentSelection&&<CandidateSentimentEvidence

@@ -19,7 +19,6 @@
    },
    "started_at": "2026-12-23T02:17:32.549955",
    "completed_at": "2026-12-23T02:20:39.186010",
-   "actor_name": "transformers@enzee.io",
    "comparison": [
     {
      "test_key": "T01",
@@ -583,7 +582,6 @@
    },
    "started_at": "2026-12-23T02:42:34.819677",
    "completed_at": "2026-12-23T02:46:41.234719",
-   "actor_name": "transformers@enzee.io",
    "comparison": [
     {
      "test_key": "V2-02",

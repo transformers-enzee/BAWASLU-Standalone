@@ -13,8 +13,9 @@ record. Run it after every paid round:
 The export never writes to the database and never deletes anything.
 
 The repository is public, so the record keeps deterministic verdicts only: raw post
-text, model-written summaries and evidence quotes are replaced by a count. The full
-payload stays on the data volume, written by ``export_durable_history.py``.
+text, model-written summaries and evidence quotes are replaced by a count, and the
+operator's identity is left out entirely. The full payload stays on the data volume,
+written by ``export_durable_history.py``.
 """
 import json
 import os
@@ -33,12 +34,18 @@ TARGET = Path(__file__).resolve().parents[1] / "app" / "ai_test_set_run_history.
 QUOTE_KEYS = ("unsupported", "unsupported_quotes", "quote", "quotes", "summary_en",
               "summary_id", "locations", "text", "text_content")
 
+# Who ran the round is operational information, not part of the public record: the
+# run version, contract, prompt version and usage identify it well enough.
+OPERATOR_KEYS = ("actor_name", "actor_id", "actor_email")
+
 
 def scrub(value):
     """Replace quote-bearing values with a count or a presence flag."""
     if isinstance(value, dict):
         cleaned = {}
         for key, item in value.items():
+            if key in OPERATOR_KEYS:
+                continue
             if key in QUOTE_KEYS:
                 if isinstance(item, (list, dict)):
                     cleaned[key + "_count"] = len(item)
@@ -60,7 +67,6 @@ def run_record(run):
             "usage": json.loads(run.usage_json or "{}"),
             "started_at": run.started_at.isoformat() if run.started_at else None,
             "completed_at": run.completed_at.isoformat() if run.completed_at else None,
-            "actor_name": run.actor_name,
             "comparison": json.loads(run.comparison_json or "[]"),
             "report": json.loads(run.report_json or "{}")}
 

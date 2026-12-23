@@ -22,6 +22,7 @@ JDIH_PDF = (
 PRIMARY_PDF_URLS = (OFFICIAL_PDF, JDIH_PDF)
 MAX_PDF_BYTES = 8_000_000
 SOURCE_ID = "WEB-AI6-PERBAWASLU-7-2022-ARTICLES-15-17"
+FOLLOWUP_SOURCE_ID = "WEB-AI6-PERBAWASLU-7-2022-ARTICLES-36-37-48-49"
 _ARTICLE = lambda number: re.compile(r"\bpasal\s*" + str(number) + r"\b", re.I)
 
 
@@ -175,5 +176,110 @@ def read_primary_process_provisions():
             "updated_at": "",
             "section": "Pasal 15–17: kajian awal, pleno awal, registrasi",
             "reason": "Validated article passages directly extracted from official PDF",
+        }
+    return None
+
+
+def _pdf_followup_page_text(raw):
+    """Read only the enacted-law pages containing Pasal 36/37 and 48/49."""
+    try:
+        from pypdf import PdfReader
+
+        reader = PdfReader(io.BytesIO(raw), strict=False)
+        if len(reader.pages) < 25:
+            return None
+        identity = reader.pages[0].extract_text() or ""
+        # Real PDF page numbers confirmed against the published 2022 text:
+        # Pasal 36 at index 17, Pasal 37 at 18, Pasal 48/49 at 22.
+        pages = "\n".join(
+            (reader.pages[i].extract_text() or "")
+            for i in range(16, min(len(reader.pages), 24)))
+        return identity, pages
+    except Exception:
+        return None
+
+
+def _extract_verified_followup_articles(identity, pages):
+    """Only actual article headings and enough enacted content are evidence.
+
+    Reject article-number mentions in summaries, unrelated law editions,
+    incomplete PDF reads, and any passage without the relevant plenary text.
+    """
+    identity = " ".join(str(identity or "").split())
+    if not (
+            re.search(r"NOMOR\s+7\s+TAHUN\s+2022", identity, re.I)
+            and re.search(
+                r"PENANGANAN\s+TEMUAN\s+DAN\s+LAPORAN\s+PELANGGARAN",
+                identity, re.I)):
+        return None
+    pages = str(pages or "")
+    matches = {
+        n: re.search(r"(?im)^[ \t]*Pasal[ \t]+" + str(n) + r"[ \t]*$", pages)
+        for n in (36, 37, 38, 48, 49, 50)
+    }
+    if any(match is None for match in matches.values()):
+        return None
+    if not all(
+            matches[a].start() < matches[b].start()
+            for a, b in ((36, 37), (37, 38), (38, 48),
+                         (48, 49), (49, 50))):
+        return None
+
+    passages = {
+        36: pages[matches[36].end():matches[37].start()],
+        37: pages[matches[37].end():matches[38].start()],
+        48: pages[matches[48].end():matches[49].start()],
+        49: pages[matches[49].end():matches[50].start()],
+    }
+    normalized = {
+        n: " ".join(value.split()) for n, value in passages.items()
+    }
+    if not (
+        re.search(r"kajian\s+dugaan\s+pelanggaran", normalized[36], re.I)
+        and re.search(r"fakta\s+dan\s+analisis", normalized[36], re.I)
+        and re.search(r"kajian.{0,200}diputuskan\s+dalam\s+rapat\s+pleno",
+                      normalized[36], re.I)
+        and re.search(r"hasil\s+kajian", normalized[37], re.I)
+        and re.search(r"bukan\s+Pelanggaran\s+Pemilu", normalized[37], re.I)
+        and re.search(r"penghentian.{0,105}diputuskan\s+dalam\s+rapat\s+pleno",
+                      normalized[48], re.I)
+        and re.search(r"rekomendasi.{0,180}diputuskan\s+dalam\s+rapat\s+pleno",
+                      normalized[49], re.I)
+    ):
+        return None
+
+    # Preserve exact content and heading boundaries; do not interpolate law
+    # numbers or statements not present in the downloaded official pages.
+    return "\n\n".join(
+        "Pasal " + str(n) + "\n" + normalized[n]
+        for n in (36, 37, 48, 49))[:12000]
+
+
+def read_primary_plenary_provisions():
+    """Return a READ, citeable source only after primary-PDF validation."""
+    for source_url in PRIMARY_PDF_URLS:
+        raw = _fetch_pdf_bytes(source_url)
+        if raw is None:
+            continue
+        page_text = _pdf_followup_page_text(raw)
+        if not page_text:
+            continue
+        excerpt = _extract_verified_followup_articles(*page_text)
+        if excerpt is None:
+            continue
+        return {
+            "id": FOLLOWUP_SOURCE_ID,
+            "url": source_url,
+            "resolved_url": source_url,
+            "title": "Perbawaslu Nomor 7 Tahun 2022 — Pasal 36, 37, 48, dan 49",
+            "type": "PUBLIC_OFFICIAL",
+            "read_status": "READ",
+            "basis": "LIVE_PRIMARY_PDF_PROVISION_READ",
+            "document_type": "PDF_VERIFIED_PLENARY_ARTICLE_PAGES",
+            "excerpt": excerpt,
+            "published_at": "",
+            "updated_at": "",
+            "section": "Pasal 36(3), 37, 48(2), 49(2): kajian dan keputusan pleno",
+            "reason": "Actual primary legal passages validated against article headings",
         }
     return None

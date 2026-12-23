@@ -106,12 +106,13 @@ def support_note(language, removed):
     if language == "Indonesian":
         return ("**Catatan sumber:** Beberapa rincian yang belum dapat "
                 "diverifikasi tidak disertakan. Penjelasan berikut "
-                "mempertahankan informasi yang tersedia dan membedakan "
-                "saran penggunaan AI dari temuan resmi.")
+                "mempertahankan hanya informasi yang didukung sumber "
+                "serta menandai bagian yang masih memerlukan verifikasi.")
     if language == "Malay":
         return ("**Nota sumber:** Beberapa butiran yang belum dapat disahkan "
                 "telah diketepikan. Penjelasan berikut mengekalkan maklumat "
-                "yang tersedia serta membezakan cadangan daripada penemuan rasmi.")
+                "yang tersedia dan menandakan butiran yang masih memerlukan "
+                "pengesahan lanjut.")
     return ("**Source note:** Some details could not be verified and have "
-            "been omitted. The explanation below retains the available "
-            "evidence and distinguishes proposals from established findings.")
+            "been omitted. The explanation retains supported information "
+            "and identifies details that still need verification.")

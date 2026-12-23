@@ -45,7 +45,11 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     previous = prior[-1] if prior else None
     public_query, antecedent = followup.research_query(cfg["question"], prior)
     attached = []  # Intentionally no private attachments or SmartRadar records.
-    search = needs_tools(cfg, previous, attached)
+    # Explicit Pemilu plenary follow-ups require fresh primary legal text
+    # even when AI5's generic follow-up heuristic would skip WWW research.
+    # Only the AI6 public-only path changes; no AI5 routing is modified.
+    search = (needs_tools(cfg, previous, attached)
+              or followup.is_plenary_followup(cfg["question"]))
     key = os.getenv("OPENAI_API_KEY", "").strip()
     model = (os.getenv("OPENAI_AI6_MODEL") or os.getenv("OPENAI_AI5_MODEL")
              or os.getenv("OPENAI_MODEL") or "gpt-4.1-mini").strip()
@@ -77,6 +81,13 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
              for s in sources
              if s.get("document_type") == "PDF_VERIFIED_SELECTED_ARTICLE_PAGES"
              and s.get("read_status") == "READ"), ""),
+        "later_plenary_pdf": public.get(
+            "ai6_direct_later_plenary_pdf_read", "NOT_CHECKED"),
+        "later_plenary_pdf_source_url": next(
+            (str(s.get("resolved_url") or s.get("url") or "")
+             for s in sources
+             if s.get("document_type") == "PDF_VERIFIED_PLENARY_ARTICLE_PAGES"
+             and s.get("read_status") == "READ"), ""),
         "national_pemilu_case": public.get(
             "ai6_direct_pemilu_case_read", "NOT_CHECKED"),
         "national_case_source_id": public.get(
@@ -84,6 +95,8 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
         "case_read_probes": list(public.get("ai6_pemilu_case_probes") or [])[:2],
     }
     cfg["ai6_qa04_retrieval"] = qa04_retrieval
+    cfg["qa04_plenary_comparison"] = followup.is_plenary_followup(
+        cfg["question"])
     cfg["source_support_audit_required"] = synthesizer is None and search and bool(sources)
     cfg["recent"] = cfg["recent"] or bool(ai5_web.needs_recent(cfg["question"]))
     status = "CURRENT_EVIDENCE_UNAVAILABLE" if cfg["recent"] and not sources else ""

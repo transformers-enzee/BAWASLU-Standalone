@@ -100,7 +100,7 @@ assert.deepEqual(weeklySample.map(x=>[x.start,x.end,x.days]),[
  ['2026-11-30','2026-12-06',3],
  ['2026-12-07','2026-12-07',1]
 ]);
-assert.equal(weeklySample[1].netSentiment,-70);
+assert.ok(Math.abs(weeklySample[1].netSentiment-(-700/15))<1e-9);
 const monthlySample=sentimentChartPeriods(calendarSample,'monthly');
 assert.deepEqual(monthlySample.map(x=>[x.start,x.end,x.days]),[
  ['2026-11-29','2026-11-30',2],

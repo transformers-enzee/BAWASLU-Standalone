@@ -7,7 +7,7 @@ const signed=value=>(value>0?'+':'')+value.toFixed(1)+'%';
 const share=value=>value==null?'—':value.toFixed(1)+'%';
 // Keep the end touching the zero axis square, with a subtle 2px outer cap.
 function divergingBarPath(cx,width,top,height,net){
- const x=cx-width/2,right=cx+width,bottom=top+height,r=Math.min(2,width/2,height/2);
+ const x=cx-width/2,right=cx+width/2,bottom=top+height,r=Math.min(2,width/2,height/2);
  if(net>=0)return `M ${x} ${bottom} L ${x} ${top+r} Q ${x} ${top} ${x+r} ${top} L ${right-r} ${top} Q ${right} ${top} ${right} ${top+r} L ${right} ${bottom} Z`;
  return `M ${x} ${top} L ${right} ${top} L ${right} ${bottom-r} Q ${right} ${bottom} ${right-r} ${bottom} L ${x+r} ${bottom} Q ${x} ${bottom} ${x} ${bottom-r} Z`;
 }

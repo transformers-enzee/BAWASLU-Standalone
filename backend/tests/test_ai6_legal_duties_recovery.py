@@ -137,3 +137,40 @@ def test_full_official_duties_context_preserves_late_obligations():
     assert "Bawaslu berkewajiban" in enhanced[0]["excerpt"]
     assert enhanced[0]["eligible"] is True
     assert packet[0]["excerpt"] == "intro"
+
+
+
+def test_q2_recovery_explains_legal_duties_rather_than_only_listing_them():
+    overview = legal.read_source_outline(Q2, [page()], "English")
+    assert overview is not None
+    body = overview["body"]
+    assert "### Supervision and prevention" in body
+    assert "### Reports, disputes and referrals" in body
+    assert "### Institutional accountability" in body
+    assert "A shared standard helps supervisors" in body
+    assert "Reports provide leads for supervisory examination" in body
+    assert "Fair treatment and clear supervisory records" in body
+    assert "Illustrative example (not a reported case)" in body
+    assert "Legal-scope note" in body
+    assert body.count("[[WEB-DUTIES-01]]") >= 4
+    assert len(body) >= 1700
+    assert "Article 93 requires" not in body
+    assert "independently convicts" not in body
+
+
+def test_q2_recovery_only_explains_duties_present_in_readable_evidence():
+    partial = page(excerpt=(
+        "Bawaslu bertugas menyusun standar tata laksana pengawasan "
+        "dan melakukan pencegahan dan penindakan terhadap pelanggaran Pemilu."
+    ))
+    overview = legal.read_source_outline(Q2, [partial], "English")
+    assert overview is not None
+    body = overview["body"]
+    assert "Set standards for election supervision" in body
+    assert "Prevent and address alleged election violations" in body
+    assert "Handle election-process disputes" not in body
+    assert "Monitor neutrality requirements" not in body
+    assert "Refer suspected ethics violations" not in body
+    assert "### Reports, disputes and referrals" not in body
+    assert "### Institutional accountability" not in body
+    assert overview["source_ids"] == ["WEB-DUTIES-01"]

@@ -194,7 +194,7 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await page.keyboard.press('Escape');
  await expect(popup).toHaveCount(0);
  // Clicking a net sentiment bar opens the same evidence surface.
- await chart.getByTestId('candidate-net-sentiment-bar').last().click();
+ await chart.locator('svg g[role="button"]').last().click();
  await expect(popup).toBeVisible();
  await expect(popup.getByRole('button',{name:'Negative (3)'})).toHaveAttribute('aria-pressed','true');
  await expect(popup.getByTestId('candidate-sentiment-source')).toHaveCount(3);

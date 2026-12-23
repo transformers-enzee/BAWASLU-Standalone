@@ -318,7 +318,7 @@ class TestVersioning:
     def test_contract_and_prompt_are_separate_identifiers(self):
         contract, prompt = layer1.identifiers(True)
         assert contract == "LAYER1_20261223_COMPACT_2"
-        assert prompt == "LAYER1_PROMPT_20261223_4"
+        assert prompt == "LAYER1_PROMPT_20261223_5"
         assert contract != prompt
 
     def test_the_benchmarked_pair_is_no_longer_current(self):

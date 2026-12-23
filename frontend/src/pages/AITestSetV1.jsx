@@ -83,7 +83,8 @@ export default function AITestSetV1(){
     <div><dt className="font-semibold text-slate-800">Contract</dt><dd>{catalog.contract}</dd></div>
     <div><dt className="font-semibold text-slate-800">Prompt</dt><dd>{catalog.dataset_prompt_version||catalog.prompt_version}</dd></div>
     <div><dt className="font-semibold text-slate-800">Model</dt><dd>{catalog.model}</dd></div>
-    <div><dt className="font-semibold text-slate-800">Paid rounds today</dt><dd>{catalog.limits.daily_used} of {catalog.limits.daily_runs}</dd></div>
+    <div><dt className="font-semibold text-slate-800">Paid rounds today</dt><dd>{catalog.limits.daily_used} of {catalog.limits.daily_runs}</dd>
+     {catalog.limits.daily_runs_capped&&<dd className="text-amber-900">Requested {catalog.limits.daily_runs_requested}, capped at {catalog.limits.daily_runs}</dd>}</div>
     <div><dt className="font-semibold text-slate-800">Paid calls used</dt><dd>{catalog.limits.total_calls_used} of {catalog.limits.total_calls}</dd></div>
    </dl>}
    <div className="flex flex-wrap items-center gap-3 border-t pt-3">

@@ -6,7 +6,10 @@ Three defects came out of that round, and each is pinned here:
   which named neither the field nor its value. The raw answer is never stored, so the
   literal is unrecoverable; what is pinned is the behaviour: the same rejection now
   names every missing and unexpected key with its value, in the error and in a
-  diagnostic a failed round keeps.
+  diagnostic a failed round keeps. The invented key was the registry's fallback
+  category: the prompt listed V99 among the violation types while ``states`` stops at
+  V24. The prompt no longer lists it, and a V99 entry is ignored with a diagnostic;
+  every other unexpected key is still a contract error.
 * V3-02 - ``states.V22`` arrived as "YYY N": the four permitted letters with an inner
   space. The whitespace is now removed, the four answers are unchanged, and the
   normalisation is recorded instead of being silent. Every other shape is still
@@ -129,10 +132,20 @@ class TestV301KeyDiagnostics:
 
     def test_an_unexpected_code_is_named_with_its_value(self):
         packet = wire()
-        packet["states"]["V99"] = "NNNN"
+        packet["states"]["V25"] = "NNNN"
         with pytest.raises(ValueError) as exc:
             expand(packet)
-        assert 'unexpected V99="NNNN"' in str(exc.value)
+        assert 'unexpected V25="NNNN"' in str(exc.value)
+
+    def test_the_invented_fallback_code_no_longer_costs_the_post(self):
+        """V99 is the registry's fallback category: answered by others, never by states."""
+        diagnostics = []
+        packet = wire()
+        packet["states"]["V99"] = "YYYN"
+        expanded = expand(packet, diagnostics)
+        assert "V99" not in expanded["assessment"]["named_screening"]
+        entry = next(d for d in diagnostics if d["code"] == "UNEXPECTED_KEY_IGNORED")
+        assert entry["path"] == "states.V99" and entry["value"] == '"YYYN"'
 
     def test_the_rejection_is_recorded_as_a_diagnostic(self):
         diagnostics = []

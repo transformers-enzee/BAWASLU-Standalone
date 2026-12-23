@@ -14,8 +14,9 @@ from .assessment_contextual_phase1_20261207 import (
 )
 from .assessment_cue_guard_20261209 import escalate
 from .assessment_layer1_compact_20261223 import (
-    COMPACT_CONTRACT, INTERPRETATION_NOTE as COMPACT_INTERPRETATION_NOTE,
-    SCHEMA_NOTE as COMPACT_SCHEMA_NOTE, validate_compact_phase1, wire_schema,
+    COMPACT_CONTRACT, FALLBACK_CODE, INTERPRETATION_NOTE as COMPACT_INTERPRETATION_NOTE,
+    SCHEMA_NOTE as COMPACT_SCHEMA_NOTE, strict_wire_schema, validate_compact_phase1,
+    wire_schema,
 )
 from .assessment_provider_v13 import usage_summary
 from .assessment_registry_cache_20261207 import DraftRegistryCache, read_bundled_review
@@ -29,6 +30,12 @@ def _compact_enabled():
         "1", "true", "yes", "on")
 
 
+def _strict_enabled():
+    """Deployment switch for provider-enforced schema validation. Off unless enabled."""
+    return os.getenv("BAWASLU_LAYER1_STRICT_SCHEMA", "0").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
 # The compact contract is a different response format, so it is a different contract
 # and a different prompt version: a run record must show which one produced an answer,
 # and a cached answer from one must never satisfy the other.
@@ -36,7 +43,7 @@ def identifiers(compact=None):
     """(contract, prompt version) for a mode. Pure, so a test can read both."""
     compact = _compact_enabled() if compact is None else compact
     return ("LAYER1_20261223_COMPACT_2" if compact else "LAYER1_20261209_DRAFT_1",
-            "LAYER1_PROMPT_20261223_4" if compact else "LAYER1_PROMPT_20261223_2")
+            "LAYER1_PROMPT_20261223_5" if compact else "LAYER1_PROMPT_20261223_2")
 
 
 COMPACT = _compact_enabled()
@@ -49,7 +56,11 @@ CONTRACT = "LAYER1_20261223_COMPACT_2" if COMPACT else "LAYER1_20261209_DRAFT_1"
 # versioned separately: an instruction change must be visible in a run record and must
 # not silently reuse a cached answer produced by the previous wording.
 # LAYER1_PROMPT_20261209_1 was the wording before the relevance decision rule below.
-PROMPT_VERSION = "LAYER1_PROMPT_20261223_4" if COMPACT else "LAYER1_PROMPT_20261223_2"
+# PROMPT_20261223_5 stops listing the registry's fallback category as a violation type,
+# so the prompt and the schema agree on which codes ``states`` carries; that mismatch is
+# what made the model write ``states.V99`` in the first V3 round. PROMPT_20261223_4 is
+# the previous baseline, reproducible from git and from the recorded V3 round 1 answers.
+PROMPT_VERSION = "LAYER1_PROMPT_20261223_5" if COMPACT else "LAYER1_PROMPT_20261223_2"
 MAX_POST_CHARS = 20000
 MAX_ATTEMPTS = 2
 
@@ -175,9 +186,13 @@ def build_messages(post_text, cache=None, system_prompt=None):
     brief = reference_brief(cache)
     relevance = "\n".join(
         f"- {r['id']} {r['name_en']} / {r['name_id']}: {r['definition']}" for r in brief["relevance"])
+    # The registry's fallback category is not a screening type: ``others`` answers it and
+    # ``states`` stops at the last named type. Listing it as a violation type is what made
+    # the model write ``states.V99`` and lose the post, so the two lists now agree.
     violations = "\n".join(
         f"- {v['id']} {v['name_en']} / {v['name_id']}: {v['definition_en']} "
-        f"(Excluded: {v['exclusion_en']})" for v in brief["violations"])
+        f"(Excluded: {v['exclusion_en']})" for v in brief["violations"]
+        if v["id"] != FALLBACK_CODE)
     schema = json.dumps(layer1_schema(), separators=(",", ":"))
     if COMPACT:
         user = (
@@ -255,6 +270,38 @@ def _completion_tokens(raw):
         return 0
 
 
+def _json_content(content):
+    """The JSON object the model wrote, with a surrounding wrapper removed.
+
+    Object mode usually returns bare JSON, but a fenced block or a one-line preamble
+    still carries the same object. Only the wrapper is removed here: the object is then
+    validated exactly as before, so a truncated or invented answer is never repaired and
+    no field is ever added.
+    """
+    if not isinstance(content, str):
+        return content
+    text = content.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        if text.rstrip().endswith("```"):
+            text = text.rstrip()[:-3]
+        text = text.strip()
+    if not text.startswith("{"):
+        start = text.find("{")
+        if start < 0:
+            # An answer with no object at all is the same parse failure json.loads
+            # would report, so it keeps the JSONDecodeError name and the single repair
+            # re-ask instead of becoming a new kind of error.
+            raise json.JSONDecodeError("No JSON object in the provider answer", text, 0)
+        text = text[start:]
+    if not text.endswith("}"):
+        end = text.rfind("}")
+        if end < 0:
+            raise json.JSONDecodeError("No JSON object in the provider answer", text, 0)
+        text = text[:end + 1]
+    return text
+
+
 def _truncated(choice, content, raw):
     """True when the answer was cut off by the output-token limit.
 
@@ -267,7 +314,7 @@ def _truncated(choice, content, raw):
     if not isinstance(content, str):
         return False
     try:
-        json.loads(content)
+        json.loads(_json_content(content))
     except ValueError:
         return _completion_tokens(raw) >= ai_provider_config.max_output_tokens()
     return False
@@ -306,7 +353,12 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
                               "incomplete and was not parsed. Treated as a technical failure.",
                     "usage": _combined_usage(usages), "layer": None, "attempts": attempt + 1}
         try:
-            parsed = json.loads(content) if isinstance(content, str) else content
+            body = _json_content(content) if isinstance(content, str) else content
+            if isinstance(content, str) and body != content.strip():
+                diagnostics.append({"code": "JSON_WRAPPER_STRIPPED", "path": "answer",
+                                    "detail": "A fenced block or preamble was removed "
+                                              "before parsing; the object is unchanged."})
+            parsed = json.loads(body) if isinstance(body, str) else body
             result = (validate_compact_phase1(parsed, post_text, cache, diagnostics)
                       if COMPACT else validate_contextual_phase1(parsed, post_text, cache))
         except ValueError as exc:  # JSON or contract failure: repairable once
@@ -337,6 +389,14 @@ def layer_sender(model_env="OPENAI_MODEL", system_prompt=None):
     The request carries a fixed seed to bound run-to-run drift. A provider that
     does not support the seed parameter is asked once more without it, so an
     unsupported knob degrades to plain sampling instead of failing the layer.
+
+    ``BAWASLU_LAYER1_STRICT_SCHEMA`` (off unless set to 1/true/yes/on) asks the provider
+    to enforce the compact schema at generation time. Strict mode makes a missing or
+    invented key the provider's error instead of a lost post, which is the class of
+    defect that cost a post in the first V3 round. It stays off by default because a
+    provider or model that does not accept the schema would otherwise fail every post;
+    a request the provider rejects is not billed, so a rejection degrades to object mode
+    for the same attempt instead of losing the answer.
     """
     import httpx
     key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -345,11 +405,16 @@ def layer_sender(model_env="OPENAI_MODEL", system_prompt=None):
     prompt = system_prompt or SYSTEM_PROMPT
     if not key or not base.startswith("https://"):
         raise ValueError("Valid deployment-configured AI provider required")
+    enforced = strict_wire_schema() if (_strict_enabled() and COMPACT) else None
 
-    def _post(client, messages, seeded):
+    def _post(client, messages, seeded, strict):
+        format_ = ({"type": "json_schema",
+                    "json_schema": {"name": "bawaslu_phase1_compact", "strict": True,
+                                    "schema": enforced}} if strict
+                   else {"type": "json_object"})
         body = {"model": model,
                 "max_completion_tokens": ai_provider_config.max_output_tokens(),
-                "response_format": {"type": "json_object"}, "messages": messages}
+                "response_format": format_, "messages": messages}
         if seeded is not None:
             body["seed"] = seeded
         return client.post(base + "/chat/completions",
@@ -364,9 +429,15 @@ def layer_sender(model_env="OPENAI_MODEL", system_prompt=None):
         with httpx.Client(timeout=httpx.Timeout(240.0, connect=8.0),
                           follow_redirects=False,
                           transport=httpx.HTTPTransport(retries=0)) as client:
-            response = _post(client, messages, ai_provider_config.seed())
+            response = _post(client, messages, ai_provider_config.seed(), bool(enforced))
             if response.status_code == 400 and "seed" in response.text.lower():
-                response = _post(client, messages, None)
+                response = _post(client, messages, None, bool(enforced))
+            if (response.status_code == 400 and enforced
+                    and any(word in response.text.lower()
+                            for word in ("json_schema", "response_format", "schema"))):
+                # The provider refused the enforced schema. A rejected request is not
+                # billed, so degrade to the advisory object mode for this same attempt.
+                response = _post(client, messages, None, False)
             if response.status_code >= 400:
                 raise ValueError("Provider rejected request: " + response.text[:200])
             raw = response.json()

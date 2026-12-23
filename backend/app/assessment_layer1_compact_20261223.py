@@ -31,6 +31,13 @@ same four answers as ``"YYYN"``) and recorded as a diagnostic; anything else - a
 length, an unknown letter, a non-string - is rejected with the offending value, so the
 repair re-ask can name it and a failed run keeps the evidence. A key set that does not
 match the schema is rejected naming every missing and unexpected key with its value.
+
+The first V3 round showed the one gap that mode leaves: the prompt listed the registry's
+fallback category (V99) among the violation types while ``states`` stops at V24, so the
+model answered a code the schema never asked for and the whole post was lost to an
+"unexpected key". The prompt no longer lists it, and ``expand`` drops a ``V99`` entry
+with a diagnostic instead of failing the post, because ``others`` already answers that
+category. Every other unexpected key is still a contract error.
 """
 import json
 
@@ -49,6 +56,8 @@ from .incident_context_v13 import LOCATION_ROLES, ACTIVITY_TYPES
 # stores (LAYER1_20261223_COMPACT_*) is versioned separately in assessment_layer1_20261209.
 COMPACT_CONTRACT="PHASE1_CONTEXT_20261223_C1"
 LETTERS={"N":"NO","Y":"YES","U":"UNDETERMINED"}
+# The registry's fallback category: answered by ``others``, never a screening type.
+FALLBACK_CODE="V99"
 CRITERIA=tuple(ER+BR)
 OTHERS=("specific_conduct","in_scope","not_covered")
 
@@ -62,6 +71,8 @@ SCHEMA_NOTE=(
     "  Letters: N = no, Y = yes, U = undetermined.\n"
     "  A violation type the post does not describe is exactly \"NNNN\". Do not invent a "
     "reason for it and do not leave the code out.\n"
+    "  states holds exactly the codes listed in the schema: the fallback category is "
+    "answered by the others block, so never add it - or any other key - to states.\n"
     "- support: add an entry only where the answer needs explaining - a relevance "
     "criterion answered Y or U, a screening question answered Y or U, or an Others "
     "question answered Y or U. Use ref \"ER02\" for a criterion, \"V08.VS01\" for a "
@@ -104,10 +115,26 @@ SCREENING_QUESTIONS_COMPACT=(
     ("VS04","exclusion","Does the post itself show this type's excluded situation?"),
 )
 
-def wire_schema():
-    """The compact response schema. Complete coverage, minimal per-answer cost."""
-    states={code:{"type":"string","pattern":"^[NYU]$"} for code in CRITERIA}
-    states.update({code:{"type":"string","pattern":"^[NYU]{4}$"} for code in NAMED})
+def _letters_schema(length,strict):
+    """One letter block. Strict mode rejects ``pattern``, so it enumerates instead.
+
+    A criterion is a single letter, so strict mode can name all three. A violation type
+    is four letters; enumerating 81 combinations would cost more prompt than it saves,
+    so strict mode leaves it a string and ``_letters`` still judges length and letters.
+    """
+    if strict:
+        return {"type":"string","enum":list(LETTERS)} if length==1 else {"type":"string"}
+    return {"type":"string","pattern":"^[NYU]$" if length==1 else "^[NYU]{%d}$"%length}
+
+def wire_schema(strict=False):
+    """The compact response schema. Complete coverage, minimal per-answer cost.
+
+    ``strict`` returns the same answer shape for a provider that enforces it at
+    generation time: every object is closed and every key required, so a missing or
+    invented key becomes a provider-side rejection instead of a lost post.
+    """
+    states={code:_letters_schema(1,strict) for code in CRITERIA}
+    states.update({code:_letters_schema(4,strict) for code in NAMED})
     support=_object({"ref":{"type":"string"},
                      "reason_en":{"type":"string"},"reason_id":{"type":"string"},
                      "quote":{"type":["string","null"]}})
@@ -118,7 +145,7 @@ def wire_schema():
     clue=_object({"kind":{"type":"string","enum":list(CLUE_TYPES)},"quote":s,"question":s})
     return _object({"contract":{"type":"string","enum":[COMPACT_CONTRACT]},
         "states":_object(states),
-        "others":{"type":"string","pattern":"^[NYU]{3}$"},
+        "others":_letters_schema(3,strict),
         "support":{"type":"array","items":support},
         "context":_object({"locations":{"type":"array","items":location},
             "activities":{"type":"array","items":activity},
@@ -126,6 +153,10 @@ def wire_schema():
             "event_anchor":{"anyOf":[quote_value,{"type":"null"}]},
             "summary_en":s,"summary_id":s,
             "clues":{"type":"array","items":clue}})})
+
+def strict_wire_schema():
+    """The enforced form of :func:`wire_schema`, for provider-side schema validation."""
+    return wire_schema(strict=True)
 
 def _shown(value):
     """The offending value, quoted and bounded, for the error and the repair re-ask."""
@@ -180,6 +211,23 @@ def _answer(ref,state,support):
     return {"state":state,"reason_en":reason_en,"reason_id":reason_id,
             "quote":quote if isinstance(quote,str) else None}
 
+def _without_fallback(states,diagnostics=None):
+    """Drop the fallback category from ``states``, and nothing else.
+
+    ``others`` already answers the fallback category, so a ``V99`` entry carries no
+    answer this contract can use. It is dropped with a diagnostic instead of being read,
+    so it can never influence the accepted assessment, and every other unexpected key
+    is still a contract error.
+    """
+    if not isinstance(states,dict) or FALLBACK_CODE not in states:
+        return states
+    if diagnostics is not None:
+        diagnostics.append({"code":"UNEXPECTED_KEY_IGNORED",
+                            "path":"states."+FALLBACK_CODE,
+                            "value":_shown(states[FALLBACK_CODE]),
+                            "detail":"fallback category answered by others; value ignored"})
+    return {key:value for key,value in states.items() if key!=FALLBACK_CODE}
+
 def expand(parsed,diagnostics=None):
     """Wire answer -> canonical raw object for the existing validator.
 
@@ -189,7 +237,7 @@ def expand(parsed,diagnostics=None):
     _keys(parsed,("contract","states","others","support","context"),"",diagnostics)
     if parsed["contract"]!=COMPACT_CONTRACT:
         raise ValueError("Wrong compact contract")
-    states=parsed["states"]
+    states=_without_fallback(parsed["states"],diagnostics)
     _keys(states,CRITERIA+NAMED,"states",diagnostics)
     support=_support_index(parsed["support"])
     known=set(CRITERIA)|{c+"."+q for c in NAMED for q in SCREEN_QUESTIONS}| \

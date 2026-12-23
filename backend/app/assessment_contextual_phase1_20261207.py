@@ -219,6 +219,24 @@ def prepare_phase2(result,cache):
             "phase2_ai_candidate":bool(selected or "P201" in triggers or "P204" in triggers),
             "execution_allowed":False}
 
+def note_reference_without_conduct(context,assessment,diagnostics=None):
+    """Name a quoted date or anchor that the accepted answer never turns into an incident.
+
+    An electoral incident reference needs an indicated conduct: a possible type, a type
+    that needs context, or a specific fallback conduct in ``others``. Without one the same
+    quoted date is an ordinary event reference - a publication date, a meeting, an
+    economic release - and the record says so. Nothing is dropped or re-read: the values
+    and their quotes stay exactly as validated.
+    """
+    fields=[key for key in ("incident_date","event_anchor") if context.get(key)]
+    if not fields:
+        return
+    if assessment.get("possible_types") or assessment.get("context_review_types"):
+        return
+    if (assessment.get("others") or {}).get("specific_conduct",{}).get("state")=="YES":
+        return
+    _diag(diagnostics,"INCIDENT_REFERENCE_WITHOUT_CONDUCT","context",", ".join(fields))
+
 def validate_contextual_phase1(raw,source,cache,tolerant=False,diagnostics=None):
     _keys(raw,("contract","assessment","context"))
     if raw["contract"]!=CONTEXT_CONTRACT:
@@ -226,6 +244,7 @@ def validate_contextual_phase1(raw,source,cache,tolerant=False,diagnostics=None)
     a=validate_phase1(raw["assessment"],source,tolerant,diagnostics)
     c=_validate_context(raw["context"],source,tolerant,diagnostics)
     c=reject_out_of_scope_context(c,a["relevance"]["relevance"],diagnostics)
+    note_reference_without_conduct(c,a,diagnostics)
     result={"status":"DRAFT_OFFLINE_ONLY","active":False,"assessment":a,"context":c,
             "registry_version":cache.identity[0],"registry_digest":cache.identity[1],
             "publication_allowed":False}

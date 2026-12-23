@@ -102,8 +102,18 @@ def _bounded(name, default, maximum):
     return min(max(value, 0), maximum)
 
 
+# The owner's paid ceiling for this test set. A deployment variable may lower it, never
+# raise it: an earlier round left the stored value at 20 and quietly bought three times
+# the requested rounds. Raising it is a code change that ships with a test, and the
+# effective value is reported next to the requested one so a cap is never silent.
+DAILY_RUNS_CEILING = 6
+
+
 def limits():
-    return {"daily_runs": _bounded("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", 3, 20),
+    requested = _bounded("BAWASLU_AI_TEST_SET_DAILY_RUN_LIMIT", 3, 500)
+    daily = min(requested, DAILY_RUNS_CEILING)
+    return {"daily_runs": daily, "daily_runs_requested": requested,
+            "daily_runs_capped": requested > daily,
             "total_calls": _bounded("BAWASLU_AI_TEST_SET_TOTAL_CALL_LIMIT", 60, 500)}
 
 

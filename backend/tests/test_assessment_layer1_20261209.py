@@ -40,8 +40,11 @@ class PromptTests(unittest.TestCase):
         messages = build_messages(SOURCE)
         self.assertEqual(messages[0]["content"], SYSTEM_PROMPT)
         user = messages[1]["content"]
-        for token in ("ER01", "BR06", "V01", "V99", CONTEXT_CONTRACT, SOURCE):
+        for token in ("ER01", "BR06", "V01", "V24", CONTEXT_CONTRACT, SOURCE):
             self.assertIn(token, user)
+        # The fallback category is answered by the others block, so listing it as a
+        # violation type would offer a code the schema does not ask for.
+        self.assertNotIn("V99", user)
 
     def test_empty_post_rejected(self):
         with self.assertRaises(ValueError):

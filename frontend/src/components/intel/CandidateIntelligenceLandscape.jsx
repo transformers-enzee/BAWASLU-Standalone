@@ -1,4 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
+import {useNavigate,useOutletContext,Link} from 'react-router-dom';
+import {caseDeskRequest,canCoordinate} from '@/lib/caseDesk.mjs';
 
 import {ArrowRight,ExternalLink,FileSearch,Search,X} from 'lucide-react';
 import {registry} from '@/components/intel/useIntel';
@@ -107,6 +109,10 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  const [search,setSearch]=useState(''),[status,setStatus]=useState('all'),[platform,setPlatform]=useState('all'),[candidate,setCandidate]=useState('all'),[issue,setIssue]=useState('all'),[sort,setSort]=useState('new'),[page,setPage]=useState(1);
  const [selected,setSelected]=useState([]),[draft,setDraft]=useState(false),[draftText,setDraftText]=useState('');
  const scope={period_days:period,jurisdiction:region,tier};
+ const navigate=useNavigate(),{access}=useOutletContext()||{},cc=canCoordinate(access);
+ const [caseLinks,setCaseLinks]=useState([]);
+ useEffect(()=>{const ctrl=new AbortController();setCaseLinks([]);if(access?.id)caseDeskRequest('/desk/links','GET',null,ctrl.signal).then(x=>{if(!ctrl.signal.aborted)setCaseLinks(x.links||[])}).catch(()=>{});return()=>ctrl.abort()},[access?.id]);
+ const linkedCase=item=>item&&caseLinks.find(x=>x.origin?.domain==='candidate'&&x.origin?.priority_id===item.id&&x.origin?.title_en===item.title_en&&JSON.stringify([...(x.origin?.candidate_evidence_ids||[])].map(String).sort())===JSON.stringify([...(item.evidence_ids||[])].map(String).sort()));
  const scopeKey=landscapeScopeKey(scope);
  activeScope.current=scopeKey;
  const result=landscapeResultFor(scopeResults,scope),error=scopeErrors[scopeKey]||'';
@@ -208,11 +214,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
    setRecords(found);
    const expected=priorityId?(report.priorities||[]).find(x=>x.id===priorityId)?.evidence_ids||[]:report.briefing_evidence_ids||[];
    if(expected.length>found.length)setDrawerWarning(language==='id'?'Sebagian bukti tidak dapat diakses atau sudah tidak tersedia.':'Some cited posts are no longer accessible or eligible.');
-   if(prepare&&found.length){
-    setSelected(found.map(x=>x.id));
-    setDraftText(formatAssignmentDraft(buildAssignmentDraft(found,(report.priorities||[]).find(x=>x.id===priorityId),report,scope,language)));
-    setDraft(true);
-   }
+   if(prepare&&cc&&found.length){setSelected(found.filter(x=>x.review_status==='reviewed').map(x=>x.id));}
   }catch(e){if(current())setDrawerError(e?.response?.data?.error||e?.message||t.evidenceUnavailable)}
   finally{if(current())setDrawerBusy(false)}
  };
@@ -247,8 +249,10 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
   setDraft(false);setDraftText('');
  };
  const prepareDraft=()=>{
-  if(!selected.length)return;
-  setDraftText(formatAssignmentDraft(assignment));setDraft(true);
+  if(!selected.length||!cc||!currentPriority)return;
+  const sources=selectedSources.filter(x=>x.review_status==='reviewed').map(x=>({key:String(x.id),title:x.text,excerpt:x.text,platform:x.platform,published_at:x.date,source_url:x.url}));
+  if(!sources.length){setDrawerError(language==='id'?'Pilih bukti yang telah ditinjau.':'Select reviewed evidence.');return;}
+  navigate('/case-management',{state:{caseDeskDraft:{accessId:access.id,origin:{domain:'candidate',signature:result.generated_at,priority_id:currentPriority.id,...scope},title:field(currentPriority,'title'),sources}}});
  };
  return <>
   <section className={box} data-testid="candidate-landscape-briefing">
@@ -298,7 +302,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
         <ExpectedActionCoverage card={item} coverage={coverageFor(item)} language={language} candidateScope/>
        </div>
        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><button type="button" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8a202d]" onClick={()=>setDetailId(item.id)}>{t.more}<ArrowRight size={14}/></button>
-       <div className="flex gap-2"><button type="button" className={secondaryButton} onClick={()=>openEvidence(item.id)}>{t.viewEvidence} ({number(item.evidence_ids?.length||0)})</button><button type="button" className={primaryButton} onClick={()=>openEvidence(item.id,true)}>{t.prepare}</button></div></div>
+       <div className="flex gap-2"><button type="button" className={secondaryButton} onClick={()=>openEvidence(item.id)}>{t.viewEvidence} ({number(item.evidence_ids?.length||0)})</button>{linkedCase(item)?<Link className={primaryButton} to={'/case-management?case_id='+linkedCase(item).case_id}>{language==='id'?'Lihat Kasus':'View Case'}</Link>:cc&&<button type="button" className={primaryButton} onClick={()=>openEvidence(item.id,true)}>{t.prepare}</button>}</div></div>
       </article>)}</div>}
     <p className="text-xs text-slate-500">{t.notices}</p>
    </div>
@@ -314,7 +318,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
       <Detail heading={t.steps}><ol className="list-decimal space-y-1 pl-5">{(item['supporting_steps_'+(language==='id'?'id':'en')]||[]).map((step,k)=><li key={k}>{step}</li>)}</ol></Detail>
       <p className="text-xs text-slate-500">{t.notices}</p>
      </div>)}
-    <div className="flex gap-2 border-t border-slate-200 p-4"><button type="button" className={secondaryButton} onClick={()=>openEvidence(detailId)}>{t.viewEvidence}</button><button type="button" className={primaryButton} onClick={()=>openEvidence(detailId,true)}>{t.prepare}</button></div>
+    <div className="flex gap-2 border-t border-slate-200 p-4"><button type="button" className={secondaryButton} onClick={()=>openEvidence(detailId)}>{t.viewEvidence}</button>{linkedCase(priorities.find(x=>x.id===detailId))?<Link className={primaryButton} to={'/case-management?case_id='+linkedCase(priorities.find(x=>x.id===detailId)).case_id}>{language==='id'?'Lihat Kasus':'View Case'}</Link>:cc&&<button type="button" className={primaryButton} onClick={()=>openEvidence(detailId,true)}>{t.prepare}</button>}</div>
    </aside>
   </div>}
   {drawer&&drawerScope.current===scopeKey&&<div className="fixed inset-0 z-[100] flex justify-end bg-[#0e1724]/55" onMouseDown={e=>{if(e.target===e.currentTarget)closeDrawer()}} data-testid="candidate-evidence-overlay">
@@ -345,7 +349,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
       {!filtered.length&&<p className="rounded-lg border border-slate-200 p-4 text-sm text-slate-500">{t.none}</p>}
       {listing.map(record=><article key={record.id} className="rounded-lg border border-slate-200 px-4 py-4" data-testid="candidate-evidence-record">
        <div className="flex items-start gap-3">
-        <input aria-label={'Select source '+record.id} type="checkbox" checked={checked(record.id)} onChange={()=>toggleChecked(record.id)} className="mt-1 h-4 w-4"/>
+        <input aria-label={'Select source '+record.id} type="checkbox" disabled={!cc||record.review_status!=='reviewed'||!currentPriority} checked={checked(record.id)} onChange={()=>toggleChecked(record.id)} className="mt-1 h-4 w-4"/>
         <div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-3">
          <span className="text-xs text-slate-500">#{record.id} · {record.platform||'—'} · {safeDate(record.date,language)}</span>
          <span className="rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-800">{record.review_status==='reviewed'?t.reviewed:t.reviewUnknown}</span>
@@ -367,7 +371,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
     </div>
     <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-6 py-3">
      <div><p className="text-sm font-bold text-[#183043]">{selected.length} {t.selected}</p><p className="text-[11px] text-slate-500">{t.sourceLimit}</p></div>
-     <button type="button" disabled={!selected.length||drawerBusy} onClick={prepareDraft} className={primaryButton}>{t.prepare}<ArrowRight size={14} className="ml-1 inline"/></button>
+     {cc&&currentPriority&&<button type="button" disabled={!selected.length||drawerBusy} onClick={prepareDraft} className={primaryButton}>{t.prepare}<ArrowRight size={14} className="ml-1 inline"/></button>}
     </div>
    </aside>
   </div>}

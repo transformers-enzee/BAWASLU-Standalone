@@ -456,7 +456,9 @@ def _pilot_visible_active_cases(db,p,user_id,rows):
         .join(ranked,CaseAssignment.id==ranked.c.case_id)
         .filter(ranked.c.rank_no==1)
         .order_by(CaseAssignment.id.desc()).all())
-    return [case for case in cases if _visible(case,p,user_id)]
+    from .case_desk import latest_metadata, desk_visible
+    meta=latest_metadata(db,[c.id for c in cases])
+    return [case for case in cases if _visible(case,p,user_id) and (case.id not in meta or desk_visible(case,p,user_id,meta[case.id]))]
 
 
 @router.get("/pilot-intake")
@@ -745,7 +747,9 @@ def list_cases(user: User = Depends(current_user), db: Session = Depends(get_db)
     _require(p)
     cases = _authorized_cases_query(db,p,user.id).order_by(
         CaseAssignment.updated_at.desc(),CaseAssignment.id.desc()).limit(300).all()
-    visible=[c for c in cases if _visible(c,p,user.id)]
+    from .case_desk import latest_metadata, desk_visible
+    desk_meta=latest_metadata(db,[c.id for c in cases])
+    visible=[c for c in cases if _visible(c,p,user.id) and (c.id not in desk_meta or desk_visible(c,p,user.id,desk_meta[c.id]))]
     ids=[c.id for c in visible]
     latest=_current_report_ids(db,ids) if has(p,"human_validation") else {}
     reviewable={case_id for case_id,report in latest.items()
@@ -826,6 +830,10 @@ def create_case(body: NewCase, user: User = Depends(current_user), db: Session =
     if existing is not None and not _visible(existing,p,user.id):
         existing=None
     if existing is not None:
+        from .case_desk import latest_metadata, desk_visible
+        meta=latest_metadata(db,[existing.id]).get(existing.id)
+        if meta and not desk_visible(existing,p,user.id,meta):
+            raise HTTPException(409,"An assignment already exists for this evidence")
         requested_matches=(
             existing.target_scope==body.target_scope and
             (existing.target_province or "")==(dest_province or "") and
@@ -865,9 +873,12 @@ def case_detail(case_id: int, user: User = Depends(current_user), db: Session = 
     case = db.get(CaseAssignment,case_id)
     if not case or not _visible(case,p,user.id):
         raise HTTPException(404,"Case not found")
+    from .case_desk import latest_metadata, desk_visible
+    metadata=latest_metadata(db,[case_id]).get(case_id)
+    if metadata and not desk_visible(case,p,user.id,metadata): raise HTTPException(404,"Case not found")
     # Read the latest 200 audit events, not the oldest 200. Re-sort the
     # selected window into chronological order for _acceptance_trace.
-    transitions = list(reversed(db.query(CaseTransition).filter_by(case_id=case_id)
+    transitions = list(reversed(db.query(CaseTransition).filter_by(case_id=case_id).filter(CaseTransition.action!="CASE_DOCUMENT")
         .order_by(CaseTransition.id.desc()).limit(200).all()))
     reports = db.query(CaseReport).filter_by(case_id=case_id).order_by(
         CaseReport.created_at.desc(),CaseReport.id.desc()).limit(50).all()
@@ -1177,6 +1188,9 @@ def assistant_workspace(user: User = Depends(current_user), db: Session = Depend
     visible=[c for c in _authorized_cases_query(db,p,user.id)
         .order_by(CaseAssignment.updated_at.desc(),CaseAssignment.id.desc()).limit(300).all()
         if _visible(c,p,user.id)]
+    from .case_desk import latest_metadata, desk_visible
+    meta=latest_metadata(db,[c.id for c in visible])
+    visible=[c for c in visible if c.id not in meta or desk_visible(c,p,user.id,meta[c.id])]
     active=[c for c in visible if c.status!="CLOSED"]
     mine=[c for c in active if c.assignee_id==user.id]
     ids=[c.id for c in visible]
@@ -1221,6 +1235,10 @@ def assistant_handoff(body: AssistantHandoff,
                 CaseAssignment.status!="CLOSED")
         .order_by(CaseAssignment.id.desc()).first())
     if existing:
+        from .case_desk import latest_metadata, desk_visible
+        meta=latest_metadata(db,[existing.id]).get(existing.id)
+        if meta and not desk_visible(existing,p,user.id,meta):
+            raise HTTPException(409,"An assignment already exists for this evidence")
         return {"case":_case_view(existing),"existing":True,
                 "report_id":None,"paid_provider_called":False}
     origin_scope,origin_province=_team(p)

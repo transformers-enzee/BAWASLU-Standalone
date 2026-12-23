@@ -1,4 +1,4 @@
-import {makeDeskHandoff} from '@/lib/caseDesk.mjs';
+import {makeDeskHandoff,canCoordinate} from '@/lib/caseDesk.mjs';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import ReputationTopicMap from './ReputationTopicMap';
 import {reputationActivityEvidenceParams} from '@/lib/reputationTreemap.mjs';
@@ -149,7 +149,7 @@ export default function BawasluIntelligencePage(){
  const evidence=drawer?.card?(exactDrawer?{total:exactRows.length,items:exactRows.slice(offset,offset+10),has_more:offset+10<exactRows.length}:null):detail.data?.evidence;
  useEffect(()=>{if(drawer?.card&&result.state==='ready'&&(!generated||drawer.signature!==ai?.signature)){setDrawer(null);setChosen({})}},[drawer,generated,ai?.signature,result.state]);
  const overview=generated?[generated.output.overview.paragraph1[lang],generated.output.overview.paragraph2[lang]]:feedbackNarrative(current,language,scope),offices=Object.values(current?.offices||{}).sort((a,b)=>b.records-a.records||a.label.localeCompare(b.label));
- const canDraft=!!access?.permissions?.add_intelligence;
+ const canDraft=canCoordinate(access);
  const close=()=>{setDrawer(null);requestAnimationFrame(()=>trigger.current?.focus?.())};
  useEffect(()=>{if(drawer&&!dialog.current?.open)dialog.current?.showModal();else if(!drawer&&dialog.current?.open)dialog.current.close()},[drawer]);
  const mainState=useRef(null);mainState.current={loading:initialLoading,refreshing,generationBusy,error:main.state==='error'||result.state==='error'};

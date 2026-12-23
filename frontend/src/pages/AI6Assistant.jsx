@@ -21,7 +21,11 @@ async function request(path,options={}){
   ...(options.headers||{})
  }});
  const data=await response.json().catch(()=>({}));
- if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'AI-6 request failed ('+response.status+')');
+ if(!response.ok){
+  const error=new Error(typeof data.detail==='string'?data.detail:'AI-6 request failed ('+response.status+')');
+  error.status=response.status;
+  throw error;
+ }
  return data;
 }
 function safeUrl(raw){
@@ -112,18 +116,25 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
  const [historyOpen,setHistoryOpen]=useState(true),[search,setSearch]=useState(''),[loading,setLoading]=useState(true);
  const [error,setError]=useState(''),[historyError,setHistoryError]=useState(''),[saveStatus,setSaveStatus]=useState('Ready');
  const [readiness,setReadiness]=useState(null);
+ const [sessionExpired,setSessionExpired]=useState(false);
  const pending=useRef(null);
+ function authRequired(e){
+  if(e?.status!==401)return false;
+  setSessionExpired(true);
+  setReadiness({status:'AUTH_REQUIRED',detail:'Sign in again to continue.'});
+  return true;
+ }
  const filtered=saved.filter(x=>String(x.title||'').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
  async function reload(){
   try{const r=await request('/saved');setSaved(r.saved_chats||[]);setHistoryError('');}
-  catch(e){setHistoryError('Could not load AI-6 chat history: '+e.message)}
+  catch(e){setHistoryError(authRequired(e)?'Sign in again to load your chat history.':'Could not load AI-6 chat history: '+e.message)}
  }
  useEffect(()=>{
   let active=true;
   request('/readiness').then(r=>{if(active)setReadiness(r)})
-   .catch(e=>{if(active)setReadiness({status:'UNAVAILABLE',detail:e.message})});
+   .catch(e=>{if(active){if(!authRequired(e))setReadiness({status:'UNAVAILABLE',detail:e.message})}});
   request('/saved').then(r=>{if(active)setSaved(r.saved_chats||[]);})
-   .catch(e=>{if(active)setHistoryError('Could not load AI-6 chat history: '+e.message)})
+   .catch(e=>{if(active)setHistoryError(authRequired(e)?'Sign in again to load your chat history.':'Could not load AI-6 chat history: '+e.message)})
    .finally(()=>{if(active)setLoading(false)});
   return ()=>{active=false};
  },[]);
@@ -138,7 +149,7 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
    const row=await request('/saved/'+encodeURIComponent(item.id));
    setCid(row.conversation_id);setMessages(row.messages||[]);setSavedId(row.id);setQuestion('');
    setSaveStatus('Saved');setError('');pending.current=null;
-  }catch(e){setError('Could not open chat: '+e.message)}
+  }catch(e){if(!authRequired(e))setError('Could not open chat: '+e.message)}
  }
  async function rename(item){
   if(busy)return;
@@ -146,7 +157,7 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
   if(title===null)return;
   if(!title.trim()){setError('A non-empty title is required.');return;}
   try{await request('/saved/'+encodeURIComponent(item.id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.trim()})});await reload();}
-  catch(e){setError('Could not rename chat: '+e.message)}
+  catch(e){if(!authRequired(e))setError('Could not rename chat: '+e.message)}
  }
  async function remove(item){
   if(busy||!window.confirm('Delete AI-6 chat "'+item.title+'"?'))return;
@@ -154,7 +165,7 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
    await request('/saved/'+encodeURIComponent(item.id),{method:'DELETE'});
    if(savedId===item.id){setCid(makeId());setMessages([]);setSavedId(null);setQuestion('');setSaveStatus('Ready');pending.current=null;}
    await reload();
-  }catch(e){setError('Could not delete chat: '+e.message)}
+  }catch(e){if(!authRequired(e))setError('Could not delete chat: '+e.message)}
  }
  async function send(e){
   e.preventDefault();
@@ -181,8 +192,32 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
    setQuestion('');pending.current=null;
    if(r.save_status==='SAVED'&&r.saved_chat_id){setSavedId(r.saved_chat_id);setSaveStatus('Saved');await reload();}
    else{setSaveStatus('Could not save');setError(r.save_error||'This answer was not saved; copy before leaving.');}
-  }catch(ex){setSaveStatus('Could not save');setError('Request failed: '+ex.message+'. Retry the same question.');}
+  }catch(ex){
+   if(authRequired(ex)){
+    // The request was rejected before the AI ran. Keep the draft and
+    // idempotency request ID so the user can safely retry after sign-in.
+    setSaveStatus('Ready');
+    setError('');
+   }else{
+    setSaveStatus('Could not save');
+    setError('Request failed: '+ex.message+'. Retry the same question.');
+   }
+  }
   finally{setBusy(false)}
+ }
+ async function recheckSession(){
+  try{
+   const r=await request('/readiness');
+   setReadiness(r);
+   setSessionExpired(false);
+   setError('');
+   await reload();
+  }catch(e){
+   if(!authRequired(e)){
+    setSessionExpired(false);
+    setReadiness({status:'UNAVAILABLE',detail:e.message});
+   }
+  }
  }
  if(!allowed)return <div role="alert">Management AI-6 requires an authorized leadership role.</div>;
  return <main data-testid="ai6-page" data-i18n-exempt="true" className="dania-workspace mx-auto max-w-[1440px]">
@@ -195,7 +230,15 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
     <span data-testid="ai6-save-indicator" className="inline-flex items-center gap-1 text-xs"><Check size={14}/>{saveStatus==='Saved'?'Saved automatically':saveStatus==='Saving…'?'Saving…':saveStatus==='Could not save'?'Not saved':'Auto-save on'}</span>
    </div>
   </header>
-  {readiness&&readiness.status!=='READY'&&<div data-testid="ai6-readiness" role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+  {sessionExpired&&<div data-testid="ai6-signin-required" role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+   <p>Your sign-in session has expired or is invalid. Your question is still in the editor. Sign in again in a new tab, return here, and check your session before pressing Send.</p>
+   <div className="mt-2 flex flex-wrap items-center gap-3">
+    <a data-testid="ai6-sign-in-again" href={'/login?returnTo='+encodeURIComponent(window.location.pathname+window.location.search)}
+       target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#173950] px-3 py-2 text-xs font-semibold text-white">Sign in again</a>
+    <button data-testid="ai6-recheck-session" type="button" onClick={recheckSession} className="rounded-lg border border-amber-400 px-3 py-2 text-xs font-semibold">Check session</button>
+   </div>
+  </div>}
+  {readiness&&readiness.status!=='READY'&&!sessionExpired&&<div data-testid="ai6-readiness" role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
    {readiness.status==='MODEL_NOT_CONFIGURED'?'AI-6 is not ready: the model credentials are not configured.': 'AI-6 is not ready: '+(readiness.detail||'Please verify the private chat database.')}
   </div>}
   {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}

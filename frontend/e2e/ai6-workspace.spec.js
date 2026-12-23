@@ -138,3 +138,75 @@ test('AI-6 only links original HTTPS evidence and removes unverified model URLs'
  await expect(page.getByTestId('ai6-answer-body')).toContainText('[unverified citation]');
  await expect(page.getByTestId('ai6-answer-body').locator('a[href^="javascript:"]')).toHaveCount(0);
 });
+
+
+test('expired login gives a clear reauthentication path and preserves the same question for safe retry',async({page})=>{
+ let chatCalls=0;
+ const submitted=[];
+ await page.addInitScript(()=>window.localStorage.setItem('bawaslu_access_token','expired-token'));
+ await page.route('**/api/ai-6/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  const token=route.request().headers()['authorization'];
+  if(path==='/api/ai-6/readiness')return route.fulfill({json:{status:'READY',persistence:'READY'}});
+  if(path==='/api/ai-6/saved')return route.fulfill({json:{saved_chats:[]}});
+  if(path==='/api/ai-6/chat'){
+   const body=route.request().postDataJSON();submitted.push({body,token});chatCalls++;
+   if(chatCalls===1)return route.fulfill({status:401,json:{detail:'Unauthorized'}});
+   if(token!=='Bearer renewed-token')return route.fulfill({status:401,json:{detail:'Unauthorized'}});
+   return route.fulfill({json:answer(body)});
+  }
+  throw Error('Unexpected mocked AI-6 request: '+path);
+ });
+ await page.goto(fixture);
+ const question='How does Bawaslu detect and prevent online election violations?';
+ await page.getByLabel('Ask AI-6',{exact:true}).fill(question);
+ await page.getByTestId('ai6-send').click();
+ await expect(page.getByTestId('ai6-signin-required')).toBeVisible();
+ await expect(page.getByTestId('ai6-signin-required')).toContainText('Your question is still in the editor');
+ await expect(page.getByTestId('ai6-sign-in-again')).toHaveAttribute('target','_blank');
+ await expect(page.getByTestId('ai6-sign-in-again')).toHaveAttribute('href',/\/login\?returnTo=/);
+ await expect(page.getByTestId('ai6-answer')).toHaveCount(0);
+ await expect(page.getByLabel('Ask AI-6',{exact:true})).toHaveValue(question);
+ await expect(page.getByTestId('ai6-save-indicator')).not.toContainText('Not saved');
+ await expect(page.getByTestId('ai6-send')).toBeDisabled();
+ // Signing in from another tab updates the shared localStorage token;
+ // this page must keep its in-memory question without a full reload.
+ await page.evaluate(()=>window.localStorage.setItem('bawaslu_access_token','renewed-token'));
+ await page.getByTestId('ai6-recheck-session').click();
+ await expect(page.getByTestId('ai6-signin-required')).toHaveCount(0);
+ await expect(page.getByTestId('ai6-send')).toBeEnabled();
+ await page.getByTestId('ai6-send').click();
+ await expect(page.getByTestId('ai6-answer')).toHaveCount(1);
+ expect(submitted).toHaveLength(2);
+ expect(submitted[0].body.question).toBe(question);
+ expect(submitted[1].body.question).toBe(question);
+ expect(submitted[0].body.requestId).toBe(submitted[1].body.requestId);
+ expect(submitted[0].body.conversationId).toBe(submitted[1].body.conversationId);
+ expect(submitted[1].token).toBe('Bearer renewed-token');
+});
+
+test('unauthorized preflight is recoverable without changing protected AI-6 request contracts',async({page})=>{
+ await page.addInitScript(()=>window.localStorage.setItem('bawaslu_access_token','expired-token'));
+ const requests=[];
+ await page.route('**/api/ai-6/**',route=>{
+  const url=new URL(route.request().url()).pathname;
+  const current=route.request().headers()['authorization'];
+  requests.push({url,current});
+  if(current!=='Bearer renewed-token')return route.fulfill({status:401,json:{detail:'Unauthorized'}});
+  if(url==='/api/ai-6/readiness')return route.fulfill({json:{status:'READY',persistence:'READY'}});
+  if(url==='/api/ai-6/saved')return route.fulfill({json:{saved_chats:[]}});
+  if(url==='/api/ai-6/chat')return route.fulfill({json:answer(route.request().postDataJSON())});
+  throw Error('Unexpected AI-6 request '+url);
+ });
+ await page.goto(fixture);
+ await expect(page.getByTestId('ai6-signin-required')).toBeVisible();
+ await expect(page.getByTestId('ai6-send')).toBeDisabled();
+ await page.getByLabel('Ask AI-6',{exact:true}).fill('Explain impartial election observation');
+ await page.evaluate(()=>window.localStorage.setItem('bawaslu_access_token','renewed-token'));
+ await page.getByTestId('ai6-recheck-session').click();
+ await expect(page.getByTestId('ai6-signin-required')).toHaveCount(0);
+ await expect(page.getByTestId('ai6-readiness')).toHaveCount(0);
+ await page.getByTestId('ai6-send').click();
+ await expect(page.getByTestId('ai6-answer')).toHaveCount(1);
+ expect(requests.some(r=>r.url==='/api/ai-6/chat'&&r.current==='Bearer renewed-token')).toBeTruthy();
+});

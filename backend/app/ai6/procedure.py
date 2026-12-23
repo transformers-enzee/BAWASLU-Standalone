@@ -161,17 +161,31 @@ def _focused_excerpt(original, limit=3800):
 
 def enrich_model_packet(cfg, sources, packet):
     """Give existing model the real relevant READ passages, not new claims."""
-    if not is_process_question(cfg.get("question")):
+    from .context import is_plenary_followup
+    relevant = (is_process_question(cfg.get("question"))
+                or is_plenary_followup(cfg.get("question")))
+    if not relevant:
         return packet
     by_id = {s["id"]: s for s, _ in _official_process_sources(sources)}
     output = []
     for item in packet:
         matching = by_id.get(item.get("id"))
         if matching is not None and item.get("eligible"):
+            # For QA04B the primary excerpt deliberately contains two
+            # noncontiguous statute sections. Generic passage selection
+            # would drop Article 48/49 and make the answer look partial.
+            verified_plenary = (
+                matching.get("document_type")
+                == "PDF_VERIFIED_PLENARY_ARTICLE_PAGES")
             output.append({
                 **item,
-                "excerpt": _focused_excerpt(matching["excerpt"]),
-                "source_role": "read_official_procedure_not_auto_verified_law",
+                "excerpt": (str(matching["excerpt"])[:12000]
+                            if verified_plenary
+                            else _focused_excerpt(matching["excerpt"])),
+                "source_role": (
+                    "verified_read_primary_plenary_articles"
+                    if verified_plenary
+                    else "read_official_procedure_not_auto_verified_law"),
             })
         else:
             output.append(item)

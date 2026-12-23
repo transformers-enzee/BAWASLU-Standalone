@@ -1,0 +1,90 @@
+name: AI6 QA04B Followup Approved Immutable Image Publication
+
+on:
+  push:
+    branches:
+      - release/ai6-qa04b-followup-c87a812-20261223
+    paths:
+      - '.github/workflows/ai6-approved-qa04b-followup-c87a812.yml'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ai6-qa04b-followup-image-c87a812
+  cancel-in-progress: false
+
+jobs:
+  publish-exact-reviewed-sha:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout EXACT approved AI6 source revision (not release workflow commit)
+        uses: actions/checkout@v4
+        with:
+          ref: c87a812d5672cf8b49707a398ae1375718afd463
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify immutable source and build inputs
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected='c87a812d5672cf8b49707a398ae1375718afd463'
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$expected" || { echo "Wrong source SHA"; exit 1; }
+          version="$(cat backend/app/ai6/BUILD_VERSION)"
+          [[ "$version" =~ ^[1-9][0-9]*\.(0|[1-9])$ ]] || exit 1
+          grep -q "^FROM runtime AS dania-runtime$" Dockerfile
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$actual" >> "$GITHUB_OUTPUT"
+          echo "Checked out approved source: $actual"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Authenticate GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish exact approved AI6 source
+        id: publish
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: dania-runtime
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            BAWASLU_BUILD_VERSION=${{ steps.source.outputs.version }}
+            BAWASLU_BUILD_COMMIT=${{ steps.source.outputs.source_sha }}
+          tags: |
+            ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge-c87a812d5672cf8b49707a398ae1375718afd463
+          labels: |
+            org.opencontainers.image.source=https://github.com/transformers-enzee/BAWASLU-Standalone
+            org.opencontainers.image.revision=c87a812d5672cf8b49707a398ae1375718afd463
+            org.opencontainers.image.title=BAWASLU Dev3 AI Knowledge
+          cache-from: type=gha,scope=bawaslu-dev3-ai-knowledge
+          cache-to: type=gha,mode=max,scope=bawaslu-dev3-ai-knowledge,ignore-error=true
+          provenance: false
+      - name: Validate published digest and record immutable Render value
+        shell: bash
+        env:
+          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+          APPROVED_SHA: ${{ steps.source.outputs.source_sha }}
+          BUILD_VERSION: ${{ steps.source.outputs.version }}
+        run: |
+          set -euo pipefail
+          case "$IMAGE_DIGEST" in sha256:*) ;; *) echo "No registry image digest"; exit 1 ;; esac
+          test "$APPROVED_SHA" = "c87a812d5672cf8b49707a398ae1375718afd463"
+          {
+            echo "## AI6 QA04B followup staging candidate published"
+            echo ""
+            echo "Source commit: $APPROVED_SHA"
+            echo "Build version: $BUILD_VERSION"
+            echo "Immutable image: ghcr.io/transformers-enzee/bawaslu-standalone@$IMAGE_DIGEST"
+            echo "This workflow does not deploy to Render."
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf "Verified source=%s image=ghcr.io/transformers-enzee/bawaslu-standalone@%s\n" "$APPROVED_SHA" "$IMAGE_DIGEST"

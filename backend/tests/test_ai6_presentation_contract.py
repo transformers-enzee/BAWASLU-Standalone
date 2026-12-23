@@ -45,7 +45,7 @@ def test_depth_is_adaptive_without_hard_limits_or_forced_bawaslu_topic():
     assert thorough["depth"] == "substantial"
     assert generic["kind"] == "general_explanation"
     assert "Bawaslu" not in str(generic)
-    assert "hard word limit" in " ".join(generic["instructions"])
+    assert "Do NOT force a word limit" in " ".join(generic["instructions"])
 
 
 def test_only_adjacent_identical_long_prose_is_removed_without_losing_evidence():

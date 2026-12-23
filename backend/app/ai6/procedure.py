@@ -227,10 +227,27 @@ def report_timeline_misordered(answer, sources, question):
             and [h.lower() for h in headings].index("registrasi")
             < [h.lower() for h in headings].index("kajian awal")):
         return True
-    return bool(re.search(
-        r"(?i)(?:alur|tahap|melalui|urutan)[^\n]{0,110}"
-        r"registrasi\s*(?:,|→|->|kemudian|lalu)\s*"
-        r"(?:\w+\s+){0,2}kajian\s+awal", beginning))
+    if re.search(
+            r"(?i)(?:alur|tahap|melalui|urutan)[^\n]{0,110}"
+            r"registrasi\s*(?:,|→|->|kemudian|lalu)\s*"
+            r"(?:\w+\s+){0,2}kajian\s+awal", beginning):
+        return True
+    # A second, observed QA04 gap: the answer may correctly put kajian
+    # awal before registration but omit Article 16's initial plenary.
+    # Check substantive text between the two stage headings. Later
+    # Gakkumdu/result plenaries must not be mistaken for the early one.
+    initial = re.search(
+        r"(?im)^#{2,6}\s+(?:\d+[.)]\s+)?kajian\s+awal[^\n]*$",
+        beginning)
+    register = re.search(
+        r"(?im)^#{2,6}\s+(?:\d+[.)]\s+)?registrasi[^\n]*$",
+        beginning)
+    if initial and register and initial.start() < register.start():
+        stage_text = beginning[initial.start():register.start()]
+        if not re.search(r"(?i)rapat\s+pleno|pleno\s+(?:hasil\s+)?kajian\s+awal",
+                         stage_text):
+            return True
+    return False
 
 
 def read_source_process(question, sources, language):

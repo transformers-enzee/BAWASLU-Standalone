@@ -281,3 +281,75 @@ def test_qa04_model_input_marks_actual_primary_and_case_sources(monkeypatch):
     priority = packet["priority_evidence"]
     assert priority["primary_law_source_ids"] == [law_sources.SOURCE_ID]
     assert priority["national_pemilu_case_source_ids"] == ["WEB-CASE-NATIONAL"]
+
+
+def test_qa04_secondary_jdih_pdf_preserves_actual_citation_url(monkeypatch):
+    requested = []
+
+    def fetch(url=law_sources.OFFICIAL_PDF):
+        requested.append(url)
+        return None if url == law_sources.OFFICIAL_PDF else b"%PDF-fixture"
+
+    monkeypatch.setattr(law_sources, "_fetch_pdf_bytes", fetch)
+    monkeypatch.setattr(law_sources, "_pdf_page_text",
+                        lambda raw: (IDENTITY, ARTICLES))
+    row = law_sources.read_primary_process_provisions()
+    assert requested == [law_sources.OFFICIAL_PDF, law_sources.JDIH_PDF]
+    assert row is not None and row["url"] == law_sources.JDIH_PDF
+    assert row["resolved_url"] == law_sources.JDIH_PDF
+    assert row["read_status"] == "READ"
+    assert procedure.has_primary_report_sequence([row])
+
+
+def test_qa04_pdf_reader_rejects_unapproved_download_location():
+    assert law_sources._fetch_pdf_bytes(
+        "https://untrusted.example.org/Download/311279/perbawaslu_2022_7.pdf"
+    ) is None
+
+
+def test_qa04_jdih_pdf_keeps_primary_generation_priority(monkeypatch):
+    supplied = official_primary()
+    supplied["url"] = law_sources.JDIH_PDF
+    supplied["resolved_url"] = law_sources.JDIH_PDF
+    calls = []
+
+    class Response:
+        status_code = 200
+        def json(self):
+            return {"raw": {
+                "title": "Penanganan", "body":
+                    "Prosedur hukum meliputi kajian awal dan registrasi. [["
+                    + law_sources.SOURCE_ID + "]]",
+                "draft": "", "table": {"title": "", "columns": [], "rows": []},
+                "open_questions": [], "source_ids": [law_sources.SOURCE_ID],
+            }}
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def post(self, url, json, headers):
+            calls.append(json)
+            return Response()
+
+    monkeypatch.setattr(httpx, "Client", Client)
+    monkeypatch.setattr(engine, "_text",
+                        lambda response: json.dumps(response["raw"]))
+    monkeypatch.setattr(engine, "sanitize",
+                        lambda raw, sources, cfg, web_status: raw)
+    monkeypatch.setattr(reasoning.verification, "review",
+                        lambda *args: {"status": "MODEL_REVIEW_NO_ISSUES",
+                                       "issues": []})
+    cfg = {"question": QA04, "today": "2026-12-23",
+           "mode": "GENERAL_RESEARCH", "action_mode": "OPERATIONAL",
+           "source_mode": "WEB_ONLY",
+           "source_support_audit_required": True}
+    reasoning.synthesize(cfg, [supplied], "READ_SOURCES_AVAILABLE", {},
+                         "offline-key", "offline-model",
+                         "https://example.invalid/v1")
+    packet = json.loads(calls[0]["input"][1]["content"])
+    assert packet["priority_evidence"]["primary_law_source_ids"] == [
+        law_sources.SOURCE_ID]

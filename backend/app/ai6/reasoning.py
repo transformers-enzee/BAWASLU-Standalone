@@ -210,7 +210,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                     retained = verification.prune_disputed_lines(clean, checked)
                     if retained:
                         partial, removed = retained
-                        partial = presentation.repair_after_evidence_removal(partial)
+                        partial = presentation.repair_after_evidence_removal(
+                            partial, original=clean, language=language)
                         if partial:
                             # Re-audit the exact surviving cited lines before
                             # returning the repaired answer. A partial,

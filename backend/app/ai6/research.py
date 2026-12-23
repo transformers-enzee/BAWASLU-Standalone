@@ -1,11 +1,13 @@
 """AI6 public research boundary, reusing the AI5 read-only WWW engine."""
 from typing import Callable, Optional
+from .quality import country_coverage, gaps_to_research, is_legal_request, primary_legal_evidence
 
 
 def collect_public(
     public_query: Optional[str], *, as_of: str, key: str, model: str, base: str,
     enabled: bool = True, private_context: bool = False,
     provider: Optional[Callable] = None, public_guard: Optional[Callable] = None,
+    gap_filler: Optional[Callable] = None,
 ) -> dict:
     """Accept only a separately selected public query, never conversation history.
 
@@ -57,6 +59,50 @@ def collect_public(
             continue
         eligible.append(dict(row))
         seen.add(sid)
+    # AI-6 only: if a requested country or primary legal text has no READ
+    # evidence, make one bounded public-only recovery attempt. We never count
+    # discovered snippets or inaccessible URLs as verified research.
+    gaps = gaps_to_research(query, eligible)
+    recovery_status = "NOT_NEEDED"
+    if gaps:
+        if gap_filler is None:
+            from app.ai5.web import fill_answer_gaps
+            gap_filler = fill_answer_gaps
+        known_urls = {str(s.get("resolved_url") or s.get("url") or "").split("#")[0]
+                      for s in eligible if s.get("url")}
+        try:
+            recovered = gap_filler(query, gaps, key, model, base, as_of, known_urls)
+            if not isinstance(recovered, dict):
+                recovered = {}
+            recovery_status = "ATTEMPTED"
+            for row in recovered.get("sources") or []:
+                if not isinstance(row, dict):
+                    continue
+                sid = row.get("id")
+                url = str(row.get("resolved_url") or row.get("url") or "").split("#")[0]
+                if (not isinstance(sid, str) or not sid or sid in seen
+                        or (url and url in known_urls)
+                        or not str(row.get("type", "")).startswith("PUBLIC_")
+                        or row.get("read_status") != "READ"
+                        or not isinstance(row.get("excerpt"), str)
+                        or not row["excerpt"].strip()):
+                    continue
+                eligible.append(dict(row))
+                seen.add(sid)
+                if url:
+                    known_urls.add(url)
+            eligible = eligible[:34]
+            result["attempts"] = (list(result.get("attempts") or [])
+                                  + list(recovered.get("attempts") or [])[:4])[:40]
+        except Exception:
+            # A search provider failure is not evidence that the country or
+            # law has no information. Keep the original independently read pages.
+            recovery_status = "UNAVAILABLE"
+    result["country_coverage"] = country_coverage(query, eligible)
+    result["legal_evidence"] = {
+        "requested": is_legal_request(query),
+        "primary_statute_read": primary_legal_evidence(eligible)}
+    result["ai6_gap_research"] = recovery_status
     status = result.get("status")
     if eligible:
         status = "READ_SOURCES_AVAILABLE"

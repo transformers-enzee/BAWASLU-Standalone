@@ -67,6 +67,23 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     cfg["comparative_coverage"] = public.get("comparative_coverage")
     cfg["country_coverage"] = public.get("country_coverage", {})
     cfg["legal_evidence"] = public.get("legal_evidence", {})
+    # Public-only, non-sensitive QA diagnostics for the actual AI6 /chat
+    # endpoint. These are observable source-read outcomes, NOT proof of
+    # citation support or a substitute for claim-level source auditing.
+    qa04_retrieval = {
+        "primary_pdf": public.get("ai6_direct_primary_pdf_read", "NOT_CHECKED"),
+        "primary_pdf_source_url": next(
+            (str(s.get("resolved_url") or s.get("url") or "")
+             for s in sources
+             if s.get("document_type") == "PDF_VERIFIED_SELECTED_ARTICLE_PAGES"
+             and s.get("read_status") == "READ"), ""),
+        "national_pemilu_case": public.get(
+            "ai6_direct_pemilu_case_read", "NOT_CHECKED"),
+        "national_case_source_id": public.get(
+            "ai6_priority_pemilu_case_id", ""),
+        "case_read_probes": list(public.get("ai6_pemilu_case_probes") or [])[:2],
+    }
+    cfg["ai6_qa04_retrieval"] = qa04_retrieval
     cfg["source_support_audit_required"] = synthesizer is None and search and bool(sources)
     cfg["recent"] = cfg["recent"] or bool(ai5_web.needs_recent(cfg["question"]))
     status = "CURRENT_EVIDENCE_UNAVAILABLE" if cfg["recent"] and not sources else ""
@@ -83,6 +100,7 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
                 "sources": [{k: v for k, v in s.items() if k != "excerpt"} for s in sources],
                 "country_coverage": cfg.get("country_coverage", {}),
                 "legal_evidence": cfg.get("legal_evidence", {}),
+                "ai6_qa04_retrieval": qa04_retrieval,
                 "source_verification": cfg.get("source_verification", {
                     "status": "NOT_RUN"}),
                 "actions_executed": False, "save_status": "NOT_SAVED"}

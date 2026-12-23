@@ -200,3 +200,62 @@ def test_bawaslu_followup_research_and_source_context_are_owner_scoped(
     assert {s["id"] for s in result["sources"]} == {"WEB-FIX-01", "WEB-NEW-02"}
     assert db.query(AI5SavedChat).count() == 0
     assert db.query(DANIASavedChat).count() == 0
+
+
+
+def test_question3_stays_in_same_saved_chat_after_audit_recovery(
+        db, people, monkeypatch):
+    """Real AI6 chat path: a strict citation failure must not erase follow-up."""
+    from app.ai6 import verification
+    from app.ai5 import engine as ai5_engine
+    import httpx
+
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
+    owner = people[0]
+    grant = profile(db, owner)
+    cid = str(uuid.uuid4())
+    initial = chat.run(body(cid, question=(
+        "How does Bawaslu detect, prevent and handle election violations "
+        "on social media in Indonesia?")), db, owner, grant,
+        researcher=sample_research, synthesizer=make_synth([]))
+    assert initial["save_status"] == "SAVED"
+
+    bad = {"title": "Misleading legal finding",
+           "body": "Bawaslu independently convicts suspects. [[WEB-FIX-01]]",
+           "draft": "", "table": {"title": "", "columns": [], "rows": []},
+           "open_questions": [], "source_ids": ["WEB-FIX-01"]}
+
+    class Response:
+        status_code = 200
+        def json(self):
+            return {"raw": bad}
+
+    class Client:
+        def __init__(self, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def post(self, *args, **kwargs):
+            return Response()
+
+    monkeypatch.setattr(httpx, "Client", Client)
+    monkeypatch.setattr(ai5_engine, "_text",
+                        lambda payload: json.dumps(payload["raw"]))
+    monkeypatch.setattr(verification, "review", lambda *a: {
+        "status": "UNSUPPORTED_CLAIMS",
+        "issues": [{"line_index": 0,
+                    "statement": "Bawaslu independently convicts suspects",
+                    "reason": "Not supported by public excerpt"}],
+        "total_cited_claims": 1})
+    followup = body(cid, question=(
+        "Can you explain further how artificial intelligence can improve "
+        "the detection of election violations on social media?"))
+    result = chat.run(followup, db, owner, grant, researcher=sample_research)
+    assert result["synthesis_status"] == "COMPLETE"
+    assert result["save_status"] == "SAVED"
+    assert result["source_verification"]["status"] == "EVIDENCE_LIMITED"
+    assert "independently convicts" not in result["answer"]["body"]
+    assert "AI can help" in result["answer"]["body"]
+    saved = history.open_saved(db, owner, grant, initial["saved_chat_id"])
+    assert saved["message_count"] == 4
+    assert db.query(AI5SavedChat).count() == 0
+    assert db.query(DANIASavedChat).count() == 0

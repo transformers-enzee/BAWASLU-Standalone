@@ -6,7 +6,7 @@ the BAWASLU topic. Retry once on a strongly detected wrong-language draft.
 import json
 
 from .language import preferred_language, strongly_mismatched
-from . import presentation, verification
+from . import presentation, recovery, verification
 
 
 def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
@@ -160,7 +160,12 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 revised_raw, revised_status = parse_response(revised)
                 if (revised_status != "COMPLETE"
                         or strongly_mismatched(revised_raw, language)):
-                    return None, "MODEL_SOURCE_CORRECTION_FAILED"
+                    cfg["source_verification"] = {
+                        **report, "status": "EVIDENCE_LIMITED",
+                        "correction_attempted": True,
+                        "reason": "Corrected draft could not be safely used"}
+                    return recovery.limited_answer(
+                        cfg["question"], language, "correction_failed"), "COMPLETE"
                 clean = presentation.remove_adjacent_exact_duplicate_prose(
                     engine.sanitize(revised_raw, sources, cfg, web_status))
                 checked = verification.review(
@@ -170,9 +175,27 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 if checked["status"] in (
                         "UNSUPPORTED_CLAIMS", "NO_CITED_CLAIMS",
                         "NO_READABLE_CITED_SOURCE", "AUDIT_UNAVAILABLE"):
-                    # Fail closed rather than deliver a claim known to lack
-                    # source support after one correction attempt.
-                    return None, "MODEL_SOURCE_SUPPORT_UNVERIFIED"
+                    # Do not return the unverified draft. When the reviewer
+                    # precisely located claims, remove only those lines.
+                    retained = verification.prune_disputed_lines(clean, checked)
+                    if retained:
+                        partial, removed = retained
+                        partial["body"] = (
+                            recovery.support_note(language, removed) + "\n\n"
+                            + partial["body"])
+                        cfg["source_verification"] = {
+                            **checked, "status": "PARTIAL_SOURCED_ANSWER",
+                            "removed_cited_sections": removed,
+                            "correction_attempted": True}
+                        return partial, "COMPLETE"
+                    # No safely attributable material survived: continue the
+                    # same conversation with a clearly limited, non-factual
+                    # proposed method rather than discarding the whole turn.
+                    cfg["source_verification"] = {
+                        **checked, "status": "EVIDENCE_LIMITED",
+                        "correction_attempted": True}
+                    return recovery.limited_answer(
+                        cfg["question"], language, checked["status"]), "COMPLETE"
         return clean, "COMPLETE"
     except httpx.TimeoutException:
         return None, "MODEL_TIMEOUT"

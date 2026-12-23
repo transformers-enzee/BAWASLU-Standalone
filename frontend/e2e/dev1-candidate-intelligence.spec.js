@@ -251,7 +251,7 @@ test('all-candidate sentiment deduplicates shared source identities and follows 
  const bars=dash.getByTestId('candidate-trend-chart');
  await expect(bars.getByTestId('candidate-net-sentiment-bar').first()).toBeVisible();
  // Shared source contributes once, not once per candidate.
- await expect(bars.getByTestId('candidate-sentiment-period-details')).toContainText('Net sentiment');
+ await expect(dash.getByTestId('candidate-sentiment-period-details')).toContainText('Net sentiment');
  await dash.getByLabel('Reporting period').selectOption('7');
  await expect(dash.getByTestId('candidate-trend-chart')).toBeVisible();
 });

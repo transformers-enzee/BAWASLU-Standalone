@@ -48,6 +48,28 @@ def is_plenary_followup(question):
         and re.search(r"\b(?:pemilu|perbawaslu|pelanggaran)\b", text, re.I))
 
 
+STABLE_LAW_REFERENCE = re.compile(
+    r"\b(?:perbawaslu|peraturan\s+bawaslu)\s+"
+    r"(?:nomor\s+|no\.?\s*)?7\s*(?:tahun\s+|/)\s*2022\b", re.I)
+EXPLICIT_FRESH_REFERENCE = re.compile(
+    r"\b(?:latest|current|today|recent|updated?|terbaru|terkini|"
+    r"hari\s+ini|saat\s+ini|perubahan\s+terakhir|amendments?|"
+    r"202[3-9]|203\d)\b", re.I)
+
+
+def is_stable_plenary_law_followup(question):
+    """A cited 2022 law edition is not a request for 2026 current news.
+
+    Keep recent-context suppression for genuinely fresh or amended-law
+    requests, while allowing owner-checked historical legal-source reuse.
+    """
+    text = str(question or "")
+    return bool(
+        is_plenary_followup(text)
+        and STABLE_LAW_REFERENCE.search(text)
+        and not EXPLICIT_FRESH_REFERENCE.search(text))
+
+
 def _matching_plenary_antecedent(question, prior):
     """Only the immediate owner-authorized public Bawaslu reporting turn.
 
@@ -140,7 +162,24 @@ def append_prior_public_sources(current, antecedent, max_total=34, max_old=6):
                 or not source["excerpt"].strip()):
             continue
         if url and url in urls:
-            continue
+            # Two verified article groups can originate from one regulation
+            # PDF yet support DIFFERENT claims. Do not collapse Pasal 15-17
+            # into Pasal 36-49 merely because their source URL is identical.
+            # General duplicate-URL deduplication remains unchanged.
+            from .law_sources import (
+                SOURCE_ID, FOLLOWUP_SOURCE_ID, PRIMARY_PDF_URLS,
+            )
+            distinct_primary_excerpt = (
+                sid in (SOURCE_ID, FOLLOWUP_SOURCE_ID)
+                and url in PRIMARY_PDF_URLS
+                and any(
+                    isinstance(cur, dict)
+                    and cur.get("id") in (SOURCE_ID, FOLLOWUP_SOURCE_ID)
+                    and cur.get("id") != sid
+                    and (cur.get("resolved_url") or cur.get("url")) == url
+                    for cur in result))
+            if not distinct_primary_excerpt:
+                continue
         result.append(dict(source))
         ids.add(sid)
         if url:

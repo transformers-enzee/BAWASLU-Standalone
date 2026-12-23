@@ -174,6 +174,30 @@ export default function AITestSetV1(){
     <div className="rounded-lg bg-slate-50 p-3"><strong className="text-2xl">{latest.reduce((n,c)=>n+(c.unsupported?.length||0),0)}</strong><p className="text-xs">Unsupported excerpts</p></div>
     <div className="rounded-lg bg-slate-50 p-3"><strong className="text-2xl">{latest.reduce((n,c)=>n+(c.should_be_unknown?.length||0),0)}</strong><p className="text-xs">Fields that should be unknown</p></div>
    </div>
+   {report.quality&&<div className="grid gap-2 lg:grid-cols-3">
+    <div className="rounded-lg border border-slate-200 p-3">
+     <h3 className="text-sm font-semibold">A. Raw model output</h3>
+     <p className="text-xs text-slate-600">{report.quality.raw.matched} correct, {report.quality.raw.mismatched} wrong or missing before validation</p>
+     {(report.quality.raw.incorrect||[]).map(row=><p key={row.test_key} className="text-xs text-amber-900"><strong>{row.test_key}:</strong> {row.dimensions.map(dimLabel).join(', ')}</p>)}
+     {(report.quality.raw.context_claims||[]).map(row=><p key={row.test_key} className="text-xs text-amber-900"><strong>{row.test_key}:</strong> context claimed — {words(row.fields)}</p>)}
+     {(report.quality.raw.missing||[]).length>0&&<p className="text-xs text-slate-600">Missing: {report.quality.raw.missing.map(row=>row.test_key+' '+row.dimensions.map(dimLabel).join(', ')).join('; ')}</p>}
+    </div>
+    <div className="rounded-lg border border-slate-200 p-3">
+     <h3 className="text-sm font-semibold">B. Final validated assessment</h3>
+     <p className="text-xs text-slate-600">{report.quality.accepted.matched} correct, {report.quality.accepted.mismatched} wrong or missing after validation</p>
+     {(report.quality.accepted.incorrect||[]).map(row=><p key={row.test_key} className="text-xs text-amber-900"><strong>{row.test_key}:</strong> {row.dimensions.map(dimLabel).join(', ')}</p>)}
+     {(report.quality.accepted.missing||[]).length>0&&<p className="text-xs text-slate-600">Missing: {report.quality.accepted.missing.map(row=>row.test_key+' '+row.dimensions.map(dimLabel).join(', ')).join('; ')}</p>}
+     {(report.quality.accepted.unsupported_survived||[]).map(row=><p key={row.test_key} className="text-xs text-amber-900"><strong>{row.test_key}:</strong> unsupported excerpt survived — {row.quotes.join(' | ')}</p>)}
+     {!report.quality.accepted.mismatched&&<p className="text-xs text-emerald-800">Every asserted field matched after validation.</p>}
+    </div>
+    <div className="rounded-lg border border-slate-200 p-3">
+     <h3 className="text-sm font-semibold">C. Validator interventions</h3>
+     <p className="text-xs text-slate-600">{report.quality.interventions.total} value(s) changed by validation</p>
+     {Object.entries(report.quality.interventions.by_kind||{}).map(([kind,count])=><p key={kind} className="text-xs text-slate-700"><strong>{word(kind).toLowerCase()}:</strong> {count}</p>)}
+     {(report.quality.interventions.fields||[]).map((row,i)=><p key={row.test_key+i} className="text-xs text-slate-600"><strong>{row.test_key}:</strong> {row.code.replaceAll('_',' ').toLowerCase()}{row.reason?` — ${row.reason}`:''}</p>)}
+     {!report.quality.interventions.total&&!Object.keys(report.quality.interventions.by_kind||{}).length&&<p className="text-xs text-emerald-800">Nothing was changed.</p>}
+    </div>
+   </div>}
    {report.recurring_weaknesses?.length>0?<div className="space-y-2">
     <h3 className="text-sm font-semibold">Recurring weaknesses</h3>
     {report.recurring_weaknesses.map(row=><p key={row.dimension} className="text-sm text-slate-700"><strong>{dimLabel(row.dimension)}:</strong> {row.mismatch} of {row.match+row.mismatch} posts differed from the expectation</p>)}

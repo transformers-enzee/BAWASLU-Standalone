@@ -218,13 +218,30 @@ def _cached_result(db, cache_key, dataset_id=DATASET_ID):
     return None
 
 
-def _actual(payload, text, guarded=True):
+# Deterministic scoring version. Bumped whenever the comparison rules below change, so a
+# stored round can be re-scored and read against the rules it was judged by.
+SCORER_VERSION = "AI_TEST_SET_SCORER_20261223_2"
+# Location roles that never establish event geography: an organization, a publisher or a
+# bare mention is not a place an electoral event happened. The row is kept because an
+# organization is still actor information; it simply is not a geographic location.
+NON_GEOGRAPHIC_ROLES = frozenset(("ORGANIZATION", "MENTION_ONLY", "PUBLISHER"))
+ABSENT_VALUES = ("NONE", "NOT_ASSERTED", "UNDETERMINED")
+
+
+def _actual(payload, text, guarded=True, raw=None):
     """Deterministic facts about one Phase 1 result; no model involved.
 
     ``guarded`` applies the out-of-scope rule: an irrelevant post carries no electoral
     incident, so its anchor, date and places are not counted as one. The raw-quality
     view passes ``guarded=False`` so the model's own claim stays visible as its claim.
+
+    ``raw`` reads the answer the model wrote, before the validator applied the role
+    rules: there any location row counts as a location claim. The accepted view reads
+    the validated answer, where only a geographic role establishes geography.
     """
+    # An unguarded view is the model's own answer, so it is also the raw view unless a
+    # caller says otherwise.
+    raw = (not guarded) if raw is None else raw
     assessment = (payload or {}).get("assessment") or {}
     context = (payload or {}).get("context") or {}
     relevance = (assessment.get("relevance") or {}).get("relevance") or "UNDETERMINED"
@@ -238,6 +255,8 @@ def _actual(payload, text, guarded=True):
     else:
         violation = "NONE"
     locations = context.get("locations") or []
+    geographic = [row for row in locations
+                  if str(row.get("role") or "").upper() not in NON_GEOGRAPHIC_ROLES]
     quotes = [q for q in (assessment.get("screening_evidence") or {}).values() if isinstance(q, str)]
     for row in locations:
         quotes.append(row.get("quote"))
@@ -248,13 +267,14 @@ def _actual(payload, text, guarded=True):
         if isinstance(row, dict):
             quotes.append(row.get("quote"))
     unsupported = [q for q in quotes if isinstance(q, str) and q and q not in text]
-    # A field the model filled and validation rejected is still a claim it made, so it
-    # keeps counting here: the comparison reports it instead of quietly forgetting it.
-    rejected = {item.get("field") for item in context.get("rejected_unsupported") or []}
+    # A field the model filled and validation rejected stays visible in
+    # ``unsupported_context`` below and in the raw-quality view, but it is not something
+    # the accepted answer asserts, so it is not counted as an accepted-answer error.
+    location_claim = bool(locations if raw else geographic)
     present = [name for name, value in (
-        ("incident_date", bool(context.get("incident_date")) or "incident_date" in rejected),
-        ("event_anchor", bool(context.get("event_anchor")) or "event_anchor" in rejected),
-        ("locations", bool(locations) or "locations" in rejected),
+        ("incident_date", bool(context.get("incident_date"))),
+        ("event_anchor", bool(context.get("event_anchor"))),
+        ("locations", location_claim),
         ("possible_types", bool(possible))) if value]
     # A post outside electoral scope cannot carry an electoral incident. An anchor, a
     # date or an INCIDENT place the model attached to such a post is unsupported
@@ -288,7 +308,7 @@ def _actual(payload, text, guarded=True):
             "violation": violation,
             "incident": incident,
             "geography": "REPORTED" if (not out_of_scope
-                                        and (locations
+                                        and (location_claim
                                              or (payload or {}).get("location"))) else "NONE",
             "evidence": "UNSUPPORTED" if unsupported else "SUPPORTED",
             "legal": legal,
@@ -311,9 +331,17 @@ def _raw_payload(raw, text):
     if isinstance(raw, dict) and "assessment" in raw:
         return {"assessment": validate_phase1(raw["assessment"], text, tolerant=True),
                 "context": raw.get("context") or {}}
-    expanded = expand(raw)
+    expanded = _expand_wire(raw)
     return {"assessment": validate_phase1(expanded["assessment"], text, tolerant=True),
             "context": expanded["context"]}
+
+
+def _expand_wire(raw):
+    """Expand a compact wire answer, whichever compact context contract wrote it."""
+    from .assessment_context_c2_20261223 import WIRE_CONTRACT as C2_WIRE_CONTRACT, expand_c2
+    if isinstance(raw, dict) and raw.get("contract") == C2_WIRE_CONTRACT:
+        return expand_c2(raw)
+    return expand(raw)
 
 
 def _raw_comparison(test, expected, raw, text):
@@ -324,7 +352,7 @@ def _raw_comparison(test, expected, raw, text):
                 "context_claims": [], "unknown_present": []}
     try:
         payload = _raw_payload(raw, text)
-        view = compare(test, expected, payload, guarded=False)
+        view = compare(test, expected, payload, guarded=False, raw=True)
     except ValueError as exc:
         return {"status": "UNUSABLE_STRUCTURE", "error": str(exc)[:300], "matched": 0,
                 "mismatched": 0, "correct": [], "incorrect": [], "dimensions": [],
@@ -342,9 +370,9 @@ def _raw_comparison(test, expected, raw, text):
             "unknown_present": view["actual"]["unknown_present"]}
 
 
-def compare(test, expected, payload, guarded=True):
+def compare(test, expected, payload, guarded=True, raw=None):
     """Expected versus actual on each dimension, with an explicit status per row."""
-    actual = _actual(payload, test["snapshot"]["text_content"], guarded)
+    actual = _actual(payload, test["snapshot"]["text_content"], guarded, raw)
     rows = []
     for dimension in ("relevance", "violation", "incident", "geography", "evidence", "legal"):
         accept = [v for v in (expected.get(dimension) or []) if v in ALLOWED[dimension]]
@@ -368,6 +396,79 @@ def compare(test, expected, payload, guarded=True):
             "unsupported": actual["unsupported_quotes"],
             "unsupported_context": actual["unsupported_context"],
             "should_be_unknown": [r["actual"] for r in mismatched if r["dimension"] == "unknown"]}
+
+
+INTERVENTION_KINDS = (("DOWNGRADED", "DOWNGRADED"), ("DROPPED", "DROPPED"),
+                      ("REJECTED", "REJECTED"), ("QUOTE_NOT_IN_SOURCE", "REJECTED"),
+                      ("NORMALISED", "NORMALISED"))
+# Only these change what the model wrote; anything else is a note the validator kept.
+CHANGING_KINDS = ("DOWNGRADED", "DROPPED", "REJECTED", "NORMALISED")
+
+
+def _intervention_kind(code):
+    for token, kind in INTERVENTION_KINDS:
+        if token in str(code or "").upper():
+            return kind
+    return "OBSERVED"
+
+
+def _quality_side(rows):
+    """Correct, incorrect and missing fields for one view of the same round."""
+    side = {"posts": 0, "matched": 0, "mismatched": 0,
+            "correct": [], "incorrect": [], "missing": []}
+    for comparison in rows:
+        if not comparison:
+            continue
+        side["posts"] += 1
+        side["matched"] += int(comparison.get("matched") or 0)
+        side["mismatched"] += int(comparison.get("mismatched") or 0)
+        key = comparison.get("test_key")
+        if comparison.get("correct"):
+            side["correct"].append({"test_key": key, "dimensions": comparison["correct"]})
+        if comparison.get("incorrect"):
+            side["incorrect"].append({"test_key": key, "dimensions": comparison["incorrect"]})
+        absent = [row["dimension"] for row in comparison.get("dimensions") or []
+                  if row.get("status") == "MISMATCH" and row.get("actual") in ABSENT_VALUES]
+        if absent:
+            side["missing"].append({"test_key": key, "dimensions": absent})
+    return side
+
+
+def _quality_split(comparisons, results):
+    """Raw model quality, accepted quality and the validator's interventions, kept apart."""
+    raw_rows = [dict(comparison["raw"], test_key=comparison.get("test_key"))
+                for comparison in comparisons if comparison.get("raw")]
+    raw = _quality_side(raw_rows)
+    raw["context_claims"] = [{"test_key": c["test_key"],
+                              "fields": (c.get("raw") or {}).get("context_claims") or []}
+                             for c in comparisons
+                             if (c.get("raw") or {}).get("context_claims")]
+    raw["unsupported_quotes"] = [{"test_key": c["test_key"],
+                                  "count": (c.get("raw") or {}).get("unsupported_quotes") or 0}
+                                 for c in comparisons
+                                 if (c.get("raw") or {}).get("unsupported_quotes")]
+    accepted = _quality_side(comparisons)
+    accepted["unsupported_survived"] = [{"test_key": c["test_key"], "quotes": c["unsupported"]}
+                                        for c in comparisons if c.get("unsupported")]
+    fields, by_kind = [], {}
+    for result in results or []:
+        for item in result.get("diagnostics") or []:
+            kind = _intervention_kind(item.get("code"))
+            by_kind[kind] = by_kind.get(kind, 0) + 1
+            fields.append({"test_key": result.get("test_key"), "code": item.get("code"),
+                           "kind": kind, "path": item.get("path"),
+                           "field": item.get("field") or item.get("path"),
+                           "reason": item.get("reason") or item.get("detail") or "",
+                           "original_state": item.get("original_state"),
+                           "final_state": item.get("final_state")})
+    return {"scorer_version": SCORER_VERSION, "raw": raw, "accepted": accepted,
+            "interventions": {"total": sum(by_kind.get(kind, 0) for kind in CHANGING_KINDS),
+                              "by_kind": by_kind, "fields": fields},
+            "note": "Raw quality reads the model's own answer, accepted quality reads the "
+                    "validated answer. A field the validator rejected is counted under raw "
+                    "and listed as an intervention, never as an accepted-answer error. "
+                    "Intervention totals count only downgraded, dropped, rejected and "
+                    "normalised values; observations changed nothing."}
 
 
 def build_report(comparisons, failures=None, results=None):
@@ -429,6 +530,7 @@ def build_report(comparisons, failures=None, results=None):
                                             for c in comparisons]}}
     return {"dimension_totals": totals,
             "metrics": metrics,
+            "quality": _quality_split(comparisons, results),
             "recurring_weaknesses": weak,
             "correct": [{"test_key": c["test_key"], "dimensions": c["correct"]}
                         for c in comparisons if c["correct"]],

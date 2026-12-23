@@ -229,12 +229,13 @@ class TestV305OutOfScopeContext:
     KEY = "V3-05"
 
     def test_the_recorded_claim_is_still_visible_to_the_comparison(self):
+        """The rejected claim is recorded as an intervention, never scored as an error."""
         post = recorded()["posts"][self.KEY]
         actual = testset._actual(post, case(self.KEY)["snapshot"]["text_content"])
         assert actual["incident"] == "NOT_ASSERTED"
         assert actual["geography"] == "NONE"
-        assert "event_anchor" in actual["unknown_present"]
-        assert "locations" in actual["unknown_present"]
+        # The recorded round kept the anchor in the answer; the place is not geography.
+        assert actual["unknown_present"] == ["event_anchor"]
         fields = {item["field"] for item in actual["unsupported_context"]}
         assert fields == {"event_anchor", "locations"}
 
@@ -279,9 +280,9 @@ class TestV305OutOfScopeContext:
                                      result)
         verdict = {row["dimension"]: row["status"] for row in comparison["dimensions"]}
         assert verdict["incident"] == "MATCH" and verdict["geography"] == "MATCH"
-        assert verdict["unknown"] == "MISMATCH"
-        assert comparison["matched"] == 6 and comparison["mismatched"] == 1
-        assert comparison["should_be_unknown"] == [["event_anchor", "locations"]]
+        assert verdict["unknown"] == "MATCH", "a rejected field is not accepted output"
+        assert comparison["matched"] == 7 and comparison["mismatched"] == 0
+        assert comparison["should_be_unknown"] == []
         assert {item["field"] for item in comparison["unsupported_context"]} == \
             {"event_anchor", "locations"}
 
@@ -322,7 +323,9 @@ class TestRawVersusValidated:
         assert "event_anchor" in raw_actual["unknown_present"]
         assert validated_actual["incident"] == "NOT_ASSERTED"
         assert validated_actual["geography"] == "NONE"
-        assert "event_anchor" in validated_actual["unknown_present"]
+        assert validated_actual["unknown_present"] == []
+        assert {item["field"] for item in validated_actual["unsupported_context"]} == \
+            {"event_anchor", "locations"}
 
     def test_the_raw_comparison_names_the_rejected_context(self):
         test = {"key": "T", "scenario": "", "result_id": 1,

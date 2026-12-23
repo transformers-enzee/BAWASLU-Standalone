@@ -10,6 +10,12 @@ import os
 import time
 
 from . import ai_provider_config
+from . import assessment_diagnostics_20261223 as assessment_diagnostics
+from .assessment_context_c2_20261223 import (
+    DATE_NOTE as C2_DATE_NOTE, WIRE_CONTRACT as C2_WIRE_CONTRACT,
+    strict_wire_schema as strict_wire_schema_c2, validate_compact_phase1_c2,
+    wire_schema as wire_schema_c2,
+)
 from .assessment_contextual_phase1_20261207 import (
     CONTEXT_CONTRACT, contextual_schema, validate_contextual_phase1,
 )
@@ -37,6 +43,11 @@ def _strict_enabled():
         "1", "true", "yes", "on")
 
 
+def _context_c2_enabled():
+    """Deployment switch for the C2 context contract. Off unless set to C2."""
+    return os.getenv("BAWASLU_LAYER1_CONTEXT_CONTRACT", "").strip().upper() == "C2"
+
+
 SCHEMA_MODE_STRICT = "STRICT_JSON_SCHEMA"
 SCHEMA_MODE_OBJECT = "JSON_OBJECT"
 
@@ -59,19 +70,29 @@ class ProviderRejection(RuntimeError):
 # The compact contract is a different response format, so it is a different contract
 # and a different prompt version: a run record must show which one produced an answer,
 # and a cached answer from one must never satisfy the other.
-def identifiers(compact=None):
-    """(contract, prompt version) for a mode. Pure, so a test can read both."""
+def identifiers(compact=None, c2=None):
+    """(contract, prompt version) for a mode. Pure, so a test can read both.
+
+    C2 is the approximate-date context contract. It keeps the compact wire format and is
+    a different contract and prompt, so an answer produced by one pair is never reused
+    for the other: COMPACT_3 / PROMPT_20261223_6 are the C2 pair.
+    """
     compact = _compact_enabled() if compact is None else compact
+    c2 = (_context_c2_enabled() and compact) if c2 is None else c2
+    if c2:
+        return "LAYER1_20261223_COMPACT_3", "LAYER1_PROMPT_20261223_6"
     return ("LAYER1_20261223_COMPACT_2" if compact else "LAYER1_20261209_DRAFT_1",
             "LAYER1_PROMPT_20261223_5" if compact else "LAYER1_PROMPT_20261223_2")
 
 
 COMPACT = _compact_enabled()
+# C2 needs the compact wire format: it extends that context block, it does not replace it.
+C2 = _context_c2_enabled() and COMPACT
 # Contract and prompt are versioned apart and recorded apart: COMPACT_2 changed the
 # letter-count rule the schema states and how a malformed letter string is reported,
 # PROMPT_20261223_4 added the opinion/allegation register rule. A run record names both,
 # and the cache key covers both, so an answer from the previous pair is never reused.
-CONTRACT = "LAYER1_20261223_COMPACT_2" if COMPACT else "LAYER1_20261209_DRAFT_1"
+CONTRACT = identifiers(COMPACT, C2)[0]
 # The contract identifier is validated inside the model's answer, so the prompt is
 # versioned separately: an instruction change must be visible in a run record and must
 # not silently reuse a cached answer produced by the previous wording.
@@ -80,7 +101,7 @@ CONTRACT = "LAYER1_20261223_COMPACT_2" if COMPACT else "LAYER1_20261209_DRAFT_1"
 # so the prompt and the schema agree on which codes ``states`` carries; that mismatch is
 # what made the model write ``states.V99`` in the first V3 round. PROMPT_20261223_4 is
 # the previous baseline, reproducible from git and from the recorded V3 round 1 answers.
-PROMPT_VERSION = "LAYER1_PROMPT_20261223_5" if COMPACT else "LAYER1_PROMPT_20261223_2"
+PROMPT_VERSION = identifiers(COMPACT, C2)[1]
 MAX_POST_CHARS = 20000
 MAX_ATTEMPTS = 2
 
@@ -190,6 +211,8 @@ SYSTEM_PROMPT = SYSTEM_PROMPT_COMPACT if COMPACT else SYSTEM_PROMPT_FULL
 
 
 def layer1_schema():
+    if C2:
+        return wire_schema_c2()
     return wire_schema() if COMPACT else contextual_schema()
 
 
@@ -214,15 +237,18 @@ def build_messages(post_text, cache=None, system_prompt=None):
         f"(Excluded: {v['exclusion_en']})" for v in brief["violations"]
         if v["id"] != FALLBACK_CODE)
     schema = json.dumps(layer1_schema(), separators=(",", ":"))
+    # The C2 date rules are an added instruction block: C1 prompt bytes stay untouched.
+    extra = (C2_DATE_NOTE + "\n\n") if C2 else ""
     if COMPACT:
         user = (
-            f"contract: {COMPACT_CONTRACT}\n\n"
+            f"contract: {C2_WIRE_CONTRACT if C2 else COMPACT_CONTRACT}\n\n"
             f"RELEVANCE CRITERIA\n{relevance}\n\n"
             f"{RELEVANCE_NOTE}\n\n"
             f"VIOLATION TYPES\n{violations}\n\n"
             f"{SCREENING_NOTE}\n\n"
             f"{COMPACT_INTERPRETATION_NOTE}\n\n"
             f"{COMPACT_SCHEMA_NOTE}\n\n"
+            f"{extra}"
             f"RESPONSE SCHEMA (all keys required, exact nesting)\n{schema}\n\n"
             f"POST\n{post_text}"
         )
@@ -382,7 +408,8 @@ def _run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MA
                                     "detail": "A fenced block or preamble was removed "
                                               "before parsing; the object is unchanged."})
             parsed = json.loads(body) if isinstance(body, str) else body
-            result = (validate_compact_phase1(parsed, post_text, cache, diagnostics)
+            result = (validate_compact_phase1_c2(parsed, post_text, cache, diagnostics)
+                      if C2 else validate_compact_phase1(parsed, post_text, cache, diagnostics)
                       if COMPACT else validate_contextual_phase1(parsed, post_text, cache))
         except ValueError as exc:  # JSON or contract failure: repairable once
             if attempt + 1 >= allowed:
@@ -418,6 +445,15 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
     out["schema_mode"] = getattr(send, "last_schema_mode", None) or schema_mode()
     out["provider_status"] = getattr(send, "last_status", None)
     out["duration_ms"] = int((time.monotonic() - started) * 1000)
+    # Restricted diagnostics: raw answer, validated answer, rejected and normalised fields
+    # with their reasons, and the versions that produced them. Written outside the
+    # repository, never logged, and only when BAWASLU_ASSESSMENT_DIAGNOSTICS is on.
+    out["diagnostics_file"] = assessment_diagnostics.record(
+        source=post_text, contract=out.get("contract"),
+        prompt_version=out.get("prompt_version"), schema_mode=out["schema_mode"],
+        ok=bool(out.get("ok")), error=out.get("error"), detail=out.get("detail"),
+        raw=out.get("raw"), validated=out.get("result") or out.get("layer"),
+        diagnostics=out.get("diagnostics") or [])
     return out
 
 
@@ -446,7 +482,8 @@ def layer_sender(model_env="OPENAI_MODEL", system_prompt=None):
     if not key or not base.startswith("https://"):
         raise ValueError("Valid deployment-configured AI provider required")
     mode = schema_mode()
-    enforced = strict_wire_schema() if mode == SCHEMA_MODE_STRICT else None
+    enforced = ((strict_wire_schema_c2() if C2 else strict_wire_schema())
+                if mode == SCHEMA_MODE_STRICT else None)
 
     def _post(client, messages, seeded, strict):
         format_ = ({"type": "json_schema",

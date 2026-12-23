@@ -13,6 +13,7 @@ import copy
 import importlib.util
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -378,7 +379,16 @@ class TestCanaryPlan:
         monkeypatch.setenv("BAWASLU_LAYER1_STRICT_SCHEMA", "1")
         monkeypatch.setenv("BAWASLU_LAYER1_COMPACT_CONTRACT", "1")
         module = canary_module()
-        record = module._run(module._prepare("V3-01"))
+        # The reservation, ceilings and durable usage are exercised against the real
+        # database; here the question is only what the single request carried.
+        monkeypatch.setattr(module, "_reserve", lambda db, prepared: {
+            "model": "model", "caps": {}, "daily_rounds_before": 0,
+            "lifetime_calls_before": 0, "started_at": datetime.utcnow()})
+        monkeypatch.setattr(module, "_log_durable",
+                            lambda record, reserved: {"file": "not-written"})
+        monkeypatch.setattr(testset, "_total_calls_used", lambda db: 0)
+        monkeypatch.setattr(testset, "_used_today", lambda db: 0)
+        record = module._run(module._prepare("V3-01"), None)
         assert record["schema_mode"] == "STRICT_JSON_SCHEMA"
         assert record["provider_status"] == 200
         assert record["ok"] is True

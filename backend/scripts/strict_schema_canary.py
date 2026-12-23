@@ -53,14 +53,16 @@ CANARY_DATASET = "BAWASLU_AI_TEST_SET_V3_CANARY"
 DEFAULT_KEY = "V3-01"
 
 
-def _prepare(key):
+def _prepare(key, c2=False):
     """Everything the canary needs before a request, and no request itself."""
     os.environ["BAWASLU_LAYER1_COMPACT_CONTRACT"] = "1"
     os.environ["BAWASLU_LAYER1_STRICT_SCHEMA"] = "1"
+    os.environ["BAWASLU_LAYER1_CONTEXT_CONTRACT"] = "C2" if c2 else ""
     from app import ai_test_set_v1 as testset
+    from app import assessment_context_c2_20261223 as c2_contract
     from app import assessment_layer1_20261209 as layer1
     from app.assessment_layer1_compact_20261223 import (
-        validate_strict_schema, wire_schema,
+        COMPACT_CONTRACT, validate_strict_schema, wire_schema,
     )
     if layer1.schema_mode() != layer1.SCHEMA_MODE_STRICT:
         raise SystemExit("Strict schema mode is not active; refusing to prepare a canary "
@@ -70,13 +72,16 @@ def _prepare(key):
     if case is None:
         raise SystemExit("Unknown test key %r in %s" % (key, DATASET))
     text = case["snapshot"]["text_content"]
+    schema = c2_contract.wire_schema() if c2 else wire_schema()
     return {"case": case, "text": text,
             "plan": {"dataset": DATASET, "test_key": key,
                      "contract": layer1.CONTRACT,
                      "prompt_version": layer1.PROMPT_VERSION,
+                     "context_contract": c2_contract.WIRE_CONTRACT if c2 else COMPACT_CONTRACT,
                      "schema_mode": layer1.schema_mode(),
-                     "strict_schema_problems": validate_strict_schema(),
-                     "states_required": len(wire_schema()["properties"]["states"]["required"]),
+                     "strict_schema_problems": validate_strict_schema(
+                         c2_contract.strict_wire_schema() if c2 else None),
+                     "states_required": len(schema["properties"]["states"]["required"]),
                      "max_provider_requests": 1, "fallback": False, "retries": False,
                      "phase2_enabled": False, "post_chars": len(text)}}
 
@@ -184,9 +189,12 @@ def main(argv=None):
                              % DEFAULT_KEY)
     parser.add_argument("--authorize-paid-request", action="store_true",
                         help="actually send the single paid provider request")
+    parser.add_argument("--context-c2", action="store_true",
+                        help="use the C2 approximate-date context contract "
+                             "(LAYER1_20261223_COMPACT_3 / LAYER1_PROMPT_20261223_6)")
     args = parser.parse_args(argv)
 
-    prepared = _prepare(args.key)
+    prepared = _prepare(args.key, args.context_c2)
     if prepared["plan"]["strict_schema_problems"]:
         print(json.dumps({"status": "STRICT_SCHEMA_UNSUPPORTED",
                           "problems": prepared["plan"]["strict_schema_problems"]}, indent=2))

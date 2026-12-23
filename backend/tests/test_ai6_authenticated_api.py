@@ -212,3 +212,107 @@ def test_qa04_real_chat_api_reports_safe_pdf_and_case_read_diagnostics(
     ]
     assert "Actual provision content would be here" not in str(output)
     assert output["synthesis_status"] == "COMPLETE"
+
+
+def test_qa04b_authenticated_followup_keeps_previous_primary_law(
+        fixture, monkeypatch):
+    """Real /chat: new plenary PDF plus old owner-checked law, no topic leak."""
+    from app.ai6 import law_sources
+
+    client, _engine, users = fixture
+    qa04 = (
+        "Jelaskan bagaimana Bawaslu menangani laporan dugaan pelanggaran "
+        "Pemilu dari tahap penerimaan hingga tindak lanjut. Sertakan "
+        "dasar hukum dan contoh kasus."
+    )
+    qa04b = (
+        "Berdasarkan penjelasan sebelumnya, apa perbedaan antara rapat pleno "
+        "hasil kajian awal dan rapat pleno hasil pemeriksaan? Jelaskan "
+        "fungsi, waktu pelaksanaan, dan hasil masing-masing tahap "
+        "berdasarkan Perbawaslu Nomor 7 Tahun 2022."
+    )
+    early = {
+        "id": law_sources.SOURCE_ID,
+        "read_status": "READ", "type": "PUBLIC_OFFICIAL",
+        "url": law_sources.OFFICIAL_PDF,
+        "title": "Perbawaslu 7/2022 Pasal 15-17",
+        "document_type": "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
+        "excerpt": "Pasal 15 kajian awal dan persyaratan laporan. "
+                   "Pasal 16 hasil kajian awal diputuskan dalam rapat pleno. "
+                   "Pasal 17 laporan dicatatkan dalam register.",
+    }
+    late = {
+        "id": law_sources.FOLLOWUP_SOURCE_ID,
+        "read_status": "READ", "type": "PUBLIC_OFFICIAL",
+        "url": law_sources.JDIH_PDF,
+        "title": "Perbawaslu 7/2022 Pasal 36, 37, 48, 49",
+        "document_type": "PDF_VERIFIED_PLENARY_ARTICLE_PAGES",
+        "excerpt": (
+            "Pasal 36 Kajian dugaan pelanggaran berisi daftar bukti, "
+            "fakta dan analisis serta kesimpulan. Kajian diputuskan "
+            "dalam rapat pleno Bawaslu. Pasal 37 mengatur hasil kajian. "
+            "Pasal 48 penghentian dibahas dalam rapat pleno. "
+            "Pasal 49 rekomendasi kepada instansi berwenang "
+            "diputuskan melalui rapat pleno."
+        ),
+    }
+    seen = []
+
+    def research(query, *args, **kwargs):
+        seen.append(query)
+        if len(seen) == 1:
+            return {
+                "status": "READ_SOURCES_AVAILABLE", "sources": [early],
+                "ai6_direct_primary_pdf_read": "READ",
+            }
+        return {
+            "status": "READ_SOURCES_AVAILABLE", "sources": [late],
+            "ai6_direct_later_plenary_pdf_read": "READ",
+        }
+
+    synthesized = []
+
+    def synthesize(cfg, sources, status, scope, key, model, base, *, history=()):
+        synthesized.append({
+            "question": cfg["question"],
+            "ids": [row["id"] for row in sources],
+            "history": history,
+        })
+        return {
+            "title": "Perbandingan pleno Pemilu",
+            "body": (
+                "Tahapan kajian awal sebelum registrasi dan "
+                "kajian pemeriksaan setelah klarifikasi. "
+                "[[" + sources[0]["id"] + "]]"),
+            "draft": "",
+            "table": {"title": "", "columns": [], "rows": []},
+            "open_questions": [],
+            "source_ids": [sources[0]["id"]],
+        }, "COMPLETE"
+
+    monkeypatch.setattr(chat.research, "collect_public", research)
+    monkeypatch.setattr(chat.reasoning, "synthesize", synthesize)
+
+    cid = str(uuid.uuid4())
+    first = question(cid=cid)
+    first["question"] = qa04
+    r1 = client.post("/api/ai-6/chat", headers=auth(users[0]), json=first)
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["save_status"] == "SAVED"
+
+    follow = question(cid=cid)
+    follow["question"] = qa04b
+    r2 = client.post("/api/ai-6/chat", headers=auth(users[0]), json=follow)
+    assert r2.status_code == 200, r2.text
+    out = r2.json()
+    assert out["save_status"] == "SAVED"
+    assert len(seen) == 2
+    assert qa04b in seen[1]
+    assert "Bawaslu election supervision" in seen[1]
+    assert qa04 not in seen[1]  # no previous question sent to public search
+    assert synthesized[-1]["ids"] == [
+        law_sources.FOLLOWUP_SOURCE_ID, law_sources.SOURCE_ID]
+    assert out["ai6_qa04_retrieval"]["later_plenary_pdf"] == "READ"
+    assert out["ai6_qa04_retrieval"]["later_plenary_pdf_source_url"] == (
+        law_sources.JDIH_PDF)
+    assert out["source_verification"]["status"] == "NOT_RUN"

@@ -6,7 +6,7 @@ the BAWASLU topic. Retry once on a strongly detected wrong-language draft.
 import json
 
 from .language import preferred_language, strongly_mismatched
-from . import legal, presentation, procedure, recovery, verification
+from . import law_sources, legal, presentation, procedure, recovery, verification
 
 
 def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
@@ -88,8 +88,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 s["id"] for s in sources
                 if s.get("read_status") == "READ"
                 and s.get("document_type") == "PDF_VERIFIED_SELECTED_ARTICLE_PAGES"
-                and str(s.get("url") or "").startswith(
-                    "https://peraturan.bpk.go.id/Download/311279/")][:2],
+                and (s.get("resolved_url") or s.get("url"))
+                    in law_sources.PRIMARY_PDF_URLS][:2],
             "national_pemilu_case_source_ids": [
                 s["id"] for s in sources
                 if s.get("read_status") == "READ"

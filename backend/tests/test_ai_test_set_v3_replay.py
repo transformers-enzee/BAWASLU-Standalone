@@ -282,6 +282,55 @@ class TestV305OutOfScopeContext:
              "values": ["Pertemuan Tahunan BI 2026", "Indonesia"]}]
 
 
+class TestRawVersusValidated:
+    """A mistake the validator rejects must never score as a correct raw prediction."""
+
+    TEXT = "Bank Indonesia (Pertemuan Tahunan BI 2026) melihat ketidakpastian global."
+
+    def packet(self):
+        anchor = {"value": "Pertemuan Tahunan BI 2026",
+                  "quote": "Pertemuan Tahunan BI 2026"}
+        context = {**empty_context(),
+                   "locations": [{"mention": "Indonesia", "quote": "Indonesia",
+                                  "role": "MENTION_ONLY", "province": ""}],
+                   "event_anchor": anchor,
+                   "summary_en": "Bank Indonesia's annual meeting.",
+                   "summary_id": "Pertemuan tahunan Bank Indonesia."}
+        return wire(context=context)
+
+    def test_raw_keeps_the_model_error_and_validated_rejects_it(self):
+        packet = self.packet()
+        raw = testset._raw_payload(packet, self.TEXT)
+        raw_actual = testset._actual(raw, self.TEXT, guarded=False)
+        validated_actual = testset._actual(validate_compact_phase1(packet, self.TEXT, CACHE),
+                                           self.TEXT)
+        assert raw_actual["incident"] == "ASSERTED"
+        assert raw_actual["geography"] == "REPORTED"
+        assert "event_anchor" in raw_actual["unknown_present"]
+        assert validated_actual["incident"] == "NOT_ASSERTED"
+        assert validated_actual["geography"] == "NONE"
+        assert "event_anchor" in validated_actual["unknown_present"]
+
+    def test_the_raw_comparison_names_the_rejected_context(self):
+        test = {"key": "T", "scenario": "", "result_id": 1,
+                "snapshot": {"text_content": self.TEXT}}
+        expected = {"relevance": ["IRRELEVANT"], "incident": ["NOT_ASSERTED"],
+                    "geography": ["NONE"], "unknown": ["event_anchor", "locations"]}
+        raw = testset._raw_comparison(test, expected, self.packet(), self.TEXT)
+        assert raw["status"] == "COMPARED"
+        assert raw["incorrect"] == ["incident", "geography", "unknown"]
+        assert raw["context_claims"] == ["event_anchor", "locations"]
+
+    def test_a_structural_failure_is_unusable_not_correct(self):
+        packet = wire()
+        del packet["states"]["V12"]
+        test = {"key": "T", "scenario": "", "result_id": 1,
+                "snapshot": {"text_content": "Teks uji."}}
+        raw = testset._raw_comparison(test, {"relevance": ["IRRELEVANT"]}, packet, "Teks uji.")
+        assert raw["status"] == "UNUSABLE_STRUCTURE"
+        assert "missing V12" in raw["error"] and raw["matched"] == 0
+
+
 class TestPublicExportStaysScrubbed:
     """The new diagnostic names the claim; the public history must not publish it."""
 

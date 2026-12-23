@@ -30,6 +30,8 @@ from sqlalchemy.orm import Session
 
 from . import ai_provider_config
 from .assessment_layer1_20261209 import CONTRACT, PROMPT_VERSION, layer_sender, run_layer1
+from .assessment_layer1_compact_20261223 import expand
+from .assessment_phase1_contract_20261207 import validate_phase1
 from .auth import current_user
 from .db import get_db
 from .intelligence_assessment_qa import require_national_admin
@@ -206,8 +208,13 @@ def _cached_result(db, cache_key, dataset_id=DATASET_ID):
     return None
 
 
-def _actual(payload, text):
-    """Deterministic facts about one validated Phase 1 result; no model involved."""
+def _actual(payload, text, guarded=True):
+    """Deterministic facts about one Phase 1 result; no model involved.
+
+    ``guarded`` applies the out-of-scope rule: an irrelevant post carries no electoral
+    incident, so its anchor, date and places are not counted as one. The raw-quality
+    view passes ``guarded=False`` so the model's own claim stays visible as its claim.
+    """
     assessment = (payload or {}).get("assessment") or {}
     context = (payload or {}).get("context") or {}
     relevance = (assessment.get("relevance") or {}).get("relevance") or "UNDETERMINED"
@@ -243,7 +250,7 @@ def _actual(payload, text):
     # date or an INCIDENT place the model attached to such a post is unsupported
     # context, not evidence: it is named below instead of being counted as one, and it
     # is never dropped from the record silently.
-    out_of_scope = relevance == "IRRELEVANT"
+    out_of_scope = guarded and relevance == "IRRELEVANT"
     incident_date = None if out_of_scope else context.get("incident_date")
     event_anchor = None if out_of_scope else context.get("event_anchor")
     unsupported_context = list(context.get("rejected_unsupported") or [])
@@ -284,9 +291,50 @@ def _actual(payload, text):
             "summary_en": context.get("summary_en") or ""}
 
 
-def compare(test, expected, payload):
+def _raw_payload(raw, text):
+    """The model's own claim, expanded but not corrected, for the raw-quality report.
+
+    Expansion only maps the letters the model wrote onto the canonical questions, so a
+    violation the tolerant pass later dropped, a quote it downgraded or a context entry
+    the out-of-scope guard rejects all stay visible here as the model's own answer.
+    """
+    if isinstance(raw, dict) and "assessment" in raw:
+        return {"assessment": validate_phase1(raw["assessment"], text, tolerant=True),
+                "context": raw.get("context") or {}}
+    expanded = expand(raw)
+    return {"assessment": validate_phase1(expanded["assessment"], text, tolerant=True),
+            "context": expanded["context"]}
+
+
+def _raw_comparison(test, expected, raw, text):
+    """Raw versus expected, so a validator correction is never scored as a model win."""
+    if not isinstance(raw, dict):
+        return {"status": "NO_RAW_ANSWER", "matched": 0, "mismatched": 0,
+                "correct": [], "incorrect": [], "dimensions": [],
+                "context_claims": [], "unknown_present": []}
+    try:
+        payload = _raw_payload(raw, text)
+        view = compare(test, expected, payload, guarded=False)
+    except ValueError as exc:
+        return {"status": "UNUSABLE_STRUCTURE", "error": str(exc)[:300], "matched": 0,
+                "mismatched": 0, "correct": [], "incorrect": [], "dimensions": [],
+                "context_claims": [], "unknown_present": []}
+    context = payload.get("context") or {}
+    claims = [name for name, value in (
+        ("incident_date", bool(context.get("incident_date"))),
+        ("event_anchor", bool(context.get("event_anchor"))),
+        ("locations", bool(context.get("locations")))) if value]
+    return {"status": "COMPARED", "matched": view["matched"],
+            "mismatched": view["mismatched"], "correct": view["correct"],
+            "incorrect": view["incorrect"], "dimensions": view["dimensions"],
+            "unsupported_quotes": len(view["unsupported"]),
+            "context_claims": claims,
+            "unknown_present": view["actual"]["unknown_present"]}
+
+
+def compare(test, expected, payload, guarded=True):
     """Expected versus actual on each dimension, with an explicit status per row."""
-    actual = _actual(payload, test["snapshot"]["text_content"])
+    actual = _actual(payload, test["snapshot"]["text_content"], guarded)
     rows = []
     for dimension in ("relevance", "violation", "incident", "geography", "evidence", "legal"):
         accept = [v for v in (expected.get(dimension) or []) if v in ALLOWED[dimension]]
@@ -355,7 +403,20 @@ def build_report(comparisons, failures=None, results=None):
                                                    for item in c.get("unsupported_context") or []],
                                         "values": [item.get("value")
                                                    for item in c.get("unsupported_context") or []]}
-                                       for c in comparisons if c.get("unsupported_context")]}
+                                       for c in comparisons if c.get("unsupported_context")],
+               # What the model produced before the tolerant pass and the context guard
+               # touched it, so a rejected mistake is never scored as a correct answer.
+               "raw_quality": {"matched": sum((c.get("raw") or {}).get("matched", 0)
+                                              for c in comparisons),
+                               "mismatched": sum((c.get("raw") or {}).get("mismatched", 0)
+                                                 for c in comparisons),
+                               "per_post": [{"test_key": c["test_key"],
+                                             "status": (c.get("raw") or {}).get("status"),
+                                             "matched": (c.get("raw") or {}).get("matched", 0),
+                                             "incorrect": (c.get("raw") or {}).get("incorrect", []),
+                                             "context_claims": (c.get("raw") or {}).get(
+                                                 "context_claims", [])}
+                                            for c in comparisons]}}
     return {"dimension_totals": totals,
             "metrics": metrics,
             "recurring_weaknesses": weak,
@@ -556,6 +617,7 @@ def run_test_set(db, user, body, send_factory=None):
                    "cache_key": key, "cache_hit": True, "attempts": cached.get("attempts"),
                    "usage": cached.get("usage"), "error": None,
                    "diagnostics": cached.get("diagnostics") or [],
+                   "raw_answer": cached.get("raw_answer"),
                    "result": cached.get("result")}
             hits += 1
         elif calls >= MAX_CALLS_PER_RUN or not _reserve(db, user, test["key"], model,
@@ -588,12 +650,15 @@ def run_test_set(db, user, body, send_factory=None):
                    "cache_hit": False, "attempts": out.get("attempts"),
                    "usage": out.get("usage"), "error": out.get("detail") or out.get("error"),
                    "diagnostics": out.get("diagnostics") or [],
+                   "raw_answer": (out.get("raw") or None) if out.get("ok") else None,
                    "result": (out.get("result") or None) if out.get("ok") else None}
         results.append(row)
         if row["status"] == "OK":
             expected, expected_status = _effective_expected(test, confirmed)
             comparison = compare(test, expected, row["result"])
             comparison["expected_status"] = expected_status
+            comparison["raw"] = _raw_comparison(test, expected, row.get("raw_answer"),
+                                                test["snapshot"]["text_content"])
             comparisons.append(comparison)
     if usage["input_tokens"] == 0 and usage["output_tokens"] == 0:
         usage["usage_reported"] = False

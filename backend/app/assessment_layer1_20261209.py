@@ -327,6 +327,7 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
                     "detail": str(exc)[:300], "usage": _combined_usage(usages), "layer": None}
         return {"ok": True, "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "error": None, "detail": None,
                 "usage": _combined_usage(usages), "result": result, "diagnostics": diagnostics,
+                "raw": parsed,
                 "layer": normalise(result, post_text, cache), "attempts": len(usages)}
 
 

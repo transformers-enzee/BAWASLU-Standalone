@@ -162,3 +162,53 @@ def test_showcase_preflight_requires_identity_and_model(fixture,monkeypatch):
     assert not_ready.json()["status"]=="MODEL_NOT_CONFIGURED"
     monkeypatch.setenv("BAWASLU_AI6_ENABLED","false")
     assert client.get("/api/ai-6/readiness",headers=auth(users[0])).status_code==404
+
+
+def test_qa04_real_chat_api_reports_safe_pdf_and_case_read_diagnostics(
+        fixture, monkeypatch):
+    client, _engine, users = fixture
+
+    def observed_research(*args, **kwargs):
+        return {
+            "status": "READ_SOURCES_AVAILABLE",
+            "sources": [{
+                "id": "WEB-PRIMARY-REAL", "type": "PUBLIC_OFFICIAL",
+                "read_status": "READ",
+                "url": "https://jdih.bawaslu.go.id/peraturan/download?"
+                       "id=perbawaslu_2022_1_salinanperaturanbawaslunomor7tahun2022.pdf",
+                "title": "Perbawaslu 7/2022",
+                "document_type": "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
+                "excerpt": "Actual provision content would be here. "
+                           "Pasal 15 kajian awal, Pasal 16 pleno, "
+                           "Pasal 17 registrasi."
+            }],
+            "ai6_direct_primary_pdf_read": "READ",
+            "ai6_direct_pemilu_case_read": "UNAVAILABLE",
+            "ai6_priority_pemilu_case_id": "",
+            "ai6_pemilu_case_probes": [
+                {"case": "SUMENEP", "result": "REJECTED_INACCESSIBLE"},
+                {"case": "SUMSEL", "result": "READER_FAILED"},
+            ],
+        }
+
+    monkeypatch.setattr(chat.research, "collect_public", observed_research)
+    req = question()
+    req["question"] = (
+        "Jelaskan bagaimana Bawaslu menangani laporan dugaan pelanggaran "
+        "Pemilu dari tahap penerimaan sampai tindak lanjut. "
+        "Sertakan dasar hukum dan contoh kasus."
+    )
+    result = client.post("/api/ai-6/chat", headers=auth(users[0]), json=req)
+    assert result.status_code == 200, result.text
+    output = result.json()
+    evidence = output["ai6_qa04_retrieval"]
+    assert evidence["primary_pdf"] == "READ"
+    assert evidence["national_pemilu_case"] == "UNAVAILABLE"
+    assert evidence["primary_pdf_source_url"].startswith(
+        "https://jdih.bawaslu.go.id/peraturan/download?")
+    assert evidence["case_read_probes"] == [
+        {"case": "SUMENEP", "result": "REJECTED_INACCESSIBLE"},
+        {"case": "SUMSEL", "result": "READER_FAILED"},
+    ]
+    assert "Actual provision content would be here" not in str(output)
+    assert output["synthesis_status"] == "COMPLETE"

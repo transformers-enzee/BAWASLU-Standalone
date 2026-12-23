@@ -238,3 +238,23 @@ def test_qa04b_same_primary_pdf_url_preserves_distinct_article_passages():
     duplicate = {**old, "id": "WEB-UNRELATED-DUPLICATE"}
     assert context.append_prior_public_sources(
         current, {"question": QA04, "sources": [duplicate]}) == current
+
+
+def test_qa04b_later_plenary_provisions_survive_saved_chat_truncation():
+    from app.ai6 import history
+
+    source = later()
+    # Earlier 2,800-character history limit would silently drop Article 49.
+    source["excerpt"] = (
+        "Pasal 36 " + "Bukti pemeriksaan dan analisis. " * 135
+        + "Pasal 37 Hasil kajian dapat dibuktikan atau tidak. "
+        + "Pasal 48 Pleno memutuskan penghentian. "
+        + "Pasal 49 Rekomendasi undang-undang lain diputuskan pleno.")
+    stored = history._public_sources([source])
+    assert len(stored) == 1
+    assert "Pasal 49" in stored[0]["excerpt"]
+    assert stored[0]["document_type"] == "PDF_VERIFIED_PLENARY_ARTICLE_PAGES"
+    assert len(stored[0]["excerpt"]) > 2800
+    generic = {**source, "id": "WEB-GENERIC",
+               "document_type": "HTML"}
+    assert len(history._public_sources([generic])[0]["excerpt"]) == 2800

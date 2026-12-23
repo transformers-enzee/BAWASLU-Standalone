@@ -46,7 +46,7 @@ export function SentimentDayDetails({day,t,formatPercent}){
  </div>;
 }
 export default function CandidateSentimentTrend({
- chart,t,formatDate,formatPercent,onPick,onPickNet,onClearSelection,selection=null,language='en'
+ chart,t,formatDate,formatPercent,onPick,onPickNet,onClearSelection,selection=null,language='en',reportingPeriod=chart.length
 }){
  const copy=language==='id'?{
   daily:'Harian',weekly:'Mingguan',back:'Kembali ke mingguan',positiveZone:'NET POSITIF',
@@ -64,22 +64,22 @@ export default function CandidateSentimentTrend({
   group:'Time grouping',selected:'Period',net:'Net sentiment'
  };
  const periodIdentity=(chart?.[0]?.date||'')+'|'+(chart?.[chart.length-1]?.date||'')+'|'+chart.length;
- const [group,setGroup]=useState(chart.length>=30?'weekly':'daily');
  const [zoom,setZoom]=useState(null);
+ // Reporting Period controls the default timeline; a weekly bar can drill into daily evidence.
+ const group=zoom?'daily':reportingPeriod>=30?'weekly':'daily';
  const [chosen,setChosen]=useState(null);
  const [hover,setHover]=useState(null);
  const svgId=useId().replace(/:/g,'');
  useEffect(()=>{
-  setGroup(chart.length>=30?'weekly':'daily');
   setZoom(null);setChosen(null);setHover(null);
- },[periodIdentity]);
+ },[periodIdentity,reportingPeriod]);
  const periods=useMemo(()=>sentimentChartPeriods(chart,group),[chart,group]);
  const rows=zoom&&group==='daily'?periods.filter(d=>d.date>=zoom.start&&d.date<=zoom.end):periods;
  const highlighted=rows.find(d=>d.start===hover)||rows.find(d=>d.start===chosen)||rows[rows.length-1];
  const hasData=periods.some(d=>d.classified>0);
- const switchGroup=next=>{
+ const backToReportingPeriod=()=>{
   onClearSelection?.();
-  setGroup(next);setZoom(null);setHover(null);setChosen(null);
+  setZoom(null);setHover(null);setChosen(null);
  };
  const anchorFor=(event,fallback)=>{
   const e=event?.nativeEvent||event;
@@ -93,7 +93,7 @@ export default function CandidateSentimentTrend({
   setChosen(row.start);
   if(group==='weekly'){
    setZoom({start:row.start,end:row.end});
-   setGroup('daily');setHover(null);
+   setHover(null);
    onClearSelection?.();
    return;
   }
@@ -117,22 +117,19 @@ export default function CandidateSentimentTrend({
      <i className="h-3 w-3 rounded-sm" style={{backgroundColor:SENTIMENT_COLORS[key]}}/>{t[key]}</span>)}
     <span className="text-[11px] text-slate-500">{copy.net} (%)</span>
    </div>
-   <div className="flex items-center gap-1.5">
-    {zoom&&<button type="button" onClick={()=>switchGroup('weekly')}
+   <div className="flex items-center gap-2">
+    <span className="text-[11px] font-medium text-slate-500" data-testid="candidate-sentiment-granularity">{copy[group]}</span>
+    {zoom&&<button type="button" onClick={backToReportingPeriod}
      className="rounded-md border border-[#e1e5e9] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#801b24] hover:bg-[#fbf3f1]">
      ← {copy.back}</button>}
-    <div className="inline-flex rounded-md border border-[#e1e5e9] bg-white p-0.5" role="group" aria-label={copy.group}>
-     {['daily','weekly'].map(value=><button type="button" key={value}
-      aria-pressed={group===value} onClick={()=>switchGroup(value)}
-      className={'rounded px-3 py-1.5 text-[11px] font-semibold transition-colors '+(group===value
-       ?'bg-[#f8e9ea] text-[#801b24]':'text-slate-500 hover:bg-slate-50')}>
-      {copy[value]}</button>)}
-    </div>
    </div>
   </div>
   <p className="mt-2 text-[11px] text-slate-500">{copy.hint} {group==='weekly'?copy.weeklyHint:copy.dailyHint}</p>
   {!hasData&&<p className="mt-2 text-xs text-slate-500">{copy.none}</p>}
-  <div className="mt-3 w-full overflow-x-auto rounded-lg border border-[#e1e5e9]" data-testid="candidate-trend-chart">
+  <style>{'.candidate-sentiment-scroll{scrollbar-width:none;-ms-overflow-style:none}.candidate-sentiment-scroll::-webkit-scrollbar{display:none;width:0;height:0}'}</style>
+  <div className="candidate-sentiment-scroll mt-3 w-full overflow-x-auto rounded-lg border border-[#e1e5e9]"
+   data-testid="candidate-trend-chart" data-grouping={group} data-zoomed={zoom?'true':'false'}
+   style={{scrollbarWidth:'none',msOverflowStyle:'none'}}>
    <svg viewBox={'0 0 '+W+' 365'} style={{minWidth:W,width:'100%',height:'auto',display:'block'}}
     role="img" aria-label={t.netSentiment+'; '+copy.hint}>
     <rect x={x0} y={zoneTop} width={x1-x0} height={half} fill="#f2faf4" data-testid="candidate-sentiment-zone-positive"/>
@@ -175,7 +172,7 @@ export default function CandidateSentimentTrend({
       onBlur={()=>setHover(null)}
       onClick={event=>choose(row,event)}
       onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();choose(row,event)}}}
-      style={{cursor:valid?'pointer':'default'}}>
+      style={{cursor:valid?'pointer':'default',outline:'none'}}>
       <rect x={cx-step/2} y={zoneTop} width={step} height={half*2} fill="transparent"/>
       {valid&&height>=2?<g>
        <defs><clipPath id={clipId}>
@@ -192,10 +189,10 @@ export default function CandidateSentimentTrend({
        </g>)}
        <rect x={cx-barWidth/2-.5} y={topY-.5} width={barWidth+1} height={height+1}
         rx={Math.min(6,height/2+1)} fill="none"
-        stroke={focused?'#801b24':'#ffffff88'} strokeWidth={focused?2:1} pointerEvents="none"
+        stroke="#ffffff88" strokeWidth="1" pointerEvents="none"
         data-testid="candidate-net-sentiment-bar"/>
       </g>:valid?<circle cx={cx} cy={mid} r={focused?5:3.5} fill="#fff"
-       stroke={focused?'#801b24':'#64748b'} strokeWidth="2"
+       stroke="#64748b" strokeWidth="2"
        data-testid="candidate-net-zero"/>:null}
       {valid&&showNumber(row,index)&&<text x={cx} y={height<2?mid-11:labelY} textAnchor="middle"
        fontSize="11" fontWeight="700" fill={net<0?'#ad4955':'#2f795d'}>{signed(net)}</text>}

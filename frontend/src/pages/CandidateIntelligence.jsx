@@ -243,7 +243,7 @@ export default function CandidateIntelligence(){
      </label>}
     </div>
     {metric==='sentiment'?<div ref={chartContainerRef} className="relative isolate" data-testid="candidate-sentiment-chart-with-popover">
-     <CandidateSentimentTrend chart={chart} t={t} formatDate={date=>formatDate(date,locale)} formatNumber={fmt} formatPercent={fmtPercent}
+     <CandidateSentimentTrend chart={chart} reportingPeriod={period} t={t} formatDate={date=>formatDate(date,locale)} formatNumber={fmt} formatPercent={fmtPercent}
       selection={activeSentimentSelection} language={language}
       onClearSelection={()=>setSentimentSelection(null)}
       onPick={item=>setSentimentSelection(current=>current?.kind==='bar'&&current?.date===item.date&&current?.sentiment===item.sentiment?null:{...item,kind:'bar',metric:'sentiment'})}

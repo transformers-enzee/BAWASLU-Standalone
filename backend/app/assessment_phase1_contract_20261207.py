@@ -3,6 +3,14 @@
 This module is for synthetic regression and reference review only. It has no
 provider, database, identity matching, person-level scoring or publication path.
 Draft questions are not approved legal tests; no finding is a legal conclusion.
+
+Validation is strict by default: an answer that breaks the quoting or field rules
+rejects the whole record, which is what the operational path has always done. The
+``tolerant`` mode is opt-in for the developer test set and the compact contract. It
+never accepts evidence the post does not contain - a quote that cannot be located
+in the source is dropped and a YES that depended on it becomes UNDETERMINED - but
+it keeps the rest of the record instead of discarding it, and it reports what it
+dropped in ``diagnostics``.
 """
 from .assessment_methodology_20261207 import ER, BR, VIOLATIONS, STATES, classify_relevance
 from .assessment_registry_cache_20261207 import read_bundled_review
@@ -11,6 +19,13 @@ from .assessment_registry_projection_20261207 import compact_review
 CONTRACT="PHASE1_20261207_DRAFT_1"
 SCREEN_QUESTIONS=("VS01","VS02","VS03","VS04")
 NAMED=VIOLATIONS[:-1]
+
+# Deterministic stand-ins used only when a tolerant record omits a rationale.
+# They state what the record does and does not contain; they are never evidence.
+REASON_ABSENT_EN="No indication in the post text."
+REASON_ABSENT_ID="Tidak ada indikasi dalam teks unggahan."
+REASON_OMITTED_EN="Reason not supplied by the model."
+REASON_OMITTED_ID="Alasan tidak disediakan oleh model."
 
 def _object(properties):
     return {"type":"object","properties":properties,"required":list(properties),"additionalProperties":False}
@@ -32,24 +47,96 @@ def prepare_draft_reference(cache):
             "registry_digest":cache.identity[1],"active":False,
             "reference":compact_review(snapshot)}
 
-def _keys(value, expected):
-    if not isinstance(value,dict) or set(value)!=set(expected):
-        raise ValueError("Missing or unexpected contract fields")
+def _diag(diagnostics,code,path,detail=""):
+    """Record what a tolerant pass dropped, without inventing any information."""
+    if diagnostics is not None:
+        diagnostics.append({"code":code,"path":path,"detail":str(detail)[:200]})
 
-def _answer(value, source):
-    _keys(value,("state","reason_en","reason_id","quote"))
+def _norm_ws(value):
+    return " ".join(str(value).split())
+
+def _locate(quote,source):
+    """Exact source substring for a quote that differs only in whitespace.
+
+    Returns None when the quote is not in the source at all, so a paraphrased or
+    invented excerpt is never accepted. Only whitespace differences (line breaks,
+    repeated spaces) are bridged, and the returned text is always a real slice of
+    the source, so a stored quote stays a verbatim excerpt.
+    """
+    target=_norm_ws(quote)
+    if not target:
+        return None
+    chars=[];index=[]
+    previous_space=False
+    for position,char in enumerate(source):
+        if char.isspace():
+            if previous_space:
+                continue
+            chars.append(" ");index.append(position);previous_space=True
+        else:
+            chars.append(char);index.append(position);previous_space=False
+    flat="".join(chars)
+    found=flat.find(target)
+    if found<0:
+        return None
+    start=index[found];end=index[found+len(target)-1]+1
+    return source[start:end]
+
+def _keys(value, expected, path=""):
+    if not isinstance(value,dict) or set(value)!=set(expected):
+        raise ValueError((path+": " if path else "")+"Missing or unexpected contract fields")
+
+def _reason(value, key, state, path, tolerant, diagnostics):
+    reason=value.get(key)
+    if isinstance(reason,str) and reason.strip() and len(reason)<=800:
+        return reason
+    if not tolerant:
+        raise ValueError((path+": " if path else "")+"Nonempty bounded bilingual rationale required")
+    if state=="NO":
+        _diag(diagnostics,"REASON_ABSENT_FILLED",path+"/"+key)
+        return REASON_ABSENT_EN if key=="reason_en" else REASON_ABSENT_ID
+    _diag(diagnostics,"REASON_OMITTED_FILLED",path+"/"+key)
+    return REASON_OMITTED_EN if key=="reason_en" else REASON_OMITTED_ID
+
+def _answer(value, source, path="", tolerant=False, diagnostics=None):
+    """Validate one three-state answer and return its state.
+
+    The quote is rewritten in place to the exact source slice that supports it, or
+    to None when it cannot be located, so every stored quote is a verbatim excerpt.
+    """
+    _keys(value,("state","reason_en","reason_id","quote"),path)
     state=value["state"]
     if not isinstance(state,str) or state not in STATES:
-        raise ValueError("Invalid three-state answer")
-    for key in ("reason_en","reason_id"):
-        reason=value[key]
-        if not isinstance(reason,str) or not reason.strip() or len(reason)>800:
-            raise ValueError("Nonempty bounded bilingual rationale required")
+        raise ValueError((path+": " if path else "")+"Invalid three-state answer")
     quote=value["quote"]
-    if quote is not None and (not isinstance(quote,str) or not quote.strip() or len(quote)>1200 or quote not in source):
-        raise ValueError("Evidence must be an exact source excerpt")
+    if quote is not None:
+        if not isinstance(quote,str) or not quote.strip() or len(quote)>1200:
+            if not tolerant:
+                raise ValueError((path+": " if path else "")+"Evidence must be an exact source excerpt")
+            _diag(diagnostics,"QUOTE_UNUSABLE",path)
+            value["quote"]=quote=None
+        elif quote in source:
+            pass
+        else:
+            exact=_locate(quote,source)
+            if exact is not None:
+                value["quote"]=quote=exact
+                _diag(diagnostics,"QUOTE_WHITESPACE_NORMALISED",path)
+            elif not tolerant:
+                raise ValueError((path+": " if path else "")+"Evidence must be an exact source excerpt")
+            else:
+                _diag(diagnostics,"QUOTE_NOT_IN_SOURCE",path)
+                value["quote"]=quote=None
     if state=="YES" and quote is None:
-        raise ValueError("YES requires supporting source excerpt")
+        if not tolerant:
+            raise ValueError((path+": " if path else "")+"YES requires supporting source excerpt")
+        # The claim is kept, its unverifiable support is not: it stays unresolved
+        # rather than becoming an unsupported YES or a silent NO.
+        _diag(diagnostics,"YES_DOWNGRADED_TO_UNDETERMINED",path)
+        state="UNDETERMINED"
+        value["state"]=state
+    _reason(value,"reason_en",state,path,tolerant,diagnostics)
+    _reason(value,"reason_id",state,path,tolerant,diagnostics)
     return state
 
 def screen_status(answers):
@@ -69,26 +156,29 @@ def screen_status(answers):
         return "NEEDS_CONTEXT"
     return "UNDETERMINED"
 
-def validate_phase1(raw, source):
+def validate_phase1(raw, source, tolerant=False, diagnostics=None):
     if not isinstance(source,str) or not source.strip() or len(source)>20000:
         raise ValueError("Bounded original text required")
     _keys(raw,("contract","relevance","named_screening","others"))
     if raw["contract"]!=CONTRACT:
         raise ValueError("Wrong assessment contract")
-    _keys(raw["relevance"],ER+BR)
-    relevance=classify_relevance({k:_answer(v,source) for k,v in raw["relevance"].items()})
-    _keys(raw["named_screening"],NAMED)
+    _keys(raw["relevance"],ER+BR,"relevance")
+    relevance=classify_relevance({k:_answer(v,source,k,tolerant,diagnostics)
+                                 for k,v in raw["relevance"].items()})
+    _keys(raw["named_screening"],NAMED,"named_screening")
     statuses={};evidence={}
     for code in NAMED:
         answers=raw["named_screening"][code]
-        _keys(answers,SCREEN_QUESTIONS)
-        statuses[code]=screen_status({k:_answer(v,source) for k,v in answers.items()})
+        _keys(answers,SCREEN_QUESTIONS,code)
+        statuses[code]=screen_status({q:_answer(answers[q],source,code+"."+q,tolerant,diagnostics)
+                                     for q in SCREEN_QUESTIONS})
         # Validated above, so each quote is already an exact source excerpt.
         evidence[code]=next((answers[q]["quote"] for q in ("VS01","VS03")
                              if isinstance(answers[q].get("quote"),str)),None)
     other=raw["others"]
-    _keys(other,("specific_conduct","in_scope","not_covered"))
-    o={k:_answer(v,source) for k,v in other.items()}
+    _keys(other,("specific_conduct","in_scope","not_covered"),"others")
+    o={k:_answer(other[k],source,"others."+k,tolerant,diagnostics)
+       for k in ("specific_conduct","in_scope","not_covered")}
     # Never use Others as a generic uncertainty bucket. A named finding does
     # not automatically exclude a distinct additional incident, but this
     # draft contract lacks incident-level separation, so conservatively hold.

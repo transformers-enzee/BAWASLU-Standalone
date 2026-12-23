@@ -13,17 +13,32 @@ from .assessment_contextual_phase1_20261207 import (
     CONTEXT_CONTRACT, contextual_schema, validate_contextual_phase1,
 )
 from .assessment_cue_guard_20261209 import escalate
+from .assessment_layer1_compact_20261223 import (
+    COMPACT_CONTRACT, SCHEMA_NOTE as COMPACT_SCHEMA_NOTE, validate_compact_phase1,
+    wire_schema,
+)
 from .assessment_provider_v13 import usage_summary
 from .assessment_registry_cache_20261207 import DraftRegistryCache, read_bundled_review
 from .assessment_registry_projection_20261207 import compact_review
 from .assessment_scope_20261209 import phase1_record
 
-CONTRACT = "LAYER1_20261209_DRAFT_1"
+
+def _compact_enabled():
+    """Deployment switch for the compact wire contract. Off unless explicitly enabled."""
+    return os.getenv("BAWASLU_LAYER1_COMPACT_CONTRACT", "0").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+# The compact contract is a different response format, so it is a different contract
+# and a different prompt version: a run record must show which one produced an answer,
+# and a cached answer from one must never satisfy the other.
+COMPACT = _compact_enabled()
+CONTRACT = "LAYER1_20261223_COMPACT_1" if COMPACT else "LAYER1_20261209_DRAFT_1"
 # The contract identifier is validated inside the model's answer, so the prompt is
 # versioned separately: an instruction change must be visible in a run record and must
 # not silently reuse a cached answer produced by the previous wording.
 # LAYER1_PROMPT_20261209_1 was the wording before the relevance decision rule below.
-PROMPT_VERSION = "LAYER1_PROMPT_20261223_2"
+PROMPT_VERSION = "LAYER1_PROMPT_20261223_3" if COMPACT else "LAYER1_PROMPT_20261223_2"
 MAX_POST_CHARS = 20000
 MAX_ATTEMPTS = 2
 
@@ -82,7 +97,7 @@ RELEVANCE_NOTE = (
     "screening never turns an allegation into an established fact."
 )
 
-SYSTEM_PROMPT = (
+SYSTEM_PROMPT_FULL = (
     "You are a bounded evidence-screening assistant for Bawaslu. You answer exactly two things: "
     "whether a public post falls within electoral or Bawaslu relevance, and whether it shows a "
     "specific indication of any listed violation type. You never decide guilt, legality or outcome, "
@@ -102,9 +117,35 @@ SYSTEM_PROMPT = (
     "return an empty list or null instead of guessing."
 )
 
+# Same guarantees as the full prompt, expressed for the compact encoding: the answer is
+# letters plus a small support list, and a quote is still required before a YES.
+SYSTEM_PROMPT_COMPACT = (
+    "You are a bounded evidence-screening assistant for Bawaslu. You answer exactly two things: "
+    "whether a public post falls within electoral or Bawaslu relevance, and whether it shows a "
+    "specific indication of any listed violation type. You never decide guilt, legality or outcome, "
+    "and you never guess. Return one JSON object only, matching the supplied schema exactly "
+    "(same nesting and key names, no extra keys, no prose). "
+    "Answer every relevance criterion and every screening question with one letter: N no, Y yes, "
+    "U undetermined. Every code in the schema must be present; a violation type the post does not "
+    "describe is exactly \"NNNN\". Explain an answer only in the support list, and only for an "
+    "answer that needs it, with a short reason in English (reason_en) and Indonesian (reason_id). "
+    "A YES requires a 'quote' in its support entry that is an exact substring of the post; when you "
+    "cannot quote the post exactly, answer U instead of Y. An opinion, criticism or general "
+    "grievance is not a specific conduct: answer VS01 N for it. Copy the contract identifier "
+    "exactly as instructed. "
+    "Quoting rules are strict: every quote must be a verbatim substring of the POST; a location "
+    "mention must be a verbatim substring of its quote; a location province must be either an "
+    "empty string or a verbatim substring of the same quote; an activity_quote must be a verbatim "
+    "substring of its quote and at least eight characters long; an incident_date or event_anchor "
+    "value must be a verbatim substring of its quote. When a field cannot satisfy these rules, "
+    "return an empty list or null instead of guessing."
+)
+
+SYSTEM_PROMPT = SYSTEM_PROMPT_COMPACT if COMPACT else SYSTEM_PROMPT_FULL
+
 
 def layer1_schema():
-    return contextual_schema()
+    return wire_schema() if COMPACT else contextual_schema()
 
 
 def reference_brief(cache=None):
@@ -124,6 +165,19 @@ def build_messages(post_text, cache=None, system_prompt=None):
         f"- {v['id']} {v['name_en']} / {v['name_id']}: {v['definition_en']} "
         f"(Excluded: {v['exclusion_en']})" for v in brief["violations"])
     schema = json.dumps(layer1_schema(), separators=(",", ":"))
+    if COMPACT:
+        user = (
+            f"contract: {COMPACT_CONTRACT}\n\n"
+            f"RELEVANCE CRITERIA\n{relevance}\n\n"
+            f"{RELEVANCE_NOTE}\n\n"
+            f"VIOLATION TYPES\n{violations}\n\n"
+            f"{SCREENING_NOTE}\n\n"
+            f"{COMPACT_SCHEMA_NOTE}\n\n"
+            f"RESPONSE SCHEMA (all keys required, exact nesting)\n{schema}\n\n"
+            f"POST\n{post_text}"
+        )
+        return [{"role": "system", "content": system_prompt or SYSTEM_PROMPT},
+                {"role": "user", "content": user}]
     user = (
         f"contract: {CONTEXT_CONTRACT}\n\n"
         f"RELEVANCE CRITERIA\n{relevance}\n\n"
@@ -179,6 +233,31 @@ def _combined_usage(usages):
             "cost_status": "NOT_REPORTED_BY_PROVIDER"}
 
 
+def _completion_tokens(raw):
+    try:
+        return int((raw.get("usage") or {}).get("completion_tokens") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _truncated(choice, content, raw):
+    """True when the answer was cut off by the output-token limit.
+
+    The provider reports it as finish_reason 'length'. A provider that omits that field
+    still shows it in the usage: unparseable content that used the whole completion
+    budget is a cut answer, not a badly written one.
+    """
+    if isinstance(choice, dict) and choice.get("finish_reason") == "length":
+        return True
+    if not isinstance(content, str):
+        return False
+    try:
+        json.loads(content)
+    except ValueError:
+        return _completion_tokens(raw) >= ai_provider_config.max_output_tokens()
+    return False
+
+
 def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMPTS):
     """Execute one Layer 1 pass. Returns ok/False with an explicit error on failure.
 
@@ -191,6 +270,7 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
     cache = cache or DraftRegistryCache()
     messages = build_messages(post_text, cache, system_prompt)
     usages = []
+    diagnostics = []
     allowed = max(1, int(max_attempts))
     for attempt in range(allowed):
         try:
@@ -200,10 +280,20 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
                     "detail": str(exc)[:300], "usage": _combined_usage(usages),
                     "layer": None, "attempts": attempt}
         usages.append(usage_summary(raw.get("usage")))
+        choice = (raw.get("choices") or [{}])[0] if isinstance(raw.get("choices"), list) else {}
+        content = choice.get("message", {}).get("content") if isinstance(choice, dict) else None
+        if _truncated(choice, content, raw):
+            # A cut-off answer is a technical failure, not a repairable contract
+            # rejection: re-asking would spend another full answer for the same cut.
+            return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION,
+                    "error": "TRUNCATED_OUTPUT",
+                    "detail": "Provider stopped at the output-token limit; the JSON answer is "
+                              "incomplete and was not parsed. Treated as a technical failure.",
+                    "usage": _combined_usage(usages), "layer": None, "attempts": attempt + 1}
         try:
-            content = raw["choices"][0]["message"]["content"]
             parsed = json.loads(content) if isinstance(content, str) else content
-            result = validate_contextual_phase1(parsed, post_text, cache)
+            result = (validate_compact_phase1(parsed, post_text, cache, diagnostics)
+                      if COMPACT else validate_contextual_phase1(parsed, post_text, cache))
         except ValueError as exc:  # JSON or contract failure: repairable once
             if attempt + 1 >= allowed:
                 return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "error": type(exc).__name__,
@@ -217,7 +307,7 @@ def run_layer1(post_text, send, cache=None, system_prompt=None, max_attempts=MAX
             return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "error": type(exc).__name__,
                     "detail": str(exc)[:300], "usage": _combined_usage(usages), "layer": None}
         return {"ok": True, "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "error": None, "detail": None,
-                "usage": _combined_usage(usages), "result": result,
+                "usage": _combined_usage(usages), "result": result, "diagnostics": diagnostics,
                 "layer": normalise(result, post_text, cache), "attempts": len(usages)}
 
 

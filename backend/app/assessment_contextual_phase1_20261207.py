@@ -1,10 +1,15 @@
 """Offline contextual and transition contract for the draft 20261207 methodology.
 No provider, network, DB writes, routing, personal profiling or live execution.
 Only source-reported public events and administrative geography are supported.
+
+Validation is strict by default. The opt-in ``tolerant`` mode keeps a record whose
+context contains one unusable entry: the entry is dropped, everything that is
+supported survives, and the drop is reported in ``diagnostics``. Nothing is ever
+invented to replace a dropped entry.
 """
 import copy
 from .assessment_phase1_contract_20261207 import (
-    phase1_schema, validate_phase1, _object, _keys, _answer,
+    phase1_schema, validate_phase1, _object, _keys, _answer, _diag,
 )
 from .assessment_methodology_20261207 import ER, BR, VIOLATIONS
 from .incident_context_v13 import clean_context, LOCATION_ROLES, ACTIVITY_TYPES
@@ -44,43 +49,79 @@ def _quote(value,source):
         raise ValueError("Exact original source excerpt required")
     return value
 
-def _validate_context(raw,source):
+def _context_row(key,row,source):
+    """Validate one location or activity row. Raises ValueError when unusable."""
+    fields=("mention","quote","role","province") if key=="locations" else \
+           ("mention","quote","activity_type","activity_quote")
+    _keys(row,fields,key)
+    _quote(row["quote"],source)
+    for f in fields:
+        if f=="province" and row[f]=="":
+            continue
+        _text(row[f])
+    return row
+
+def _validate_context(raw,source,tolerant=False,diagnostics=None):
     _keys(raw,("locations","activities","incident_date","event_anchor","summary_en","summary_id","clues"))
-    for key,fields in (("locations",("mention","quote","role","province")),
-                       ("activities",("mention","quote","activity_type","activity_quote"))):
+    kept={}
+    for key in ("locations","activities"):
         rows=raw[key]
         if not isinstance(rows,list) or len(rows)>20:
             raise ValueError("Context list exceeds bounded contract")
+        if not tolerant:
+            for row in rows:
+                _context_row(key,row,source)
+            kept[key]=rows
+            continue
+        kept[key]=[]
         for row in rows:
-            _keys(row,fields)
-            _quote(row["quote"],source)
-            for f in fields:
-                if f=="province" and row[f]=="":
-                    continue
-                _text(row[f])
+            try:
+                kept[key].append(_context_row(key,row,source))
+            except ValueError as exc:
+                _diag(diagnostics,"CONTEXT_ENTRY_REJECTED",key,exc)
+    raw=dict(raw)
+    raw["locations"],raw["activities"]=kept["locations"],kept["activities"]
     for key in ("incident_date","event_anchor"):
         row=raw[key]
-        if row is not None:
-            _keys(row,("value","quote"))
+        if row is None:
+            continue
+        try:
+            _keys(row,("value","quote"),key)
             _quote(row["quote"],source)
             _text(row["value"])
+        except ValueError as exc:
+            if not tolerant:
+                raise
+            _diag(diagnostics,"CONTEXT_ENTRY_REJECTED",key,exc)
+            raw[key]=None
     cleaned=clean_context(raw,source)
-    if cleaned["rejected"]:
+    if cleaned["rejected"] and not tolerant:
         raise ValueError("Unsupported contextual proposal")
+    if cleaned["rejected"]:
+        _diag(diagnostics,"CONTEXT_ENTRIES_DROPPED","context",cleaned["rejected"])
     clues=raw["clues"]
     if not isinstance(clues,list) or len(clues)>MAX_CLUES:
         raise ValueError("Too many retrieval clues")
-    seen=set()
+    seen=set();kept_clues=[]
     for c in clues:
-        _keys(c,("kind","quote","question"))
-        if not isinstance(c["kind"],str) or c["kind"] not in CLUE_TYPES:
-            raise ValueError("Unknown retrieval clue kind")
-        _quote(c["quote"],source)
-        _text(c["question"],400)
+        try:
+            _keys(c,("kind","quote","question"),"clues")
+            if not isinstance(c["kind"],str) or c["kind"] not in CLUE_TYPES:
+                raise ValueError("Unknown retrieval clue kind")
+            _quote(c["quote"],source)
+            _text(c["question"],400)
+        except ValueError as exc:
+            if not tolerant:
+                raise
+            _diag(diagnostics,"CLUE_REJECTED","clues",exc)
+            continue
         key=(c["kind"],c["quote"],c["question"])
         if key in seen:
-            raise ValueError("Duplicate retrieval clue")
-        seen.add(key)
+            if not tolerant:
+                raise ValueError("Duplicate retrieval clue")
+            _diag(diagnostics,"CLUE_DUPLICATE","clues",c["kind"])
+            continue
+        seen.add(key);kept_clues.append(c)
     # Source-quoted administrative matches are proposals, not verified facts.
     # Publisher and mention-only geography cannot establish incident location.
     options=[r for r in cleaned["locations"] if r["role"]=="INCIDENT"]
@@ -97,7 +138,7 @@ def _validate_context(raw,source):
             "incident_date":cleaned["incident_date"],"event_anchor":cleaned["event_anchor"],
             "incident_geography":resolved,
             "summary_en":_text(raw["summary_en"],800),"summary_id":_text(raw["summary_id"],800),
-            "clues":copy.deepcopy(clues)}
+            "clues":copy.deepcopy(kept_clues)}
 
 def prepare_phase2(result,cache):
     """Generate a bounded review plan, never execute it or grant permission."""
@@ -142,12 +183,12 @@ def prepare_phase2(result,cache):
             "phase2_ai_candidate":bool(selected or "P201" in triggers or "P204" in triggers),
             "execution_allowed":False}
 
-def validate_contextual_phase1(raw,source,cache):
+def validate_contextual_phase1(raw,source,cache,tolerant=False,diagnostics=None):
     _keys(raw,("contract","assessment","context"))
     if raw["contract"]!=CONTEXT_CONTRACT:
         raise ValueError("Wrong contextual contract")
-    a=validate_phase1(raw["assessment"],source)
-    c=_validate_context(raw["context"],source)
+    a=validate_phase1(raw["assessment"],source,tolerant,diagnostics)
+    c=_validate_context(raw["context"],source,tolerant,diagnostics)
     result={"status":"DRAFT_OFFLINE_ONLY","active":False,"assessment":a,"context":c,
             "registry_version":cache.identity[0],"registry_digest":cache.identity[1],
             "publication_allowed":False}

@@ -203,8 +203,8 @@ def collect_public(
         import re
         national_process = bool(
             is_process_question(query)
-            and re.search(r"\\bpemilu\\b", query, re.I)
-            and not re.search(r"\\b(?:pilkada|pemilihan\\s+kepala\\s+daerah)\\b",
+            and re.search(r"\bpemilu\b", query, re.I)
+            and not re.search(r"\b(?:pilkada|pemilihan\s+kepala\s+daerah)\b",
                               query, re.I))
         if national_process and not has_primary_report_sequence(eligible):
             primary_pdf_read = "UNAVAILABLE"
@@ -228,8 +228,8 @@ def collect_public(
     # or invent case outcomes if the official article cannot be read.
     pemilu_case_read = "NOT_NEEDED"
     if use_builtin_provider and national_process and re.search(
-            r"\\b(?:contoh\\s+kasus|contoh\\s+nyata|case\\s+example|"
-            r"real[- ]?case|case\\s+study|practical\\s+example)\\b",
+            r"\b(?:contoh\s+kasus|contoh\s+nyata|case\s+example|"
+            r"real[- ]?case|case\s+study|practical\s+example)\b",
             query, re.I):
         from .legal import _read_official
 
@@ -238,11 +238,11 @@ def collect_public(
                        + str(row.get("excerpt") or ""))
             return bool(
                 _read_official(row)
-                and re.search(r"\\btindak\\s+pidana\\s+pemilu\\b", content, re.I)
-                and re.search(r"\\b(?:gakkumdu|penyidik|klarifikasi)\\b",
+                and re.search(r"\btindak\s+pidana\s+pemilu\b", content, re.I)
+                and re.search(r"\b(?:gakkumdu|penyidik|klarifikasi)\b",
                               content, re.I)
                 and not re.search(
-                    r"\\b(?:pilkada|pemilihan\\s+(?:bupati|gubernur|wali\\s+kota))\\b",
+                    r"\b(?:pilkada|pemilihan\s+(?:bupati|gubernur|wali\s+kota))\b",
                     content, re.I))
 
         existing_case = next((row for row in eligible

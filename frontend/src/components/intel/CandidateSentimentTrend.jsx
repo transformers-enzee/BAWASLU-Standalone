@@ -254,6 +254,6 @@ export default function CandidateSentimentTrend({
      </div>)}
     </div>
    </div>
-  </section>
+  </section>}
  </div>;
 }

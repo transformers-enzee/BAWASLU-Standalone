@@ -1,0 +1,13 @@
+# Python bytecode and test caches: generated at import/run time, never source.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node dependencies and build output.
+node_modules/
+dist/
+
+# Local environment files. Real values never belong in the repository;
+# .env.example stays tracked on purpose.
+.env
+.env.local

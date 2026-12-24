@@ -229,3 +229,8 @@ Still open:
 3. **Next C3 step.** Whether to re-run a canary on an unseen post, or go straight to V5, is
    undecided - the recorded canary lost the incident assertion, so a second canary would test
    the anchor rule before any V5 spend.
+
+The anchor diagnosis, its offline regression suite, the province attribution safety checks and
+the V5 review readiness are recorded in
+`docs/architecture/C3-EVENT-ANCHOR-AND-V5-READINESS-20261225.md`. That milestone changed no
+contract: C3 still runs the identifiers above.

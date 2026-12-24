@@ -88,6 +88,69 @@ def stratified_sample(pool, per_stratum, spec=None, seed=0, exclude_fingerprints
             "complete": not shortages and len(chosen) == total}
 
 
+REVIEW_SUBSET_SIZE = 30
+
+# What a reviewer confirms for each post, in the order the review sheet asks for it.
+REVIEW_FIELDS = ("explicit_geographic_mentions", "registry_derived_province",
+                 "kabupaten_kota", "geographic_roles", "incident_vs_affected_geography",
+                 "unknown_outcome")
+
+
+def _allocate(sizes, size):
+    """Largest-remainder allocation that never leaves a populated stratum out."""
+    total = sum(sizes.values())
+    if not total or size <= 0:
+        return {name: 0 for name in sizes}
+    size = min(int(size), total)
+    quotas = {name: size * count / total for name, count in sizes.items()}
+    share = {name: int(value) for name, value in quotas.items()}
+    remaining = size - sum(share.values())
+    for name in sorted(quotas, key=lambda n: (-(quotas[n] - share[n]), n))[:remaining]:
+        share[name] += 1
+    for name in sorted(sizes, key=lambda n: (-sizes[n], n)):
+        if sizes[name] and not share[name]:
+            donor = max(share, key=lambda n: (share[n], n))
+            if share[donor] > 1:
+                share[donor] -= 1
+                share[name] = 1
+    return share
+
+
+def review_subset(dataset, size=REVIEW_SUBSET_SIZE, seed=0, spec=None):
+    """The calibration subset for the two reviewers; everything else stays untouched.
+
+    Deterministic: the same dataset and seed always return the same keys. Every stratum
+    that holds posts contributes at least one, so a reviewer meets every case the dataset
+    tests, and the remaining posts are held back for the independent final evaluation.
+    Nothing is written and the dataset is not mutated.
+    """
+    known = set(strata(spec))
+    tests = [test for test in dataset.get("tests") or []
+             if str(test.get("stratum") or "") in known]
+    buckets = {}
+    for test in tests:
+        buckets.setdefault(str(test["stratum"]), []).append(test)
+    share = _allocate({name: len(rows) for name, rows in buckets.items()}, size)
+    chosen, per_stratum = [], {}
+    for name in sorted(buckets):
+        rows = sorted(buckets[name], key=lambda t: _hash(seed, name, t.get("key") or ""))
+        take = rows[:share[name]]
+        chosen.extend(take)
+        per_stratum[name] = len(take)
+    subset_keys = [str(test.get("key") or "") for test in chosen]
+    holdout = [str(test.get("key") or "") for test in tests
+               if str(test.get("key") or "") not in set(subset_keys)]
+    return {"dataset_id": dataset.get("dataset_id"), "spec_version": SPEC_VERSION,
+            "seed": seed, "size": len(subset_keys), "requested_size": int(size),
+            "subset": subset_keys, "holdout": holdout,
+            "per_stratum": per_stratum,
+            "holdout_per_stratum": {name: len(buckets[name]) - per_stratum[name]
+                                    for name in sorted(buckets)},
+            "fields": list(REVIEW_FIELDS),
+            "note": ("Calibration subset only. The holdout stays untouched for the "
+                     "independent final evaluation.")}
+
+
 def _geography_proposal(test):
     proposed = (test.get("proposed_expected") or {}).get("geography")
     return isinstance(proposed, dict) and ("provinces" in proposed or "unknown" in proposed)

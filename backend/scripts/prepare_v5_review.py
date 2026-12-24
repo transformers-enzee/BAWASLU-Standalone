@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Prepare the V5 two-reviewer geographic labelling round. Writes no paid request.
+
+Builds the calibration packet from the committed 150-post V5 dataset - unchanged - and
+writes it **outside the repository** (``/data/uploads/v5-review`` by default), so the
+dataset itself is never edited by a review round. Nothing is sent to a provider and no
+assessment is run.
+
+    docker compose ... exec -T api python scripts/prepare_v5_review.py
+    docker compose ... exec -T api python scripts/prepare_v5_review.py --size 30 --seed 0
+
+Each packet row carries the post, its source evidence, the agent's geography proposal, an
+empty two-slot review record and the six fields a reviewer confirms. Recorded reviews stay
+in the reviewed copy of the dataset the packet names, so the committed dataset and its
+disagreement history are never rewritten by this script.
+"""
+import argparse
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+BACKEND = Path(__file__).resolve().parents[1]
+if str(BACKEND) not in sys.path:
+    sys.path.insert(0, str(BACKEND))
+
+DATASET_PATH = BACKEND / "app" / "ai_test_set_v5_dataset.json"
+DEFAULT_DIR = "/data/uploads/v5-review"
+
+INSTRUCTIONS = {
+    "purpose": ("Label the geography of each post independently. This is the calibration "
+                "subset; the holdout posts are reserved for the independent final "
+                "evaluation and must not be discussed in this round."),
+    "independence": ("Two different people label every post. Each reviewer fills only their "
+                     "own slot and does not see the other reviewer's labels before "
+                     "recording. The module refuses the same person in both slots."),
+    "fields": {
+        "explicit_geographic_mentions": "Every place the post names, quoted from the post.",
+        "registry_derived_province": ("The province, marked EXPLICIT only when the post "
+                                      "names it, REGISTRY_DERIVED when a Kabupaten/Kota "
+                                      "supplies it, UNKNOWN otherwise."),
+        "kabupaten_kota": "The regency or city each place belongs to, when the registry supports it.",
+        "geographic_roles": ("INCIDENT_LOCATION, AFFECTED_LOCATION, ACTIVITY_LOCATION, "
+                             "INSTITUTIONAL_JURISDICTION, MENTION_ONLY or PUBLISHER per place."),
+        "incident_vs_affected_geography": ("Which places the incident happened at, and which "
+                                           "are only affected, named or institutional. A "
+                                           "potential or planned action affects a place; it "
+                                           "does not happen there."),
+        "unknown_outcome": ("UNKNOWN is the correct answer for a place the post and the "
+                            "registry do not support, and it is not a labelling failure."),
+    },
+    "disagreements": ("A difference between the two reviewers is recorded, never resolved by "
+                      "the pipeline: both values and the agent proposal are kept, and an "
+                      "adjudication is a separate attributed record."),
+}
+
+
+def _packet_row(test, agent):
+    return {"key": test.get("key"), "stratum": test.get("stratum"),
+            "source": {"canonical_url": (test.get("snapshot") or {}).get("canonical_url"),
+                       "platform": (test.get("snapshot") or {}).get("platform"),
+                       "published_at": (test.get("snapshot") or {}).get("published_at"),
+                       "content_fingerprint": (test.get("snapshot") or {}).get("content_fingerprint")},
+            "text": (test.get("snapshot") or {}).get("text_content"),
+            "agent_geography_proposal": agent,
+            "review": json.loads(json.dumps(test.get("human_review")))}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--size", type=int, default=None,
+                        help="calibration subset size (default: the module's own size)")
+    parser.add_argument("--seed", type=int, default=0, help="deterministic selection seed")
+    parser.add_argument("--output-dir", default=os.environ.get("BAWASLU_V5_REVIEW_DIR")
+                        or DEFAULT_DIR, help="directory outside the repository")
+    args = parser.parse_args(argv)
+
+    from app import ai_test_set_v5_20261225 as v5
+    output = Path(args.output_dir).resolve()
+    if BACKEND in output.parents or output == BACKEND:
+        raise SystemExit("Refusing to write a review packet inside the repository")
+
+    dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+    structural = v5.validate_dataset(dataset)
+    plan = v5.review_subset(dataset, size=args.size or v5.REVIEW_SUBSET_SIZE, seed=args.seed)
+    by_key = {test.get("key"): test for test in dataset.get("tests") or []}
+    rows = []
+    for key in plan["subset"]:
+        test = by_key[key]
+        row = _packet_row(test, (test.get("proposed_expected") or {}).get("geography"))
+        if not (row["review"] or {}).get("reviewers"):
+            row["review"] = v5.blank_review()
+        rows.append(row)
+
+    packet = {"dataset_id": v5.DATASET_ID, "spec_version": v5.SPEC_VERSION,
+              "prepared_at": datetime.now(timezone.utc).isoformat(), "seed": plan["seed"],
+              "size": plan["size"], "per_stratum": plan["per_stratum"],
+              "holdout_per_stratum": plan["holdout_per_stratum"],
+              "holdout_keys": plan["holdout"],
+              "dataset_unchanged": {"posts": len(dataset.get("tests") or []),
+                                    "structural_problems": structural},
+              "instructions": INSTRUCTIONS, "rows": rows}
+
+    output.mkdir(parents=True, exist_ok=True)
+    path = output / ("v5_review_packet_%s_%s.json"
+                     % (plan["seed"], datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")))
+    path.write_text(json.dumps(packet, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print(json.dumps({"status": "PACKET_READY", "file": str(path),
+                      "posts_in_dataset": len(dataset.get("tests") or []),
+                      "subset": plan["size"], "holdout": len(plan["holdout"]),
+                      "per_stratum": plan["per_stratum"],
+                      "structural_problems": structural,
+                      "review_problems": len(v5.review_problems(dataset)),
+                      "paid_request_sent": False, "assessment_run": False}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

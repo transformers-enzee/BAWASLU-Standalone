@@ -380,8 +380,55 @@ def _raw_comparison(test, expected, raw, text):
 EXTRACTION_VERSION = "AI_TEST_SET_EXTRACTION_20261223_1"
 
 
+# Legal references are measured apart from the scored extraction metric: the frozen C2
+# wire contract has no legal-reference field, so a reference can only appear inside a
+# quoted span. The metric is evaluation-only and versioned on its own, so a round that
+# reports it stays comparable with the rounds that did not.
+LEGAL_REFERENCE_VERSION = "AI_TEST_SET_LEGAL_REFERENCE_20261224_1"
+
+
 def _plain(value):
     return " ".join(re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).split())
+
+
+def _text_leaves(value):
+    """Every string in a nested answer, so a reference inside a quote is still found."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _text_leaves(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _text_leaves(item)
+
+
+def _legal_reference_side(expected, payload):
+    """Which expected legal references appear anywhere in the answer's own text."""
+    wanted = [item for item in expected or [] if isinstance(item, str) and item.strip()]
+    body = _plain(" ".join(_text_leaves(payload)))
+    found, missing = [], []
+    for item in wanted:
+        key = _plain(item)
+        (found if key and key in body else missing).append(item)
+    return {"expected": len(wanted), "found": found, "missing": missing}
+
+
+def _legal_reference_comparison(test, payload):
+    expected = (test.get("proposed_extraction") or {}).get("legal_references") or []
+    return _legal_reference_side(expected, payload) if expected else None
+
+
+def _legal_reference_totals(rows):
+    found = expected = 0
+    missing = []
+    for row in rows:
+        row = row or {}
+        expected += row.get("expected") or 0
+        found += len(row.get("found") or [])
+        missing += list(row.get("missing") or [])
+    return {"expected": expected, "found": found, "missing": missing,
+            "completeness": round(found / expected, 3) if expected else None}
 
 
 def _extraction_side(expected, candidates):
@@ -639,6 +686,17 @@ def build_report(comparisons, failures=None, results=None):
             "note": "Completeness is measured against the dataset's proposed extraction "
                     "expectations. A mention the validator removed is still counted under "
                     "raw, never as a complete accepted answer."}
+    legal_rows = [{"test_key": c["test_key"], **(c.get("legal_references") or {})}
+                  for c in comparisons if c.get("legal_references")]
+    if legal_rows:
+        quality["legal_references"] = {
+            "version": LEGAL_REFERENCE_VERSION,
+            "accepted": _legal_reference_totals(legal_rows),
+            "per_post": legal_rows,
+            "note": "Evaluation-only and versioned apart from the extraction metric: the frozen "
+                    "C2 wire contract has no legal-reference field, so a reference can only appear "
+                    "inside a quoted span. Reported apart, never part of a post's classification "
+                    "score."}
     return {"dimension_totals": totals,
             "metrics": metrics,
             "quality": quality,
@@ -715,6 +773,8 @@ def catalog_payload(db, dataset_id=DATASET_ID):
                       "group": test.get("group") or "",
                       "coverage": test.get("coverage") or "",
                       "uncertainty": test.get("uncertainty") or "",
+                      "developer_review": test.get("developer_review") or "",
+                      "source_truncated": test.get("source_truncated") or None,
                       "proposed_extraction": test.get("proposed_extraction") or {},
                       "snapshot": test["snapshot"], "expected": expected,
                       "proposed_expected": test.get("proposed_expected") or {},
@@ -895,6 +955,7 @@ def run_test_set(db, user, body, send_factory=None):
                                                 test["snapshot"]["text_content"])
             comparison["extraction"] = _extraction_comparison(
                 test, row["result"], row.get("raw_answer"))
+            comparison["legal_references"] = _legal_reference_comparison(test, row["result"])
             comparisons.append(comparison)
     if usage["input_tokens"] == 0 and usage["output_tokens"] == 0:
         usage["usage_reported"] = False

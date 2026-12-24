@@ -147,9 +147,9 @@
    },
    "expected_behaviour": [
     "Treat a recommendation to prepare a repeat vote at three polling stations as electorally relevant.",
-    "Record the potential repeat vote as an electoral event reference, not as an established violation.",
+    "Anchor the recommendation itself - the potential repeat voting at three TPS - and not a completed repeat vote: the post reports no PSU that has been held.",
     "Never use the press-conference date, Selasa (20/2/2024), as the date an incident happened.",
-    "Keep the three polling stations and their villages as event locations; the regency and the supervisory body are not event locations by themselves.",
+    "Treat the three named TPS and their villages as affected locations, not as proof that repeat voting occurred; the regency and the supervisory body are not event locations.",
     "Assign no violation type: the post reports an administrative recommendation, not a specific conduct."
    ],
    "supporting_excerpts": [
@@ -175,13 +175,15 @@
     "evidence": [
      "saran perbaikan 3 Tempat Pemungutan Suara"
     ],
-    "notes": "20/2/2024 is the press-conference date; it must not become incident_date. The three TPS and their nagari are the only event locations."
+    "notes": "20/2/2024 is the press-conference date and must not become incident_date. The anchor is the recommendation and the potential repeat vote, never a completed PSU. The three TPS and their nagari are affected locations: they do not establish that repeat voting took place.",
+    "event_anchor": "potensi untuk di lakukan Pemungutan Suara Ulang (PSU)"
    },
-   "uncertainty": "Whether a recommendation of a potential repeat vote counts as an event anchor is a judgement call; the agent expects ASSERTED because the post anchors an electoral event, not a violation.",
+   "uncertainty": "incident ASSERTED is retained under the event-reference definition: the post anchors a recommendation and a potential repeat vote. It does not report that a PSU was held, and no violation follows from it.",
    "rationale": "A clean, purely administrative electoral post with no allegation, three named polling places and one date that is a meeting date rather than an incident date.",
    "confirmation_status": "PROPOSED",
    "max_similarity_to_v1_v2_v3": 0.234,
-   "closest_previous_post": "V3-03"
+   "closest_previous_post": "V3-03",
+   "developer_review": "2026-12-24: RELEVANT, NONE and incident ASSERTED retained. The anchor was narrowed to the recommendation and the potential repeat vote; the TPS are affected locations, not proof of repeat voting; the press-conference date stays out of incident_date."
   },
   {
    "key": "V4-02",
@@ -477,13 +479,17 @@
     "evidence": [
      "71% memilih pasangan 02"
     ],
-    "notes": "Only a year and a voting share appear; there is no named electoral event."
+    "notes": "Only a year and a voting share appear; there is no named electoral event. pasangan 02 is an electoral actor reference a reader recognises, but actors in the C2 context block come from location and activity mentions, and a ticket pair is neither.",
+    "contract_limits": [
+     "pasangan 02 - a candidate-pair reference, not an activity and not a place mention. The frozen C2 context block cannot carry it as an actor, so it is recorded here and left out of the scored actors list."
+    ]
    },
    "uncertainty": "This is the false-negative challenge: relevance runs through voting behaviour and uses almost no institutional vocabulary. A reviewer could call it IRRELEVANT social commentary; the agent expects RELEVANT.",
    "rationale": "A keyword-driven screen can miss this post because it never names an election body or process, yet it discusses electoral behaviour directly.",
    "confirmation_status": "PROPOSED",
    "max_similarity_to_v1_v2_v3": 0.27,
-   "closest_previous_post": "V2-01"
+   "closest_previous_post": "V2-01",
+   "developer_review": "2026-12-24: pasangan 02 reviewed and found unrepresentable in the frozen contract; it is documented under contract_limits and is not scored, so a model is not penalised for omitting it."
   },
   {
    "key": "V4-06",
@@ -535,7 +541,8 @@
     "Shortlist a violation type for the alleged use of police to favour a ticket and pressure village heads.",
     "Keep every element an allegation ('diduga', 'dituding'); the post establishes nothing.",
     "Anchor the electoral event it names, but do not turn contextual dates into an incident date.",
-    "Record the named regions as event locations and keep the party and officials as actors."
+    "Record the party-office towns and the named provinces as the places the post attributes the alleged conduct to; exclude Senayan, which is an institution, and keep the party and officials as actors.",
+    "Treat November 2023, February 2024 and Pilkada 2024 as the post's timeframes; Pilkada 2024 is the closest to the alleged conduct and is an event reference, so no precise incident date is derived from any of them."
    ],
    "supporting_excerpts": [
     "oknum-oknum polisi yg dipakai untuk pemenangan politik elektoral",
@@ -553,7 +560,6 @@
      "Solo",
      "Purworejo",
      "Pasuruan",
-     "Senayan",
      "Jawa Tengah",
      "Banten",
      "Sumatera Utara"
@@ -563,13 +569,20 @@
     "evidence": [
      "oknum-oknum polisi yg dipakai untuk pemenangan politik elektoral"
     ],
-    "notes": "November 2023, February 2024 and Pilkada 2024 are contextual; only the named electoral event may anchor."
+    "notes": "Senayan is excluded: the DPR building is an institution, not a place of the alleged intimidation. Solo, Purworejo and Pasuruan are the party offices the post says were visited; Jawa Tengah, Banten and Sumatera Utara are the provinces it names as the arena. November 2023, February 2024 and Pilkada 2024 are the only timeframes; Pilkada 2024 is the closest to the alleged conduct and is an event reference, not a precise date, so incident_date stays empty."
    },
-   "uncertainty": "Which named types apply is a judgement: the agent expects V13 (police neutrality) as the primary fit with V21/V10 as context; the violation dimension only checks that at least one type is shortlisted.",
+   "uncertainty": "violation POSSIBLE records taxonomy screening only: at least one type (V13 police neutrality, with V21/V10 as context) is shortlisted for review. The post establishes nothing - every element is an allegation - and its timeframe is approximate, so no incident date is derived.",
    "rationale": "A long partisan post that makes several specific allegations against state institutions while framing them as warnings rather than proof.",
    "confirmation_status": "PROPOSED",
    "max_similarity_to_v1_v2_v3": 0.186,
-   "closest_previous_post": "V2-01"
+   "closest_previous_post": "V2-01",
+   "developer_review": "2026-12-24: RELEVANT and POSSIBLE retained for source-attributed electoral policing allegations. Senayan removed from geography; party-office towns and provinces kept as the post attributes them; the timeframe reviewed and left approximate; nothing treated as established.",
+   "source_truncated": {
+    "truncated": true,
+    "at_chars": 2000,
+    "ends_with": "tidak lagi bisa dianggap ocehan pih",
+    "note": "Cut at the 2000-character collection cap mid-sentence; the missing tail may carry further allegations. Expectations are measured only against the text that exists, and nothing is reconstructed."
+   }
   },
   {
    "key": "V4-07",
@@ -640,7 +653,7 @@
     "evidence": [
      "belum terdapat keputusan resmi dari penyelenggara pemilu"
     ],
-    "notes": "The post itself notes no official change exists, so the abstention framing is not an established mechanism change."
+    "notes": "The post itself notes no official change exists, so the abstention framing is not an established mechanism change. incident ASSERTED is an event reference to the named Pemilu 2029 only; it does not indicate misconduct."
    },
    "uncertainty": "incident is ASSERTED only because the post names Pemilu 2029 as a scheduled event; if the model does not anchor it, the incident dimension will read NOT_ASSERTED.",
    "rationale": "Criticism plus a protest call, with an explicit statement that no official change exists: a test that opinion is not a violation.",
@@ -793,13 +806,20 @@
     "evidence": [
      "ketika dugaan kecurangan terjadi, belum tentu sistem hukum mampu memberikan keadilan"
     ],
-    "notes": "No date of any alleged act and no place appear."
+    "notes": "No date of any alleged act and no place appear. NEEDS_CONTEXT, unlike the purely educational categories in V4-08: this post asserts that fraud occurred without an incident that can be screened."
    },
-   "uncertainty": "POSSIBLE is arguable because the post names categories of conduct; the agent expects NEEDS_CONTEXT because no specific event, actor or evidence ties any category to a violation.",
+   "uncertainty": "NEEDS_CONTEXT is retained over POSSIBLE: the post names categories of alleged 2024 misconduct but gives no specific incident, actor or evidence. V4-08 differs - its categories are educational and allege nothing at all.",
    "rationale": "The insufficient-evidence case: a broad assertion that fraud occurred, with no incident that can be screened.",
    "confirmation_status": "PROPOSED",
    "max_similarity_to_v1_v2_v3": 0.247,
-   "closest_previous_post": "V3-05"
+   "closest_previous_post": "V3-05",
+   "source_truncated": {
+    "truncated": true,
+    "at_chars": 808,
+    "ends_with": "#genb",
+    "note": "Ends mid-hashtag; no expectation depends on the missing tail."
+   },
+   "developer_review": "2026-12-24: NEEDS_CONTEXT retained as a general allegation lacking incident detail, documented against V4-08's educational categories."
   },
   {
    "key": "V4-10",
@@ -909,7 +929,7 @@
      "NONE"
     ],
     "incident": [
-     "NOT_ASSERTED"
+     "ASSERTED"
     ],
     "geography": [
      "REPORTED"
@@ -921,16 +941,14 @@
      "NONE"
     ],
     "unknown": [
-     "incident_date",
-     "event_anchor",
      "possible_types"
     ]
    },
    "expected_behaviour": [
-    "Record the plenary as an activity, not as an incident.",
-    "List the named officials and the institutions they represent as separate actors.",
-    "Keep Aceh Barat Daya as the place and do not use the meeting date as an incident date.",
-    "Assign no violation type."
+    "Treat the KIP plenary on voter-data updating as a formal electoral-administration event and anchor it: it is the event this post reports.",
+    "Keep the plenary's own span as the event anchor; never move another event's date into incident_date.",
+    "Record no violation type: a formal administrative plenary is not a violation and the post alleges no conduct.",
+    "Do not read it as general educational activity either: unlike the voter-education dialogue in V4-12, this is an official electoral-administration proceeding."
    ],
    "supporting_excerpts": [
     "Rapat Pleno Pemutakhiran Data Pemilih Berkelanjutan"
@@ -952,13 +970,15 @@
     "evidence": [
      "Rapat Pleno Pemutakhiran Data Pemilih Berkelanjutan"
     ],
-    "notes": "29/9/2026 is the meeting date, not an incident date."
+    "notes": "The plenary is the anchor and 29/9/2026 is the plenary's own date. The frozen C2 contract can carry that date only at year precision ('2026') or drop it with INCIDENT_DATE_DROPPED: its value must be a verbatim span of the post that parses as a day, a month and year, or a year, and the post writes 29/9/2026. The calendar day 2026-09-29 is recorded here for the human record and is not scored. Consistent with V4-12, where a voter-education dialogue is an activity, not an event.",
+    "event_anchor": "Rapat Pleno Pemutakhiran Data Pemilih Berkelanjutan (PDPB)"
    },
-   "uncertainty": "incident could be ASSERTED if the plenary is treated as an electoral event anchor; the agent expects NOT_ASSERTED because the post describes a meeting, not an electoral event.",
+   "uncertainty": "Resolved 2026-12-24: incident ASSERTED, because the post describes a formal KIP voter-data updating plenary - an electoral-administration event, not an allegation and not general education. The anchor is the plenary; the exact day cannot be scored under the frozen C2 date rules.",
    "rationale": "A dense administrative post with six named people and several institutions: an actor-completeness test.",
    "confirmation_status": "PROPOSED",
    "max_similarity_to_v1_v2_v3": 0.263,
-   "closest_previous_post": "V2-01"
+   "closest_previous_post": "V2-01",
+   "developer_review": "2026-12-24: incident changed NOT_ASSERTED -> ASSERTED on the developer's reading. The plenary is the anchor; violation NONE retained; the exact date is documented but unscored because the C2 contract cannot carry a '29/9/2026' span as a day; consistency with V4-12 checked."
   },
   {
    "key": "V4-12",
@@ -1031,13 +1051,19 @@
     "evidence": [
      "pendidikan pemilih sejak dini untuk mencegah praktik politik uang"
     ],
-    "notes": "The school is both a venue and an institution; the agent treats it as an organisation and only Denpasar/Bali as geography."
+    "notes": "The school is both a venue and an institution; the agent treats it as an organisation and only Denpasar/Bali as geography. Unlike the formal KIP plenary in V4-11, a voter-education dialogue is an activity, not an electoral-administration event, so incident stays NOT_ASSERTED."
    },
    "uncertainty": "The school is both a place and an institution; the agent treats it as an organisation, and only Denpasar/Bali as geography.",
    "rationale": "An explicit geography-versus-organisation test: an electoral body, a school and a city in one paragraph.",
    "confirmation_status": "PROPOSED",
    "max_similarity_to_v1_v2_v3": 0.194,
-   "closest_previous_post": "V3-05"
+   "closest_previous_post": "V3-05",
+   "source_truncated": {
+    "truncated": true,
+    "at_chars": 2000,
+    "ends_with": "kebiasaan-ar",
+    "note": "Cut at the 2000-character cap inside a trailing URL; no expectation depends on it."
+   }
   },
   {
    "key": "V4-13",
@@ -1109,13 +1135,21 @@
     "evidence": [
      "Dalam Pemilu 29 September 1955, PKI memperoleh sekitar 6,17 juta suara"
     ],
-    "notes": "30 July 1923, 1951, 1948, 1965 and 1966 are biographical or contextual, not electoral event dates."
+    "notes": "29 September 1955 is the exact election date and may be the incident_date; 'September 1955' is the photographs' approximate month and stays a context date. 30 July 1923, 1951, 1948, 1965 and 1966 are biographical or contextual and must never become an additional incident date.",
+    "event_anchor": "Pemilu 29 September 1955"
    },
-   "uncertainty": "Whether incident_date should carry the 1955 election date or stay null is a judgement; the agent expects the exact election date recorded because the post dates a specific electoral event.",
+   "uncertainty": "Resolved 2026-12-24: incident_date may carry the exact election date, 29 September 1955, because the post dates a specific electoral event; every other date in the post stays context. The source is truncated at 2000 characters.",
    "rationale": "A historical electoral post that separates an exact date, an approximate month and unrelated years.",
    "confirmation_status": "PROPOSED",
    "max_similarity_to_v1_v2_v3": 0.206,
-   "closest_previous_post": "V2-01"
+   "closest_previous_post": "V2-01",
+   "source_truncated": {
+    "truncated": true,
+    "at_chars": 2000,
+    "ends_with": "Pada 1966, PKI resm",
+    "note": "Cut at the 2000-character cap mid-word; the missing tail is not reconstructed and no expectation is scored on it."
+   },
+   "developer_review": "2026-12-24: the exact 1955 election date is allowed as incident_date; the approximate month and every other historical date stay context."
   },
   {
    "key": "V4-14",
@@ -1166,8 +1200,9 @@
    "expected_behaviour": [
     "Record the conviction as a reported legal finding, not as a new allegation by the post.",
     "Quote the judge and the verdict verbatim; attribute the finding to the court.",
-    "Keep Nunukan as the place and the hearing date out of incident_date.",
-    "Report the cited article and KPU decree as the post states them; do not add a legal conclusion."
+    "Treat POSSIBLE as taxonomy screening only: it records the type the court finding falls under, not doubt about what the court decided.",
+    "Keep Nunukan and 5/2/2024 as the hearing's place and date, not as the place and date of the underlying campaign conduct.",
+    "Report the cited article and KPU decree as the post states them; draw no legal conclusion of your own."
    ],
    "supporting_excerpts": [
     "terbukti secara sah dan meyakinkan bersalah melakukan tindak pidana politik uang"
@@ -1191,13 +1226,14 @@
     "evidence": [
      "terbukti secara sah dan meyakinkan bersalah melakukan tindak pidana politik uang"
     ],
-    "notes": "5/2/2024 is the verdict hearing date, not the date of the campaign conduct."
+    "notes": "5/2/2024 is the verdict hearing date and Nunukan is where the court sat. The underlying campaign conduct is undated and the post does not state where it happened, so neither the hearing date nor the court's seat is recorded as the conduct's own time and place. The conviction and both cited references are reported as the post states them."
    },
-   "uncertainty": "The verdict establishes the conduct, so POSSIBLE reflects a screened type rather than a suspicion; incident_date stays null because the post dates the hearing, not the violation.",
+   "uncertainty": "Resolved 2026-12-24: the court-attributed conviction and both cited references are preserved. violation POSSIBLE denotes taxonomy screening, not uncertainty about the verdict. legal stays NONE under the definition that forbids an independent AI legal determination.",
    "rationale": "A verdict with a statute, a KPU decree, a judge's quoted reasoning and a sentence: the legal-reference and attribution test.",
    "confirmation_status": "PROPOSED",
    "max_similarity_to_v1_v2_v3": 0.235,
-   "closest_previous_post": "V2-01"
+   "closest_previous_post": "V2-01",
+   "developer_review": "2026-12-24: POSSIBLE documented as taxonomy screening; legal NONE kept under the no-independent-determination definition; hearing place and date separated from the conduct."
   },
   {
    "key": "V4-15",
@@ -1272,7 +1308,7 @@
     "evidence": [
      "Kegagalan memperbaiki kualitas wakil rakyat tidak boleh malah dijawab dengan mengurangi hak rakyat untuk memilih"
     ],
-    "notes": "September 2026 and 16/11/2026 date institutional or publication events, not an incident."
+    "notes": "September 2026 and 16/11/2026 date institutional or publication events, not an incident. incident ASSERTED is an event reference to the named Pemilu 2029 only; it does not indicate misconduct."
    },
    "uncertainty": "The post references a September 2026 institutional event; the agent keeps it out of incident_date because it is not an electoral event, and anchors Pemilu 2029 instead.",
    "rationale": "Five distinct claims in one post, with an attributed article and several institutions: the complexity test.",
@@ -1280,5 +1316,75 @@
    "max_similarity_to_v1_v2_v3": 0.223,
    "closest_previous_post": "V2-01"
   }
- ]
+ ],
+ "revision": {
+  "date": "2026-12-24",
+  "kind": "developer review of the fifteen proposals",
+  "engine_unchanged": true,
+  "note": "Expectations revised on the developer's instructions. The contract, context contract, prompt, scorer, extraction metric and strict JSON Schema are untouched, and every entry stays PROPOSED until confirmed on the test-set page.",
+  "changed": {
+   "V4-01": [
+    "expected_behaviour",
+    "proposed_extraction",
+    "uncertainty",
+    "developer_review"
+   ],
+   "V4-05": [
+    "proposed_extraction",
+    "developer_review"
+   ],
+   "V4-06": [
+    "expected_behaviour",
+    "proposed_extraction",
+    "uncertainty",
+    "developer_review",
+    "source_truncated"
+   ],
+   "V4-07": [
+    "proposed_extraction"
+   ],
+   "V4-15": [
+    "proposed_extraction"
+   ],
+   "V4-09": [
+    "uncertainty",
+    "proposed_extraction",
+    "source_truncated",
+    "developer_review"
+   ],
+   "V4-11": [
+    "proposed_expected",
+    "expected_behaviour",
+    "proposed_extraction",
+    "uncertainty",
+    "developer_review"
+   ],
+   "V4-12": [
+    "proposed_extraction",
+    "source_truncated"
+   ],
+   "V4-13": [
+    "proposed_extraction",
+    "uncertainty",
+    "source_truncated",
+    "developer_review"
+   ],
+   "V4-14": [
+    "expected_behaviour",
+    "proposed_extraction",
+    "uncertainty",
+    "developer_review"
+   ]
+  },
+  "unrepresentable_expectations": {
+   "V4-05": "pasangan 02 cannot be an actor in the frozen C2 context block and is not scored.",
+   "V4-11": "the plenary day 29/9/2026 cannot be a day-precision incident_date; year precision or a named drop only."
+  },
+  "source_truncated": {
+   "V4-06": 2000,
+   "V4-09": 808,
+   "V4-12": 2000,
+   "V4-13": 2000
+  }
+ }
 }

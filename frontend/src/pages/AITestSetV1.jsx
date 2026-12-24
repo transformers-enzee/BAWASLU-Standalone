@@ -147,12 +147,15 @@ export default function AITestSetV1(){
      <p className="mt-2 text-xs text-slate-600">Why it matters: {test.rationale}</p>
      {test.coverage&&<p className="mt-1 text-xs text-slate-600">Coverage: {test.coverage}</p>}
      {test.uncertainty&&<p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900"><strong>Uncertainty:</strong> {test.uncertainty}</p>}
+     {test.developer_review&&<p className="mt-2 rounded-lg bg-emerald-50 p-2 text-xs text-emerald-900"><strong>Developer review:</strong> {test.developer_review}</p>}
+     {test.source_truncated?.truncated&&<p className="mt-2 rounded-lg bg-amber-100 p-2 text-xs text-amber-900"><strong>Source truncated</strong> at {test.source_truncated.at_chars} characters (ends “{test.source_truncated.ends_with}”). {test.source_truncated.note}</p>}
      {test.proposed_extraction&&Object.keys(test.proposed_extraction).length>0&&<div className="mt-2 space-y-1 rounded-lg bg-slate-50 p-2 text-xs text-slate-700">
       <p className="font-semibold">Expected extraction (agent-proposed, measured not scored)</p>
       <p><strong>Actors:</strong> {list(test.proposed_extraction.actors)}</p>
       <p><strong>Places:</strong> {list(test.proposed_extraction.locations)}</p>
       <p><strong>Dates:</strong> {list(test.proposed_extraction.dates)}</p>
       <p><strong>Legal references:</strong> {list(test.proposed_extraction.legal_references)}</p>
+      {test.proposed_extraction.contract_limits&&<p className="text-amber-900"><strong>Not representable in the frozen contract:</strong> {list(test.proposed_extraction.contract_limits)}</p>}
       <p><strong>Required excerpts:</strong> {list(test.proposed_extraction.evidence)}</p>
       {test.proposed_extraction.notes&&<p className="text-slate-600"><strong>Note:</strong> {test.proposed_extraction.notes}</p>}
      </div>}
@@ -234,6 +237,12 @@ export default function AITestSetV1(){
     {['actors','locations','dates','evidence'].map(kind=>{const side=report.quality.extraction.accepted?.[kind]||{};
       return side.missing&&side.missing.length?<p key={kind} className="mt-1 text-xs text-amber-900"><strong className="capitalize">{kind} missing:</strong> {side.missing.join('; ')}</p>:null})}
     <p className="mt-1 text-xs text-slate-600">{report.quality.extraction.note}</p>
+   </div>}
+   {report.quality?.legal_references&&<div className="rounded-lg border border-slate-200 p-3">
+    <h3 className="text-sm font-semibold">D2. Legal-reference completeness <span className="text-xs font-normal text-slate-500">{report.quality.legal_references.version}</span></h3>
+    <div className="mt-2 rounded-lg bg-slate-50 p-2"><strong className="text-xl">{report.quality.legal_references.accepted?.found||0}/{report.quality.legal_references.accepted?.expected||0}</strong><p className="text-xs">references carried</p></div>
+    {(report.quality.legal_references.per_post||[]).map(row=><p key={row.test_key} className="mt-1 text-xs text-slate-700"><strong>{row.test_key}</strong> {row.found?.length||0}/{row.expected||0}{row.missing&&row.missing.length?<span className="text-amber-900"> — missing: {row.missing.join('; ')}</span>:null}</p>)}
+    <p className="mt-1 text-xs text-slate-600">{report.quality.legal_references.note}</p>
    </div>}
    {report.usage&&<div className="rounded-lg border border-slate-200 p-3">
     <h3 className="text-sm font-semibold">E. Cost and processing time</h3>

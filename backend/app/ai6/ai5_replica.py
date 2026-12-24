@@ -1,0 +1,279 @@
+"""AI6-only AI5 brain replica: stable system prompt + AI5 generation contract.
+
+Retains authenticated AI6 conversation/history and PUBLIC_ READ source boundary.
+The AI5 prompt, evidence packet, JSON schema and sanitizer are snapshots in
+ai5_brain_snapshot.py. No writes or changes to AI5 or DANIA are allowed.
+
+The bounded source audit is a SAFETY CHECK, not a replacement answer generator.
+An audit outage must not erase a substantive, positively SOURCE-BOUNDED legal
+answer; neither an unaudited draft nor an inaccessible page is called verified.
+"""
+import json
+
+import httpx
+
+from . import (
+    ai5_brain_snapshot as frozen, legal, plenary_recovery, presentation,
+    procedure, recovery, verification,
+)
+from .language import preferred_language, strongly_mismatched
+
+
+PROFILE = "AI5_REPLICA_V1"
+MAX_REPAIR_ATTEMPTS = 1
+
+
+def _evidence_packet(cfg, sources):
+    """AI5 packet, keeping two independently READ enacted-law passages whole."""
+    packet = frozen.model_sources(cfg, sources)
+    if cfg.get("qa04_plenary_comparison") and plenary_recovery.verified_pair(sources):
+        for item in packet:
+            for source in sources:
+                if (source.get("id") == item.get("id")
+                        and source.get("document_type") in (
+                            plenary_recovery.EARLY_TYPE,
+                            plenary_recovery.LATE_TYPE)
+                        and item.get("eligible")):
+                    item["excerpt"] = str(source["excerpt"])[:12500]
+                    item["source_role"] = "READ_PRIMARY_LEGAL_PROVISION"
+                    break
+    return packet
+
+
+def _generate_request(context, key, model, base):
+    """Mirror AI5's Responses request, except assistant identity/schema name."""
+    request = {
+        "model": model,
+        "store": False,
+        "max_output_tokens": 6500,
+        "text": {"format": {
+            "type": "json_schema", "name": "ai6_ai5_replica_answer",
+            "strict": True, "schema": frozen._schema(),
+        }},
+        "input": [
+            {"role": "system", "content": frozen.SYSTEM},
+            {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
+        ],
+    }
+    try:
+        with httpx.Client(timeout=httpx.Timeout(90, connect=8)) as client:
+            reply = client.post(
+                base.rstrip("/") + "/responses", json=request,
+                headers={"Authorization": "Bearer " + key,
+                         "Content-Type": "application/json"},
+            )
+        if reply.status_code >= 400:
+            return None, "MODEL_HTTP_" + str(reply.status_code)
+        payload = reply.json()
+        if payload.get("status") == "incomplete":
+            return None, "MODEL_INCOMPLETE"
+        raw = json.loads(frozen._text(payload))
+        if not isinstance(raw, dict) or not isinstance(raw.get("body"), str):
+            return None, "INVALID_MODEL_REPLY"
+        return raw, "COMPLETE"
+    except httpx.TimeoutException:
+        return None, "MODEL_TIMEOUT"
+    except httpx.HTTPError:
+        return None, "MODEL_NETWORK_ERROR"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None, "MODEL_INVALID_JSON"
+
+
+def _verified_plenary_recovery(cfg, sources, language, failure_status):
+    """Evidence-locked legal explanation. Audit failures stay visible in status."""
+    if not cfg.get("qa04_plenary_comparison"):
+        return None
+    raw = plenary_recovery.source_bounded_comparison(sources, language)
+    if not raw:
+        return None
+    report = verification.invalid_citation_report(raw)
+    if report:
+        return None
+    # Deterministic legal narrative is constructed ONLY from validated READ
+    # excerpts (Pasal 15-17 AND Pasal 36/37/48/49), not model recollection.
+    # It has NOT passed the independent model audit unless stated otherwise.
+    cfg["source_verification"] = {
+        "status": "SOURCE_BOUNDED_PRIMARY_UNAUDITED",
+        "reason": failure_status,
+        "primary_evidence_coverage": "BOTH_VERIFIED_GROUPS",
+        "independently_model_verified": False,
+        "brain_profile": PROFILE,
+    }
+    return raw
+
+
+def _positive_audit(candidate, cfg, sources, key, model, base):
+    if verification.has_invalid_citation_marker(candidate):
+        return verification.invalid_citation_report(candidate)
+    report = verification.review(
+        candidate, sources, cfg["question"], key, model, base)
+    if report.get("status") == "MODEL_REVIEW_NO_ISSUES":
+        gaps = verification.final_case_outcome_gaps(candidate, sources)
+        if gaps:
+            return {
+                **report, "status": "INCOMPLETE_CASE_OUTCOME",
+                "missing_case_outcomes": gaps}
+        if (cfg.get("qa04_plenary_comparison")
+                and plenary_recovery.verified_pair(sources)):
+            missing = presentation.plenary_comparison_missing_parts(candidate)
+            if missing:
+                return {
+                    **report,
+                    "status": "INCOMPLETE_PLENARY_COMPARISON",
+                    "missing_parts": missing}
+    return report
+
+
+def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
+    """Generate using AI5's frozen core, retaining AI6 source safety boundaries."""
+    if not key:
+        return None, "MODEL_NOT_CONFIGURED"
+    language = preferred_language(cfg["question"])
+    authorized_history = list(history)[-7:]
+    context = {
+        "user_request": cfg["question"], "today_indonesia": cfg["today"],
+        "conversation_mode": cfg["mode"],
+        "bawaslu_action_mode": (cfg["action_mode"]
+                               if cfg["mode"] == "BAWASLU_ACTION"
+                               else "NOT_SELECTED"),
+        "office_when_action_requested": (scope
+                                        if cfg["mode"] == "BAWASLU_ACTION"
+                                        else {}),
+        "source_mode": "WEB_ONLY", "public_search_status": web_status,
+        "requested_dimensions": cfg.get("research_dimensions", []),
+        "dimension_coverage": cfg.get("research_coverage", []),
+        "comparative_coverage": cfg.get("comparative_coverage"),
+        "requested_evidence_type": cfg.get("evidence_intent", "GENERAL"),
+        "answer_revision": cfg.get("answer_revision"),
+        "prior_conversation_not_independent_evidence": authorized_history,
+        "sources": _evidence_packet(cfg, sources),
+        "approval_required": True,
+    }
+    # If a verified dual-plenary source pair exists, provide its article
+    # identifiers as research organization hints, never as a substitute for
+    # the READ passages. AI5's original system prompt remains unmodified.
+    if (cfg.get("qa04_plenary_comparison")
+            and plenary_recovery.verified_pair(sources)):
+        context["requested_research_focus"] = {
+            "compare": ["initial review/plenary before registration",
+                        "substantive kajian/plenary following examination"],
+            "cite_eligible_sources_only": True,
+        }
+    raw, status = _generate_request(context, key, model, base)
+    if status != "COMPLETE":
+        return None, status
+    if strongly_mismatched(raw, language):
+        corrected = {
+            **context,
+            "answer_revision": "Translate the proposed answer entirely into "
+                               + language + "; preserve only source-backed facts.",
+            "previous_draft_not_evidence": raw,
+        }
+        translated, revised_status = _generate_request(
+            corrected, key, model, base)
+        if revised_status != "COMPLETE" or strongly_mismatched(translated, language):
+            return None, "MODEL_LANGUAGE_MISMATCH"
+        raw = translated
+
+    answer = presentation.remove_adjacent_exact_duplicate_prose(
+        frozen.sanitize(raw, sources, cfg, web_status))
+    pair = bool(cfg.get("qa04_plenary_comparison")
+                and plenary_recovery.verified_pair(sources))
+    if pair and presentation.plenary_comparison_missing_parts(answer):
+        recovered = _verified_plenary_recovery(
+            cfg, sources, language, "AI5 synthesis omitted a verified plenary stage")
+        if recovered is not None:
+            return recovered, "COMPLETE"
+
+    # Preserve AI5's answer structure. Do not let availability of the extra
+    # AI6 verifier decide whether an already validated primary-law excerpt
+    # can be explained. Do not call an unaudited generated claim verified.
+    if not cfg.get("source_support_audit_required") or not sources:
+        cfg["source_verification"] = {
+            "status": "NOT_RUN", "brain_profile": PROFILE}
+        return answer, "COMPLETE"
+
+    verdict = _positive_audit(answer, cfg, sources, key, model, base)
+    cfg["source_verification"] = {**verdict, "brain_profile": PROFILE}
+    if verdict.get("status") == "MODEL_REVIEW_NO_ISSUES":
+        return answer, "COMPLETE"
+    if pair and verdict.get("status") in (
+            "AUDIT_UNAVAILABLE", "NO_CITED_CLAIMS",
+            "INCOMPLETE_PLENARY_COMPARISON", "INVALID_CITATION_REFERENCE",
+            "INCOMPLETE_CASE_OUTCOME", "AUDIT_LIMIT_EXCEEDED"):
+        recovered = _verified_plenary_recovery(
+            cfg, sources, language, verdict.get("status"))
+        if recovered is not None:
+            return recovered, "COMPLETE"
+
+    # AI5-style one-time source-grounded revision. Corrections never promote
+    # an unread page, a prior assistant answer or a guessed legal provision.
+    correction = {
+        **context,
+        "answer_revision": (
+            "Revise only the claims the independent source check did not "
+            "support. Use the provided READ passages; cite only eligible IDs. "
+            "Do not invent laws, dates or case outcomes. Answer the original "
+            "question completely, in its language. Keep verified reasoning, "
+            "important examples and source references; remove unsupported "
+            "claims, not whole explanatory sections. Return the schema."),
+        "previous_draft_not_independent_evidence": answer,
+        "source_support_audit": verdict,
+    }
+    revised, revised_status = _generate_request(
+        correction, key, model, base)
+    if revised_status == "COMPLETE" and not strongly_mismatched(revised, language):
+        updated = presentation.remove_adjacent_exact_duplicate_prose(
+            frozen.sanitize(revised, sources, cfg, web_status))
+        verified = _positive_audit(updated, cfg, sources, key, model, base)
+        if verified.get("status") == "MODEL_REVIEW_NO_ISSUES":
+            cfg["source_verification"] = {
+                **verified, "brain_profile": PROFILE,
+                "correction_attempted": True}
+            return updated, "COMPLETE"
+        verdict = verified
+
+    if pair:
+        recovered = _verified_plenary_recovery(
+            cfg, sources, language, verdict.get("status", "NO_AUDIT_PASS"))
+        if recovered is not None:
+            return recovered, "COMPLETE"
+
+    # If precise unsupported claims are found, a partial response may still
+    # be useful, but only after another independent review of all surviving
+    # cited claims. An audit outage is never represented as a positive pass.
+    if verdict.get("status") == "UNSUPPORTED_CLAIMS":
+        trimmed = verification.prune_disputed_lines(answer, verdict)
+        if trimmed:
+            partial, removed = trimmed
+            partial = presentation.repair_after_evidence_removal(
+                partial, original=answer, language=language)
+            if partial:
+                final = _positive_audit(
+                    partial, cfg, sources, key, model, base)
+                if final.get("status") == "MODEL_REVIEW_NO_ISSUES":
+                    cfg["source_verification"] = {
+                        **final, "status": "PARTIAL_SOURCED_ANSWER",
+                        "brain_profile": PROFILE,
+                        "removed_cited_sections": removed}
+                    return partial, "COMPLETE"
+
+    # Restrict factual claims when no verified/read source can substantiate
+    # the proposed draft. Prefer existing READ official-source explanations
+    # to blanket "cannot verify" boilerplate.
+    grounded = (legal.read_source_outline(cfg["question"], sources, language)
+                or procedure.read_source_process(
+                    cfg["question"], sources, language))
+    if grounded:
+        cfg["source_verification"] = {
+            "status": "SOURCE_BOUNDED_OFFICIAL",
+            "reason": verdict.get("status", "UNVERIFIED"),
+            "brain_profile": PROFILE,
+            "independently_model_verified": False}
+        return grounded, "COMPLETE"
+    cfg["source_verification"] = {
+        "status": "EVIDENCE_LIMITED",
+        "reason": verdict.get("status", "NO_VERIFIED_SUPPORT"),
+        "brain_profile": PROFILE}
+    return recovery.limited_answer(
+        cfg["question"], language, "unverified_sources"), "COMPLETE"

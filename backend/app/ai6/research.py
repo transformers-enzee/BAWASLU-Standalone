@@ -210,18 +210,40 @@ def collect_public(
                  and re.search(r"\bpemilu\b", query, re.I)))
             and not re.search(r"\b(?:pilkada|pemilihan\s+kepala\s+daerah)\b",
                               query, re.I))
-        if national_process and not has_primary_report_sequence(eligible):
+        from . import plenary_recovery
+        existing_early = (
+            plenary_recovery.verified_early_source(eligible)
+            if qa04_plenary_followup else None)
+        # The generic "has primary process" check accepts an unrelated
+        # official HTML excerpt naming Pasal 15/16/17. That is not enough
+        # for the TWO-stage comparison; require the complete verified
+        # legal PDF excerpt with its original provenance and exact ID.
+        early_needed = bool(national_process and (
+            existing_early is None if qa04_plenary_followup
+            else not has_primary_report_sequence(eligible)))
+        if existing_early is not None:
+            eligible.remove(existing_early)
+            eligible.insert(0, existing_early)
+            primary_pdf_read = "EXISTING_VERIFIED_READ"
+        elif early_needed:
             primary_pdf_read = "UNAVAILABLE"
             try:
-                from .law_sources import read_primary_process_provisions
+                from .law_sources import read_primary_process_provisions, SOURCE_ID
                 page = read_primary_process_provisions()
-                if (page and page.get("read_status") == "READ"
-                        and page.get("type") == "PUBLIC_OFFICIAL"
-                        and page.get("id") not in seen
-                        and has_primary_report_sequence([page])):
+                valid = (
+                    plenary_recovery.verified_early_source([page])
+                    if qa04_plenary_followup
+                    else bool(page and has_primary_report_sequence([page])))
+                if valid and page.get("id") == SOURCE_ID:
+                    # A discovery source may have accidentally used this ID
+                    # without primary-PDF provenance. Replace that untrusted
+                    # candidate with the independently validated actual PDF.
+                    eligible = [row for row in eligible
+                                if row.get("id") != SOURCE_ID]
+                    seen.discard(SOURCE_ID)
                     page["consulted_at"] = as_of
                     eligible.insert(0, page)
-                    seen.add(page["id"])
+                    seen.add(SOURCE_ID)
                     primary_pdf_read = "READ"
             except Exception:
                 primary_pdf_read = "UNAVAILABLE"
@@ -235,28 +257,19 @@ def collect_public(
     if qa04_plenary_followup:
         from .law_sources import FOLLOWUP_SOURCE_ID, read_primary_plenary_provisions
 
-        existing = next(
-            (row for row in eligible
-             if row.get("id") == FOLLOWUP_SOURCE_ID
-             and row.get("read_status") == "READ"
-             and row.get("type") == "PUBLIC_OFFICIAL"
-             and row.get("document_type") == "PDF_VERIFIED_PLENARY_ARTICLE_PAGES"),
-            None)
+        existing = plenary_recovery.verified_later_source(eligible)
         if existing is not None:
             eligible.remove(existing)
             eligible.insert(0, existing)
-            later_plenary_read = "EXISTING_READ"
+            later_plenary_read = "EXISTING_VERIFIED_READ"
         else:
             later_plenary_read = "UNAVAILABLE"
             try:
                 page = read_primary_plenary_provisions()
-                if (page and page.get("id") == FOLLOWUP_SOURCE_ID
-                        and page.get("read_status") == "READ"
-                        and page.get("type") == "PUBLIC_OFFICIAL"
-                        and page.get("document_type")
-                        == "PDF_VERIFIED_PLENARY_ARTICLE_PAGES"
-                        and page.get("id") not in seen
-                        and len(str(page.get("excerpt") or "")) > 300):
+                if plenary_recovery.verified_later_source([page]):
+                    eligible = [row for row in eligible
+                                if row.get("id") != FOLLOWUP_SOURCE_ID]
+                    seen.discard(FOLLOWUP_SOURCE_ID)
                     page["consulted_at"] = as_of
                     eligible.insert(0, page)
                     seen.add(FOLLOWUP_SOURCE_ID)
@@ -264,6 +277,16 @@ def collect_public(
             except Exception:
                 later_plenary_read = "UNAVAILABLE"
     result["ai6_direct_later_plenary_pdf_read"] = later_plenary_read
+    if qa04_plenary_followup:
+        # A non-empty search result is not proof the TWO articles needed
+        # for this legal comparison were actually read. Expose both checks
+        # independently to the AI6 endpoint and to regression tests.
+        result["ai6_primary_evidence_groups"] = {
+            "early": "VERIFIED_READ" if (
+                plenary_recovery.verified_early_source(eligible)) else "UNAVAILABLE",
+            "later": "VERIFIED_READ" if (
+                plenary_recovery.verified_later_source(eligible)) else "UNAVAILABLE",
+        }
 
     # Prefer a proven national Pemilu case whenever one is actually READ.
     # Two fixed Bawaslu URLs give resilience to regionally unavailable pages;

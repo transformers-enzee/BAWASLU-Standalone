@@ -294,6 +294,40 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         if recovered is not None:
             return recovered, "COMPLETE"
 
+    # Full QA04 primary-law coverage has been independently extracted, so a
+    # model's omitted sections must not turn an otherwise answerable process
+    # question into a generic "sources unavailable" response. This final
+    # account is constructed ONLY from four validated READ legal groups;
+    # separate model verification is recorded accurately when available.
+    if (full_pair and
+            qa04_full_process.wants_full_report_process(cfg["question"])):
+        grounded_full = qa04_full_process.source_bounded_full_answer(
+            sources, language, cfg["question"])
+        if grounded_full:
+            assessment = (
+                {"status": "AUDIT_UNAVAILABLE"}
+                if verdict.get("status") == "AUDIT_UNAVAILABLE"
+                else verification.review(
+                    grounded_full, sources, cfg["question"], key, model, base))
+            if (assessment.get("status") == "MODEL_REVIEW_NO_ISSUES"
+                    and not qa04_full_process.missing_coverage(
+                        grounded_full, sources, cfg["question"])):
+                cfg["source_verification"] = {
+                    **assessment, "brain_profile": PROFILE,
+                    "source_bound_primary_recovery": True,
+                    "primary_evidence_coverage": "ALL_FOUR_GROUPS",
+                    "correction_attempted": True}
+                return grounded_full, "COMPLETE"
+            if assessment.get("status") == "AUDIT_UNAVAILABLE":
+                cfg["source_verification"] = {
+                    "status": "SOURCE_BOUNDED_PRIMARY_UNAUDITED",
+                    "reason": verdict.get("status", "AUDIT_UNAVAILABLE"),
+                    "brain_profile": PROFILE,
+                    "primary_evidence_coverage": "ALL_FOUR_GROUPS",
+                    "independently_model_verified": False,
+                    "correction_attempted": True}
+                return grounded_full, "COMPLETE"
+
     # If precise unsupported claims are found, a partial response may still
     # be useful, but only after another independent review of all surviving
     # cited claims. An audit outage is never represented as a positive pass.

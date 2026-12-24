@@ -446,3 +446,48 @@ def test_case_preservation_requires_cited_case_not_hypothetical_substitute():
     assert "005/Reg/TM" in recovered["body"]
     assert "Contoh hipotetis" not in recovered["body"]
     assert full.missing_coverage(recovered, sources, QA04) == []
+
+
+
+def test_answer_model_with_verifier_cannot_drop_available_real_case(
+        monkeypatch):
+    source = {
+        "id": "WEB-VERIFIED-REGIONAL-CASE-3",
+        "type": "PUBLIC_OFFICIAL", "read_status": "READ",
+        "url": "https://examplekab.bawaslu.go.id/berita/temuan-pemilu-2024",
+        "title": "Bawaslu Kabupaten Contoh Ulas Kasus Pemilu",
+        "excerpt": (
+            "Bawaslu Kabupaten Contoh menyampaikan Temuan dugaan "
+            "tindak pidana Pemilu pada tahun 2024. Nomor Registrasi "
+            "006/Reg/TM/PP/Kab/XX/II/2024 dicatat dan perkara "
+            "dilanjutkan hingga proses persidangan di pengadilan."
+        )
+    }
+    initial = full.source_bounded_full_answer(
+        primary_sources(), "Indonesian", QA04)
+    case_sources = primary_sources() + [source]
+    revised = full.source_bounded_full_answer(
+        case_sources, "Indonesian", QA04)
+    assert "Contoh hipotetis" in initial["body"]
+    assert "WEB-VERIFIED-REGIONAL-CASE-3" in revised["source_ids"]
+    called = _mock_model(monkeypatch, [initial, revised])
+    monkeypatch.setattr(verification, "review", lambda *args: {
+        "status": "MODEL_REVIEW_NO_ISSUES", "issues": []
+    })
+    cfg = options()
+    output, status = synthesize(
+        cfg, case_sources, "READ_SOURCES_AVAILABLE", {},
+        "fixture-key", "fixture-model",
+        "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert len(called) == 2
+    assert "006/Reg/TM/" in output["body"]
+    assert "[[WEB-VERIFIED-REGIONAL-CASE-3]]" in output["body"]
+    assert "Contoh hipotetis" not in output["body"]
+    assert cfg["source_verification"]["status"] == "MODEL_REVIEW_NO_ISSUES"
+    assert not full.missing_coverage(output, case_sources, QA04)
+    model_packet = json.loads(called[0]["input"][1]["content"])
+    candidates = [s for s in model_packet["sources"]
+                  if s["id"] == "WEB-VERIFIED-REGIONAL-CASE-3"]
+    assert candidates and candidates[0]["source_role"] == (
+        "READ_OFFICIAL_REAL_CASE")

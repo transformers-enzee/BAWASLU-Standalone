@@ -196,22 +196,24 @@ def test_tegal_temuan_is_not_mislabeled_a_public_laporan():
         "id": "WEB-TEGAL", "type": "PUBLIC_OFFICIAL",
         "url": "https://tegalkab.bawaslu.go.id/berita/report",
         "read_status": "READ",
-        "excerpt": ("Bawaslu Kabupaten Tegal mendaftarkan Temuan "
-                    "002/Reg/TM/PP/Kab/14.32/II/2024 di TPS. "
-                    "Putusan pengadilan 10 (sepuluh) bulan "
-                    "denda Rp10.000.000."),
+        "excerpt": (
+            "Bawaslu Kabupaten Tegal menjelaskan Temuan dugaan tindak "
+            "pidana Pemilu pada 2024, bernomor registrasi "
+            "002/Reg/TM/PP/Kab/14.32/II/2024. Perkara dilanjutkan hingga "
+            "proses persidangan. Putusan pengadilan mencatat pidana "
+            "penjara 10 (sepuluh) bulan dan denda Rp10.000.000."
+        ),
     }
     sources.append(case)
     raw = full.source_bounded_full_answer(sources, "Indonesian", QA04)
     assert raw is not None and "Temuan" in raw["body"]
-    assert "bukan *Laporan*" in raw["body"]
+    assert "Temuan pengawas" in raw["body"]
     assert "WEB-TEGAL" in raw["source_ids"]
     assert not full.missing_coverage(raw, sources, QA04)
     bad = dict(raw)
-    bad["body"] = raw["body"].replace("Temuan Bawaslu Kabupaten Tegal",
-                                       "Kasus Bawaslu Kabupaten Tegal").replace(
-        "Ini adalah *Temuan* pengawas, bukan *Laporan* warga, ", "")
-    bad["body"] = bad["body"].replace("mencatat **Temuan**", "mencatat **Laporan**")
+    bad["body"] = raw["body"].replace(
+        "**Temuan**", "**Laporan**").replace(
+        "**Temuan pengawas**", "**Laporan masyarakat**")
     assert "tegal_is_temuan_not_public_laporan" in full.missing_coverage(
         bad, sources, QA04)
 
@@ -345,3 +347,102 @@ def test_research_cannot_promote_fake_or_unread_complete_source(monkeypatch):
         base="https://example.invalid/v1",
         provider=lambda *args: {"status": "NO_READABLE_PAGES", "sources": []})
     assert result["ai6_direct_full_procedure_read"] == "NOT_NEEDED"
+
+
+
+def test_workday_definition_requires_actual_read_primary_clause(monkeypatch):
+    import pypdf
+    class FakePage:
+        def __init__(self, text):
+            self.text = text
+
+        def extract_text(self):
+            return self.text
+
+    class Reader:
+        pages = [
+            FakePage("Perbawaslu Nomor 7 Tahun 2022"),
+            FakePage("Pasal 1\n42. Hari adalah hari kerja.\n"),
+            FakePage("Pasal 2\nKetentuan berikut."),
+        ] + [FakePage("") for _ in range(18)]
+
+    monkeypatch.setattr(pypdf, "PdfReader", lambda *args, **kwargs: Reader())
+    assert full._verified_workday_definition(b"%PDF-fake") == (
+        "Pasal 1 angka 42\nHari adalah hari kerja.")
+    Reader.pages[1] = FakePage(
+        "Pasal 1\n42. Hari adalah hari kalender.\n")
+    assert full._verified_workday_definition(b"%PDF-fake") is None
+
+
+def test_verified_workdays_appear_only_when_statute_text_present():
+    sources = primary_sources()
+    sources[1]["excerpt"] = (
+        "Pasal 1 angka 42\nHari adalah hari kerja.\n\n"
+        + sources[1]["excerpt"])
+    assert full.workday_definition_verified(sources) is True
+    raw = full.source_bounded_full_answer(sources, "Indonesian", QA04)
+    assert "hari kerja" in raw["body"].lower()
+    assert full.missing_coverage(raw, sources, QA04) == []
+    raw["body"] = raw["body"].replace("hari kerja", "hari biasa")
+    assert "missing_verified_workday_definition" in full.missing_coverage(
+        raw, sources, QA04)
+    missing = primary_sources()
+    assert not full.workday_definition_verified(missing)
+    assert "hari kerja" not in full.source_bounded_full_answer(
+        missing, "Indonesian", QA04)["body"].lower()
+
+
+def test_read_bundle_adds_workdays_if_and_only_if_verified(monkeypatch):
+    content = (
+        MIDDLE + "\nPasal 31\nNext\n"
+        "Pasal 36\nKajian dugaan pelanggaran memuat fakta dan analisis; "
+        "kajian diputuskan dalam rapat pleno.\n"
+        "Pasal 37\nHasil kajian meliputi bukan Pelanggaran Pemilu.\n"
+        "Pasal 38\nNext\n"
+        + DISPOSITION + "\n"
+        "Pasal 48\nPenghentian diputuskan dalam rapat pleno.\n"
+        "Pasal 49\nRekomendasi diputuskan dalam rapat pleno.\n"
+        "Pasal 50\nNext"
+    )
+    monkeypatch.setattr(law_sources, "_fetch_pdf_bytes",
+                        lambda *_: b"%PDF-fake")
+    monkeypatch.setattr(law_sources, "_pdf_followup_page_text",
+                        lambda *_: (IDENTITY, content))
+    monkeypatch.setattr(full, "_verified_workday_definition",
+                        lambda *_: "Pasal 1 angka 42\nHari adalah hari kerja.")
+    result = full.read_extended_report_law()
+    assert len(result) == 3
+    assert "Hari adalah hari kerja" in result[0]["excerpt"]
+    monkeypatch.setattr(full, "_verified_workday_definition",
+                        lambda *_: None)
+    result = full.read_extended_report_law()
+    assert "Hari adalah hari kerja" not in result[0]["excerpt"]
+
+
+def test_case_preservation_requires_cited_case_not_hypothetical_substitute():
+    from app.ai6.case_evidence import examples_from_sources
+    sources = primary_sources()
+    case = {
+        "id": "WEB-REAL-REGIONAL-CASE-2",
+        "type": "PUBLIC_OFFICIAL", "read_status": "READ",
+        "url": "https://examplekab.bawaslu.go.id/berita/temuan-pemilu",
+        "title": "Bawaslu Kabupaten Contoh Bedah Kasus Pemilu",
+        "excerpt": (
+            "Bawaslu Kabupaten Contoh menjelaskan bahwa Temuan dugaan "
+            "tindak pidana Pemilu pada tahun 2024 telah diberi nomor "
+            "registrasi 005/Reg/TM/PP/Kab/XX/II/2024. Perkara kemudian "
+            "dilanjutkan hingga proses persidangan oleh aparat berwenang."
+        ),
+    }
+    sources.append(case)
+    assert examples_from_sources(sources)
+    original = full.source_bounded_full_answer(
+        primary_sources(), "Indonesian", QA04)
+    assert "verified_real_case_evidence_not_preserved" in (
+        full.missing_coverage(original, sources, QA04))
+    recovered = full.source_bounded_full_answer(
+        sources, "Indonesian", QA04)
+    assert "[[WEB-REAL-REGIONAL-CASE-2]]" in recovered["body"]
+    assert "005/Reg/TM" in recovered["body"]
+    assert "Contoh hipotetis" not in recovered["body"]
+    assert full.missing_coverage(recovered, sources, QA04) == []

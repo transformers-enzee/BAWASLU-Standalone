@@ -396,7 +396,14 @@ def test_qa04b_primary_law_reader_accepts_other_official_pdf_page_offsets(
     # Alternative PDF cover offset: true enacted Pasal 15-18 at indexes
     # 19 and 27, outside the old hardcoded pages 7-14.
     from test_ai6_qa04_primary_refinement import PROVISIONS
-    pages[19] = Page(PROVISIONS.split("Pasal 18")[0])
+    excerpt = PROVISIONS.split("Pasal 18")[0]
+    for number in (15, 16, 17):
+        # A real PDF extraction preserves enacted article headings on
+        # separate lines; the primary-refinement test fixture is compact.
+        excerpt = excerpt.replace(
+            "Pasal " + str(number) + " ",
+            "\nPasal " + str(number) + "\n", 1)
+    pages[19] = Page(excerpt)
     pages[27] = Page("Pasal 18\n(1) Penanganan selanjutnya.")
     class Reader:
         def __init__(self, raw, strict=False):

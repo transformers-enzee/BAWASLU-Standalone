@@ -102,6 +102,72 @@ def prune_invalid_citation_lines(answer):
     return result, removed
 
 
+
+# The Bawaslu Jakarta Timur report documents interim case handling AND
+# later non-referral to investigation. Guard that exact final distinction
+# when the full official passage has actually been read. Do not generalise
+# this report's outcome to unrelated cases or pretend a URL alone is proof.
+_JAKARTA_CASE_URL = (
+    "https://jakartatimur.bawaslu.go.id/berita/"
+    "bawaslu-jakarta-timur-lakukan-evaluasi-penanganan-pelanggaran-pemilu"
+)
+_CASE_OUTCOMES = (
+    ("Saskia", r"\bSaskia(?:\s+Khairunnisa)?\b",
+     r"tidak\s+dapat\s+diteruskan\s+ke\s+tahap\s+penyidikan"),
+    ("Sardy", r"\bSardy(?:\s+Wahab)?\b",
+     r"tidak\s+dapat\s+ditindaklanjuti\s+ke\s+tahap\s+penyidikan"),
+)
+_NON_REFERRAL = re.compile(
+    r"\b(?:tidak|belum|gagal)\b.{0,90}"
+    r"\b(?:diteruskan|dilanjutkan|ditindaklanjuti|berlanjut)\b"
+    r".{0,75}\bpenyidikan\b", re.I | re.S)
+
+
+def final_case_outcome_gaps(answer, sources):
+    """Detect an omitted *known* final case result, not unsupported facts.
+
+    Only a truly READ official article containing both the case and the
+    explicit negative disposition enables this guard. A citation or
+    discovered search hit alone can never activate it.
+    """
+    if not isinstance(answer, dict):
+        return []
+    body = str(answer.get("body") or "")
+    if not body.strip():
+        return []
+    eligible = [
+        str(s.get("excerpt") or "") for s in sources
+        if isinstance(s, dict)
+        and s.get("type") == "PUBLIC_OFFICIAL"
+        and s.get("read_status") == "READ"
+        and (s.get("resolved_url") or s.get("url")) == _JAKARTA_CASE_URL
+        and len(str(s.get("excerpt") or "")) >= 400
+    ]
+    gaps = []
+    for name, person_pattern, outcome_pattern in _CASE_OUTCOMES:
+        supported = any(
+            re.search(person_pattern, evidence, re.I)
+            and re.search(outcome_pattern, evidence, re.I | re.S)
+            for evidence in eligible)
+        if not supported:
+            continue
+        mention = re.search(person_pattern, body, re.I)
+        if not mention:
+            continue
+        # Restrict to the surrounding account of this named case; a
+        # separate unrelated case's disposition is not evidence of outcome.
+        segment = body[mention.start():mention.start() + 1800]
+        next_heading = re.search(r"(?m)^#{1,6}\s", segment[1:])
+        if next_heading:
+            segment = segment[:next_heading.start() + 1]
+        next_case = re.search(r"\b(?:Saskia|Sardy)\b", segment[10:], re.I)
+        if next_case:
+            segment = segment[:next_case.start() + 10]
+        if not _NON_REFERRAL.search(segment):
+            gaps.append(name)
+    return gaps
+
+
 def claims_to_check(answer):
     """Find exact cited lines in prose, draft and tables, without new facts."""
     if not isinstance(answer, dict):

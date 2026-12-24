@@ -127,9 +127,31 @@ def _matching_explicit_legal_antecedent(question, prior):
     if not isinstance(last, dict):
         return None
     original = last.get("question")
-    if (not isinstance(original, str)
-            or not PREVIOUS_LEGAL_TOPIC.search(original)
-            or not safe_for_public(original)):
+    if not isinstance(original, str) or not safe_for_public(original):
+        return None
+    # A chain can continue from a previously grounded short question
+    # ("laporan tersebut") that does not repeat "Pemilu". Permit that
+    # only when the immediate turn contains one of our fixed verified
+    # primary-law evidence IDs from its exact official URL.
+    from .law_sources import SOURCE_ID, FOLLOWUP_SOURCE_ID, PRIMARY_PDF_URLS
+    has_election_topic = bool(PREVIOUS_LEGAL_TOPIC.search(original))
+    has_grounded_reference = bool(
+        LEGAL_OBJECT_REFERENCE.search(original)
+        and any(
+            isinstance(row, dict)
+            and row.get("id") in (SOURCE_ID, FOLLOWUP_SOURCE_ID)
+            and (row.get("resolved_url") or row.get("url"))
+                in PRIMARY_PDF_URLS
+            and row.get("read_status") == "READ"
+            and row.get("type") == "PUBLIC_OFFICIAL"
+            and row.get("document_type") in (
+                "PDF_VERIFIED_PLENARY_ARTICLE_PAGES",
+                "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
+            )
+            and isinstance(row.get("excerpt"), str)
+            and bool(row["excerpt"].strip())
+            for row in (last.get("sources") or [])))
+    if not (has_election_topic or has_grounded_reference):
         return None
     if not any(
             isinstance(s, dict)

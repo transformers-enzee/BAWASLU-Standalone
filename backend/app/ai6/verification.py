@@ -13,6 +13,7 @@ import httpx
 from app.ai5 import engine
 
 MAX_CLAIMS = 22
+MAX_TOTAL_CLAIMS = 66  # Three independently audited batches maximum.
 MAX_SOURCES = 20
 
 # The inherited AI5 sanitizer deliberately emits this visible token when
@@ -125,6 +126,31 @@ def review(answer, sources, question, key, model, base):
     if not all_claims:
         return {"status": "NO_CITED_CLAIMS", "issues": [],
                 "examined_claims": 0, "total_cited_claims": 0}
+    # Never call a 22-line partial audit a verified answer. Audit every
+    # cited line in bounded, independent batches, using the SAME READ
+    # passages and returning absolute indexes for safe targeted deletion.
+    if len(all_claims) > MAX_TOTAL_CLAIMS:
+        return {"status": "AUDIT_LIMIT_EXCEEDED", "issues": [],
+                "examined_claims": 0, "total_cited_claims": len(all_claims)}
+    if len(all_claims) > MAX_CLAIMS:
+        collected = []
+        for start in range(0, len(all_claims), MAX_CLAIMS):
+            segment = all_claims[start:start + MAX_CLAIMS]
+            subanswer = {"body": "\n".join(segment), "draft": "",
+                         "table": {"title": "", "columns": [], "rows": []},
+                         "open_questions": []}
+            result = review(subanswer, sources, question, key, model, base)
+            if result["status"] not in ("MODEL_REVIEW_NO_ISSUES",
+                                         "UNSUPPORTED_CLAIMS"):
+                return {**result, "total_cited_claims": len(all_claims),
+                        "reviewed_batches": (start // MAX_CLAIMS) + 1}
+            collected.extend({**issue, "line_index": issue["line_index"] + start}
+                             for issue in result.get("issues", []))
+        return {"status": "UNSUPPORTED_CLAIMS" if collected
+                else "MODEL_REVIEW_NO_ISSUES", "issues": collected,
+                "examined_claims": len(all_claims),
+                "total_cited_claims": len(all_claims),
+                "reviewed_batches": (len(all_claims) + MAX_CLAIMS - 1) // MAX_CLAIMS}
     cited = set()
     for line in all_claims[:MAX_CLAIMS]:
         cited.update(engine.SOURCE_TAG.findall(line))
@@ -157,7 +183,12 @@ def review(answer, sources, question, key, model, base):
         "specific cited passage(s) substantially support its material factual "
         "claims, legal provisions, dates, numbers, jurisdiction and attribution. "
         "Differentiate direct support from inference, source claims from legal "
-        "findings, and historical reports from current law. Translations and "
+        "findings, and historical reports from current law. For real cases, "
+        "verify the FINAL documented outcome, not just an earlier referral "
+        "proposal. If the same case report later explicitly says it was NOT "
+        "advanced to investigation, flag a claimed advancement or a claim "
+        "that the outcome was unknown. Treat negation and chronology as "
+        "material facts. Translations and 
         "faithful paraphrases can be supported; do not require word-for-word "
         "matches. Do not accept citations to other countries as support for "
         "jurisdiction-specific claims. Flag any materially unsupported or "
@@ -248,6 +279,14 @@ def claim_aligned_excerpt(source, cited_lines, limit=3300):
         from .law_sources import PRIMARY_PDF_URLS
         if (source.get("resolved_url") or source.get("url")) in PRIMARY_PDF_URLS:
             return original[:12000]
+    # A READ official case report may mention an initially proposed referral
+    # and later reject investigation. Keep both passages visible to the
+    # reviewer instead of selecting only the early, affirmative sentence.
+    if (source.get("read_status") == "READ"
+            and source.get("type") == "PUBLIC_OFFICIAL"
+            and source.get("ai6_verified_pemilu_case") is True
+            and len(original) <= 8000):
+        return original
     if len(original) <= limit:
         return original
     source_id = str(source.get("id") or "")
@@ -282,7 +321,7 @@ def prune_disputed_lines(answer, audit):
     if audit.get("status") != "UNSUPPORTED_CLAIMS":
         return None
     checked = claims_to_check(answer)
-    if not checked or len(checked) > MAX_CLAIMS:
+    if not checked or len(checked) > MAX_TOTAL_CLAIMS:
         return None
     issues = audit.get("issues") or []
     if not issues:

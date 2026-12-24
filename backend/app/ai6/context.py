@@ -92,6 +92,56 @@ def _matching_plenary_antecedent(question, prior):
     return recent
 
 
+# QA05: a later question may refer to an exact PUBLIC legal object from the
+# immediately preceding turn without naming Bawaslu again. Require an
+# explicit deictic reference and the same authorized public Pemilu topic.
+# Do not infer context for independent legal research, jurisdictions, or news.
+LEGAL_OBJECT_REFERENCE = re.compile(
+    r"\b(?:laporan|kajian|pleno|pasal|ketentuan|aturan|"
+    r"rekomendasi|penghentian|keputusan|pelanggaran)\s+"
+    r"(?:tersebut|itu)\b", re.I)
+PREVIOUS_LEGAL_TOPIC = re.compile(
+    r"\b(?:bawaslu|perbawaslu|pemilu|rapat\s+pleno|"
+    r"laporan\s+dugaan\s+pelanggaran)\b", re.I)
+OTHER_LEGAL_JURISDICTION = re.compile(
+    r"\b(?:pilkada|pemilihan\s+kepala\s+daerah|"
+    r"pemilihan\s+bupati|pemilihan\s+gubernur)\b", re.I)
+
+
+def _matching_explicit_legal_antecedent(question, prior):
+    """Use only an immediate, owner-checked, READ-public legal context.
+
+    This does not treat earlier assistant text as law. A new jurisdiction,
+    unrelated domain, or current-law query must research new evidence.
+    """
+    if (not isinstance(question, str)
+            or not LEGAL_OBJECT_REFERENCE.search(question)
+            or EXPLICIT_FRESH_REFERENCE.search(question)
+            or OTHER_LOCATION.search(question)
+            or OTHER_LEGAL_JURISDICTION.search(question)
+            or not safe_for_public(question)
+            or not isinstance(prior, (list, tuple))
+            or not prior):
+        return None
+    last = prior[-1]
+    if not isinstance(last, dict):
+        return None
+    original = last.get("question")
+    if (not isinstance(original, str)
+            or not PREVIOUS_LEGAL_TOPIC.search(original)
+            or not safe_for_public(original)):
+        return None
+    if not any(
+            isinstance(s, dict)
+            and str(s.get("type") or "").startswith("PUBLIC_")
+            and s.get("read_status") == "READ"
+            and isinstance(s.get("excerpt"), str)
+            and bool(s["excerpt"].strip())
+            for s in (last.get("sources") or [])):
+        return None
+    return last
+
+
 def research_query(question, prior):
     """Return (safe_public_query, matching_owned_turn_or_None).
 
@@ -109,6 +159,11 @@ def research_query(question, prior):
         focused = question.strip() + PUBLIC_FOCUS
         if safe_for_public(focused):
             return focused, matched
+    referenced = _matching_explicit_legal_antecedent(question, prior)
+    if referenced is not None:
+        focused = question.strip() + PUBLIC_FOCUS
+        if safe_for_public(focused):
+            return focused, referenced
     if not FOLLOWUP.search(question):
         return question, None
     if re.search(r"\bbawaslu\b", question, re.I) or OTHER_LOCATION.search(question):

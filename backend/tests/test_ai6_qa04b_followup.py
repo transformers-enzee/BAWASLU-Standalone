@@ -380,3 +380,46 @@ def test_qa04b_dynamic_pdf_pages_do_not_depend_on_single_copy_page_offset(
     verified = law_sources._extract_verified_followup_articles(identity, text)
     assert verified is not None
     assert "Pasal 49" in verified
+
+
+
+def test_qa04b_primary_law_reader_accepts_other_official_pdf_page_offsets(
+        monkeypatch):
+    import pypdf
+    class Page:
+        def __init__(self, text):
+            self.text = text
+        def extract_text(self):
+            return self.text
+    pages = [Page("") for _ in range(36)]
+    pages[0] = Page(IDENTITY)
+    # Alternative PDF cover offset: true enacted Pasal 15-18 at indexes
+    # 19 and 27, outside the old hardcoded pages 7-14.
+    from test_ai6_qa04_primary_refinement import PROVISIONS
+    pages[19] = Page(PROVISIONS.split("Pasal 18")[0])
+    pages[27] = Page("Pasal 18\n(1) Penanganan selanjutnya.")
+    class Reader:
+        def __init__(self, raw, strict=False):
+            self.pages = pages
+    monkeypatch.setattr(pypdf, "PdfReader", Reader)
+    identity, text = law_sources._pdf_page_text(b"%PDF-synthetic")
+    passage = law_sources._extract_verified_articles(identity, text)
+    assert passage is not None
+    assert "Pasal 15" in passage and "Pasal 17" in passage
+    assert "Pasal 18" not in passage
+
+
+def test_qa04b_early_extraction_never_silently_truncates_article17():
+    from test_ai6_qa04_primary_refinement import PROVISIONS
+    start = PROVISIONS.split("Pasal 16")[0]
+    rest = "Pasal 16" + PROVISIONS.split("Pasal 16")[1]
+    # Under the old global 9800-character truncation, the entire
+    # substantive registration article was dropped from valid evidence.
+    enlarged = start + ("Kajian awal dilengkapi rincian. " * 400) + rest
+    result = law_sources._extract_verified_articles(IDENTITY, enlarged)
+    assert result is not None
+    assert "Pasal 15" in result
+    assert "Pasal 16" in result
+    assert "Pasal 17" in result
+    assert "buku register" in result
+    assert "nomor registrasi" in result

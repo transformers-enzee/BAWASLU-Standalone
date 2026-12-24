@@ -41,6 +41,10 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     # The prior context is retrieved from an owner- and grant-checked AI-6 table.
     # Client-supplied conversation history is ignored, never trusted.
     cfg["source_mode"] = "WEB_ONLY"
+    # Production AI6 uses the pinned AI5 brain replica. Historical AI6
+    # reasoning remains available for isolated comparison/regression tests,
+    # not as an automatic model fallback or an unapproved behavior change.
+    cfg["brain_profile"] = "AI5_REPLICA_V1"
     # AI5's generic recency heuristic flags every 2022 reference as recent.
     # For an explicitly historical Perbawaslu 7/2022 comparison, this
     # accidentally prevents owner-authorized READ source continuity.

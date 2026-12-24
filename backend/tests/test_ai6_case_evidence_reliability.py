@@ -117,3 +117,15 @@ def test_no_approved_case_is_reused_outside_its_source_packet():
     assert case_evidence.examples_from_sources([{
         **tegal(), "read_status": "INACCESSIBLE",
     }]) == []
+
+
+def test_uncompleted_or_denied_handoff_is_not_evidence_of_finished_action():
+    base = laporan_other_region()
+    for words in (
+        "tidak diteruskan kepada penyidik",
+        "belum diteruskan kepada penyidik",
+        "akan diteruskan kepada penyidik",
+    ):
+        row = {**base, "excerpt": base["excerpt"].replace(
+            "diteruskan kepada penyidik", words)}
+        assert case_evidence.recognized_case(row) is None

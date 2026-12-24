@@ -40,8 +40,8 @@ def _verified_source(sources, sid, document_type, necessary):
     return None
 
 
-def verified_pair(sources):
-    """Only accept independently validated primary-law passages."""
+def verified_early_source(sources):
+    """Recover only the validated and complete Pasal 15-17 passage."""
     early = _verified_source(sources, SOURCE_ID, EARLY_TYPE, (
         r"\bPasal\s+15\b",
         r"\bkajian\s+awal\b",
@@ -53,6 +53,11 @@ def verified_pair(sources):
         r"\bPasal\s+17\b",
         r"\b(?:buku\s+register|nomor\s+registrasi)\b",
     ))
+    return early
+
+
+def verified_later_source(sources):
+    """Recover only the validated and complete Pasal 36/37/48/49 passage."""
     later = _verified_source(sources, FOLLOWUP_SOURCE_ID, LATE_TYPE, (
         r"\bPasal\s+36\b",
         r"\bkajian\s+dugaan\s+pelanggaran\b",
@@ -66,6 +71,13 @@ def verified_pair(sources):
         r"\bPasal\s+49\b",
         r"\brekomendasi\b",
     ))
+    return later
+
+
+def verified_pair(sources):
+    """Both independent READ official PDF groups are required."""
+    early = verified_early_source(sources)
+    later = verified_later_source(sources)
     return (early, later) if early and later else None
 
 

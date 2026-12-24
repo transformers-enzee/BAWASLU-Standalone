@@ -452,3 +452,52 @@ def repair_after_evidence_removal(answer, *, original=None, language="English"):
     if isinstance(answer.get("draft"), str):
         result["draft"] = _repair_markdown_sections(answer["draft"])
     return result
+
+
+
+def plenary_comparison_missing_parts(answer):
+    """Editorial QA04B gate, NOT a claim-to-source verification substitute.
+
+    Use only when READ primary article groups 15-17 and 36-49 are already
+    eligible. A model can correctly cite one paragraph and still omit a
+    requested plenary. Require both citation groups and distinguish the
+    early (pre-registration) from later (post-registration) stage, without
+    forcing an invented statutory deadline for the later plenary.
+    """
+    from app.ai5 import engine
+    from .law_sources import SOURCE_ID, FOLLOWUP_SOURCE_ID
+
+    body = str((answer or {}).get("body") or "")
+    refs = set(engine.SOURCE_TAG.findall(body))
+    folded = " ".join(body.lower().split())
+    missing = []
+    if SOURCE_ID not in refs:
+        missing.append("cited_early_plenary")
+    if FOLLOWUP_SOURCE_ID not in refs:
+        missing.append("cited_later_plenary")
+    if not re.search(r"\bkajian\s+awal\b", folded):
+        missing.append("early_stage_function")
+    if not re.search(
+            r"\b(?:pemeriksaan|klarifikasi|kajian\s+dugaan\s+pelanggaran)\b",
+            folded):
+        missing.append("later_stage_function")
+    if not re.search(
+            r"(?:sebelum\s+(?:proses\s+)?(?:pencatatan\s+)?registrasi|"
+            r"registrasi\s+(?:baru|setelah)\s+(?:dapat\s+)?"
+            r"(?:dilakukan|dilaksanakan|pascakajian|kajian\s+awal)|"
+            r"(?:kajian\s+awal|pleno\s+awal).{0,100}"
+            r"(?:sebelum|pra[- ]?registrasi))",
+            folded):
+        missing.append("early_relative_timing")
+    if not re.search(
+            r"(?:setelah|sesudah|pasca[- ]?)\s+"
+            r"(?:proses\s+)?(?:laporan\s+)?"
+            r"(?:diregistrasi|registrasi|pemeriksaan|klarifikasi)|"
+            r"(?:pemeriksaan|klarifikasi).{0,100}"
+            r"(?:kemudian|selanjutnya|pleno\s+hasil\s+kajian)",
+            folded):
+        missing.append("later_relative_timing")
+    if not re.search(r"\b(?:hasil|kesimpulan|klasifikasi|kategori)\b",
+                     folded):
+        missing.append("plenary_outcomes")
+    return missing

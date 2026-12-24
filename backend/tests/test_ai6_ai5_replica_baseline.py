@@ -170,6 +170,8 @@ def test_ai5_replica_uses_original_model_contract_and_preserves_history(
 def test_qa04b_missing_second_plenary_restored_from_genuine_read_law(monkeypatch):
     assert plenary_recovery.verified_pair(official_pair())
     sent = fake_responses(monkeypatch, [brief_answer()])
+    monkeypatch.setattr(verification, "review", lambda *args: {
+        "status": "AUDIT_UNAVAILABLE", "issues": []})
     cfg = options()
     result, status = synthesize(
         cfg, official_pair(), "READ_SOURCES_AVAILABLE", {},
@@ -244,3 +246,23 @@ def test_authenticated_ai6_chat_is_pinned_to_replica_profile():
     import inspect
     source = inspect.getsource(chat.run)
     assert 'cfg["brain_profile"] = "AI5_REPLICA_V1"' in source
+
+
+def test_qa04b_verified_primary_recovery_passes_independent_audit(monkeypatch):
+    fake_responses(monkeypatch, [brief_answer()])
+    seen = []
+    def reviewer(answer, *_):
+        seen.append(answer["body"])
+        return {"status": "MODEL_REVIEW_NO_ISSUES", "issues": [],
+                "examined_claims": 7, "total_cited_claims": 7}
+    monkeypatch.setattr(verification, "review", reviewer)
+    cfg = options()
+    result, status = synthesize(
+        cfg, official_pair(), "READ_SOURCES_AVAILABLE", {},
+        "fake-key", "fake-model", "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert seen and "Pasal 36" in seen[0]
+    assert "Pasal 16" in result["body"]
+    assert cfg["source_verification"]["status"] == "MODEL_REVIEW_NO_ISSUES"
+    assert cfg["source_verification"]["source_bound_primary_recovery"] is True
+    assert cfg["source_verification"]["independently_model_verified"] is True

@@ -1,0 +1,637 @@
+"""C4 development baseline: a typed event anchor over C3's geography and dates.
+
+A separate baseline, not a patch. C1, C2 and C3 stay exactly as they are, and nothing here
+is wired into a frozen contract: a run has to select this pair explicitly.
+
+    wire contract   PHASE1_CONTEXT_20261225_C4
+    contract        LAYER1_20261225_COMPACT_5
+    prompt          LAYER1_PROMPT_20261225_8
+    resolver        BAWASLU_GEO_RESOLVER_20261225_1   (unchanged from C3)
+
+What C4 changes, and only this:
+
+* **A typed event anchor.** ``context.event_anchor`` becomes
+  ``{value, quote, anchor_class, reported_via}`` with ``anchor_class`` one of
+  PROPOSED_ELECTORAL_ACTION, FORMAL_ELECTORAL_ADMIN_EVENT, NAMED_ELECTORAL_EVENT_REFERENCE,
+  REPORTED_ALLEGED_CONDUCT or NO_QUALIFYING_SUBSTANTIVE_EVENT. The class is what C3 lacked:
+  the V4-01 canary anchored a press conference, and a bare ``{value, quote}`` pair could not
+  show the difference between the event and the reporting of it.
+* **An explicit anchor status.** ``context.anchor_status`` is ANCHORED,
+  NO_QUALIFYING_SUBSTANTIVE_EVENT or UNRESOLVED, and ``context.anchor_note`` says why. An
+  ambiguous anchor is reported as UNRESOLVED, never invented into certainty.
+* **Deterministic anchor checks** instead of the arbitrary 12-character floor: exact source
+  support, a valid class, a class the evidence supports, no communication activity used as
+  the anchor, no generic election reference, and a ``reported_via`` that names a recorded
+  activity. A failing check rejects the anchor and records the codes; it never silently
+  keeps or drops one. **These checks cannot judge semantic correctness** - a cue list is a
+  guard against the failures already seen, not an understanding of the sentence.
+* **A statement date kind.** ``STATEMENT_DATE`` separates a press conference or public
+  statement from an electoral event, a hearing and a publication. A date quoted from a
+  statement, a hearing or a bare election reference is never an INCIDENT_DATE: the row is
+  kept and its kind is demoted with a diagnostic.
+* **A proposed action is not an incident.** With a PROPOSED_ELECTORAL_ACTION anchor, an
+  INCIDENT_LOCATION row is demoted to AFFECTED_LOCATION and an INCIDENT_DATE to OTHER_DATE,
+  both with diagnostics. The place and the date are preserved; neither claims the action
+  happened.
+
+Geography is untouched: the six roles, the registry-derived provinces, the Kabupaten/Kota
+resolution, multi-province preservation, affected-versus-incident buckets, explicit versus
+registry-derived attribution and the UNKNOWN handling are all C3's own code and resolver.
+
+Phase 2 stays disabled: the result carries no plan and no permission.
+"""
+import copy
+import re
+import unicodedata
+
+from .assessment_context_c3_20261225 import (
+    MAX_ACTIVITIES, MAX_DATES, MAX_LOCATIONS, PROVINCE_NOTE, ROLE_NOTE, ROLE_ORDER,
+    parse_source_date,
+)
+from .assessment_contextual_phase1_20261207 import CLUE_TYPES, MAX_CLUES
+from .assessment_layer1_compact_20261223 import (
+    COMPACT_CONTRACT as WIRE_CONTRACT_C1, expand, wire_schema as wire_schema_c1,
+)
+from .assessment_phase1_contract_20261207 import _diag, _object, validate_phase1
+from .geography_resolution_20261225 import ALIAS_VERSION, RESOLVER_VERSION, attribute_geography
+from .incident_context_v13 import ACTIVITY_TYPES
+
+WIRE_CONTRACT = "PHASE1_CONTEXT_20261225_C4"
+COMPACT_CONTRACT = "LAYER1_20261225_COMPACT_5"
+PROMPT_VERSION = "LAYER1_PROMPT_20261225_8"
+CONTEXT_CONTRACT = WIRE_CONTRACT
+ANCHOR_VOCABULARY = "C4_EVENT_ANCHOR_20261225_1"
+
+# --- the anchor vocabulary ------------------------------------------------------------
+
+PROPOSED_ACTION = "PROPOSED_ELECTORAL_ACTION"
+FORMAL_ADMIN_EVENT = "FORMAL_ELECTORAL_ADMIN_EVENT"
+NAMED_EVENT_REFERENCE = "NAMED_ELECTORAL_EVENT_REFERENCE"
+ALLEGED_CONDUCT = "REPORTED_ALLEGED_CONDUCT"
+NO_QUALIFYING = "NO_QUALIFYING_SUBSTANTIVE_EVENT"
+
+ANCHOR_CLASSES = (PROPOSED_ACTION, FORMAL_ADMIN_EVENT, NAMED_EVENT_REFERENCE,
+                  ALLEGED_CONDUCT, NO_QUALIFYING)
+# A typed anchor object may carry only these four: NO_QUALIFYING means there is no anchor.
+ANCHORABLE_CLASSES = (PROPOSED_ACTION, FORMAL_ADMIN_EVENT, NAMED_EVENT_REFERENCE,
+                      ALLEGED_CONDUCT)
+ANCHORED = "ANCHORED"
+UNRESOLVED = "UNRESOLVED"
+ANCHOR_STATUSES = (ANCHORED, NO_QUALIFYING, UNRESOLVED)
+
+# --- the date vocabulary ---------------------------------------------------------------
+
+# C3's five kinds plus STATEMENT_DATE, so a press conference is never an electoral event.
+DATE_KINDS = ("INCIDENT_DATE", "EVENT_DATE", "STATEMENT_DATE", "HEARING_DATE",
+              "PUBLICATION_DATE", "OTHER_DATE")
+
+# --- deterministic cue lists ------------------------------------------------------------
+
+COMMUNICATION_CUES = ("jumpa pers", "konferensi pers", "siaran pers", "keterangan pers",
+                      "rilis pers", "jumpa media", "pernyataan pers", "press release",
+                      "press conference", "wawancara", "interview", "kepada media",
+                      "keterangan kepada wartawan", "publikasi laporan", "merilis laporan",
+                      "rilis laporan")
+STATEMENT_DATE_CUES = COMMUNICATION_CUES + ("pernyataan", "dalam jumpa", "saat jumpa",
+                                            "kepada awak media")
+HEARING_CUES = ("sidang", "persidangan", "majelis hakim", "putusan pengadilan",
+                "sidang lanjutan", "sidang perdana", "vonis")
+ELECTION_WORDS = frozenset(("pemilu", "pemilihan", "pilkada", "eleksi", "election",
+                            "elections"))
+GENERIC_FILLERS = frozenset(("umum", "serentak", "tahun", "kepala", "daerah", "presiden",
+                             "legislatif", "dan", "di", "pada", "menjelang"))
+
+CLASS_CUES = {
+    PROPOSED_ACTION: ("berpotensi", "potensi", "potensial", "akan dilakukan", "diusulkan",
+                      "usulan", "saran perbaikan", "rekomendasi", "rencana", "direncanakan",
+                      "dapat dilakukan", "proposed", "potential"),
+    FORMAL_ADMIN_EVENT: ("penetapan", "ditetapkan", "rapat pleno", "pleno", "rekapitulasi",
+                         "penghitungan suara", "perhitungan suara", "pemungutan suara",
+                         "verifikasi", "pencalonan", "daftar pemilih", "dpt",
+                         "rapat koordinasi", "rapat", "koordinasi", "sosialisasi", "bimtek",
+                         "apel", "pelantikan", "audiensi", "kunjungan kerja"),
+    NAMED_EVENT_REFERENCE: ("pemilu", "pemilihan", "pilkada", "election", "tahapan",
+                            "putaran", "debat publik", "kampanye"),
+    ALLEGED_CONDUCT: ("dugaan", "diduga", "terduga", "dituduh", "dilaporkan", "politik uang",
+                      "money politics", "serangan fajar", "intimidasi", "kecurangan",
+                      "penggelembungan", "penyuapan", "gratifikasi", "pelanggaran",
+                      "alleged", "bribery"),
+}
+COMMUNICATION_ACTIVITY_TYPES = frozenset(("PUBLIC_STATEMENT",))
+
+# --- check vocabulary --------------------------------------------------------------------
+
+PASS = "PASS"
+WARN = "WARN"
+FAIL = "FAIL"
+REJECTED = "REJECTED"
+
+# --- prompt notes ------------------------------------------------------------------------
+
+ANCHOR_NOTE = (
+    "EVENT ANCHOR (context.event_anchor, context.anchor_status, context.anchor_note)\n"
+    "- event_anchor is the substantive electoral matter the post is about, as "
+    "{value, quote, anchor_class, reported_via}, or null when the post reports no "
+    "qualifying substantive event.\n"
+    "- anchor_class is one of:\n"
+    "  * PROPOSED_ELECTORAL_ACTION: an electoral action that is proposed, planned, "
+    "recommended or potential and has not happened. A recommendation of a repeat vote is "
+    "this class; it is not an established incident.\n"
+    "  * FORMAL_ELECTORAL_ADMIN_EVENT: a formal electoral administration event that "
+    "happened or was decided - a determination, a plenary, a count, a recapitulation, a "
+    "candidate verification, a voter-list decision.\n"
+    "  * NAMED_ELECTORAL_EVENT_REFERENCE: an electoral event named by name that the post is "
+    "about - a named election, stage, round or debate.\n"
+    "  * REPORTED_ALLEGED_CONDUCT: conduct the post reports or alleges, including conduct a "
+    "court has ruled on. Reported, never proven by this answer.\n"
+    "  * NO_QUALIFYING_SUBSTANTIVE_EVENT: nothing in the post is a substantive electoral "
+    "event. Then event_anchor is null.\n"
+    "- A press conference, a press release, an interview or a publication announcement is "
+    "the act of reporting, never the substantive anchor. Record it in context.activities "
+    "and name the matter it reports in event_anchor, with reported_via set to that "
+    "activity's mention. Reporting an electoral issue is not itself the event.\n"
+    "- anchor_status is ANCHORED when an anchor is given, NO_QUALIFYING_SUBSTANTIVE_EVENT "
+    "when the post has no qualifying event, and UNRESOLVED when the post is genuinely "
+    "ambiguous. anchor_note is a short reason, or \"\".\n"
+    "- Never anchor a general election mention, a future election year, a slogan, or a "
+    "grievance about standards and morality.\n"
+    "- value and quote are copied from the post, and value is a verbatim part of quote."
+)
+
+DATE_NOTE = (
+    "DATES (context.dates[])\n"
+    "- One entry per date the post states, as {value, quote, kind}. value is copied from the "
+    "post and is part of quote; quote is copied from the post.\n"
+    "- kind is INCIDENT_DATE only when the post dates the incident itself. A press "
+    "conference or public statement is STATEMENT_DATE, an electoral event is EVENT_DATE, a "
+    "court proceeding is HEARING_DATE, a publication is PUBLICATION_DATE, and any other "
+    "contextual date is OTHER_DATE. None of them is ever reported as the incident date.\n"
+    "- A date attached to a proposed, planned or potential action dates the proposal, not an "
+    "incident. For a court post, the date of the alleged conduct is INCIDENT_DATE and the "
+    "date of the proceeding is HEARING_DATE.\n"
+    "- Numeric dates are read day first: 29/9/2026 is 29 September 2026. Keep the post's own "
+    "form in value. Do not add a day, a month or a year the post does not state.\n"
+    "- An approximate date (a month with a year, or a year alone) is reported as the post "
+    "states it and never claims to fix the day."
+)
+
+
+def identifiers():
+    return {"contract": COMPACT_CONTRACT, "wire_contract": WIRE_CONTRACT,
+            "prompt_version": PROMPT_VERSION, "resolver": RESOLVER_VERSION,
+            "aliases": ALIAS_VERSION, "anchor_vocabulary": ANCHOR_VOCABULARY}
+
+
+def system_prompt(base=""):
+    """The C4 instruction blocks. ``base`` keeps a caller's own system prompt first."""
+    blocks = "\n\n".join((ANCHOR_NOTE, ROLE_NOTE, DATE_NOTE, PROVINCE_NOTE))
+    return (base + "\n\n" + blocks).strip() if base else blocks
+
+
+# --- schema -------------------------------------------------------------------------------
+
+def wire_schema(strict=False):
+    """The C4 wire schema: C1's answer shape with a typed anchor and typed dates."""
+    schema = copy.deepcopy(wire_schema_c1(strict))
+    schema["properties"]["contract"]["enum"] = [WIRE_CONTRACT]
+    context = schema["properties"]["context"]
+    properties = context["properties"]
+    properties.pop("incident_date", None)
+    properties["locations"]["items"]["properties"]["role"]["enum"] = sorted(ROLE_ORDER)
+    text = {"type": "string"}
+    anchor = _object({"value": text, "quote": text,
+                      "anchor_class": {"type": "string", "enum": sorted(ANCHORABLE_CLASSES)},
+                      "reported_via": text})
+    properties["event_anchor"] = {"anyOf": [anchor, {"type": "null"}]}
+    properties["anchor_status"] = {"type": "string", "enum": sorted(ANCHOR_STATUSES)}
+    properties["anchor_note"] = text
+    properties["dates"] = {"type": "array", "items": _object(
+        {"value": text, "quote": text,
+         "kind": {"type": "string", "enum": sorted(DATE_KINDS)}})}
+    context["required"] = list(properties)
+    return schema
+
+
+def strict_wire_schema():
+    return wire_schema(strict=True)
+
+
+def expand_c4(parsed, diagnostics=None):
+    """C4 wire answer -> canonical object, reusing the compact expansion for the answers."""
+    if not isinstance(parsed, dict) or parsed.get("contract") != WIRE_CONTRACT:
+        raise ValueError("Wrong C4 contract")
+    body = dict(parsed)
+    body["contract"] = WIRE_CONTRACT_C1
+    canonical = expand(body, diagnostics)
+    canonical["contract"] = WIRE_CONTRACT
+    canonical["context"] = parsed.get("context")
+    return canonical
+
+
+# --- text helpers -------------------------------------------------------------------------
+
+def _text(value, max_length=1200):
+    if not isinstance(value, str) or not value.strip() or len(value) > max_length:
+        raise ValueError("Missing or excessive text")
+    return value
+
+
+def _quoted(value, source):
+    if _text(value) not in source:
+        raise ValueError("Exact original source excerpt required")
+    return value
+
+
+def _plain(value):
+    return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC",
+                                                                str(value or "")).casefold()))
+
+
+def _has(text, cues):
+    """The first cue that appears as whole words in a normalised text, or ""."""
+    plain = _plain(text)
+    for cue in cues:
+        pattern = r"(?<!\w)" + r"\W+".join(re.escape(word) for word in _plain(cue).split()) \
+                  + r"(?!\w)"
+        if re.search(pattern, plain):
+            return cue
+    return ""
+
+
+def is_generic_reference(value):
+    """True when a value names an election only: an election word, a year and filler."""
+    tokens = _plain(value).split()
+    if not tokens or not any(token in ELECTION_WORDS for token in tokens):
+        return False
+    return all(token in ELECTION_WORDS or token in GENERIC_FILLERS or token.isdigit()
+               for token in tokens)
+
+
+# --- row validators -----------------------------------------------------------------------
+
+def _location_row(row, source):
+    if not isinstance(row, dict):
+        raise ValueError("location row must be an object")
+    unexpected = sorted(set(row) - {"mention", "quote", "role", "province"})
+    if unexpected:
+        raise ValueError("unexpected location fields: " + ", ".join(unexpected))
+    mention = _text(row.get("mention"))
+    quote = _quoted(row.get("quote"), source)
+    if mention not in quote:
+        raise ValueError("mention must be a verbatim part of its quote")
+    role = row.get("role")
+    if role not in ROLE_ORDER:
+        raise ValueError("unknown geographic role: %r" % (role,))
+    province = row.get("province") or ""
+    if not isinstance(province, str) or (province and province not in quote):
+        raise ValueError("province must be empty or a verbatim part of its quote")
+    return {"mention": mention, "quote": quote, "role": role, "province": province}
+
+
+def _activity_row(row, source):
+    if not isinstance(row, dict):
+        raise ValueError("activity row must be an object")
+    unexpected = sorted(set(row) - {"mention", "quote", "activity_type", "activity_quote"})
+    if unexpected:
+        raise ValueError("unexpected activity fields: " + ", ".join(unexpected))
+    mention = _text(row.get("mention"))
+    quote = _quoted(row.get("quote"), source)
+    if mention not in quote:
+        raise ValueError("activity mention must be a verbatim part of its quote")
+    activity_type = row.get("activity_type")
+    if activity_type not in ACTIVITY_TYPES:
+        raise ValueError("unknown activity type: %r" % (activity_type,))
+    detail = row.get("activity_quote")
+    if not isinstance(detail, str) or detail not in quote or len(detail.strip()) < 8:
+        raise ValueError("activity_quote must be a verbatim part of its quote")
+    return {"mention": mention, "quote": quote, "activity_type": activity_type,
+            "activity_quote": detail}
+
+
+def _date_row(row, source):
+    if not isinstance(row, dict):
+        raise ValueError("date row must be an object")
+    unexpected = sorted(set(row) - {"value", "quote", "kind"})
+    if unexpected:
+        raise ValueError("unexpected date fields: " + ", ".join(unexpected))
+    quote = _quoted(row.get("quote"), source)
+    value = _text(row.get("value"))
+    if value not in quote:
+        raise ValueError("date value must be a verbatim part of its quote")
+    kind = row.get("kind")
+    if kind not in DATE_KINDS:
+        raise ValueError("unknown date kind: %r" % (kind,))
+    parsed = parse_source_date(value, quote)
+    if parsed is None:
+        raise ValueError("date value is not a day, a month with a year, or a year: %r" % (value,))
+    return {"value": value, "quote": quote, "kind": kind, **parsed}
+
+
+def _anchor_row(row, source):
+    """A typed anchor row. No length floor: the checks below judge it, not its character count."""
+    if row is None:
+        return None
+    if not isinstance(row, dict):
+        raise ValueError("event_anchor must be an object or null")
+    unexpected = sorted(set(row) - {"value", "quote", "anchor_class", "reported_via"})
+    if unexpected:
+        raise ValueError("unexpected event_anchor fields: " + ", ".join(unexpected))
+    quote = _quoted(row.get("quote"), source)
+    value = _text(row.get("value"))
+    if value not in quote:
+        raise ValueError("event anchor value must be a verbatim part of its quote")
+    anchor_class = row.get("anchor_class")
+    if anchor_class not in ANCHORABLE_CLASSES:
+        raise ValueError("unknown anchor class: %r" % (anchor_class,))
+    reported_via = row.get("reported_via") or ""
+    if not isinstance(reported_via, str):
+        raise ValueError("reported_via must be a string")
+    return {"value": value, "quote": quote, "anchor_class": anchor_class,
+            "reported_via": reported_via}
+
+
+# --- deterministic anchor checks -----------------------------------------------------------
+
+def anchor_checks(anchor, activities):
+    """Deterministic checks on one accepted anchor row, each with its own verdict.
+
+    A FAIL rejects the anchor; a WARN keeps it and records what a reviewer should read.
+    These checks are guards, not an understanding of the sentence.
+    """
+    checks = []
+
+    def add(code, result, detail=""):
+        checks.append({"code": code, "result": result, "detail": detail})
+
+    value, quote = anchor["value"], anchor["quote"]
+    anchor_class = anchor["anchor_class"]
+    add("EXACT_SOURCE_SUPPORT", PASS,
+        "the value is a verbatim part of its quote, and the quote is in the post")
+    add("VALID_ANCHOR_CLASS",
+        PASS if anchor_class in ANCHORABLE_CLASSES else FAIL, anchor_class)
+    cue = _has(value, COMMUNICATION_CUES)
+    add("NOT_A_COMMUNICATION_ACTIVITY", FAIL if cue else PASS,
+        ("the anchor value names the reporting act: %r" % cue) if cue else "")
+    declared = _has(value, CLASS_CUES[anchor_class])
+    if declared:
+        add("CLASS_SUPPORTED_BY_EVIDENCE", PASS, "cue %r in the anchor value" % declared)
+    else:
+        quote_cue = _has(quote, CLASS_CUES[anchor_class])
+        add("CLASS_SUPPORTED_BY_EVIDENCE", WARN if quote_cue else FAIL,
+            ("class cue %r appears only in the quote" % quote_cue) if quote_cue
+            else "no %s cue in the anchor value or its quote" % anchor_class)
+    generic = is_generic_reference(value)
+    add("NOT_A_GENERIC_REFERENCE", FAIL if generic else PASS,
+        "the anchor names an election only, with no event behind it" if generic else "")
+    reported = anchor.get("reported_via") or ""
+    mentions = {str(row.get("mention") or "") for row in activities or []}
+    if reported:
+        add("REPORTED_VIA_MATCHES_ACTIVITY", PASS if reported in mentions else FAIL,
+            reported if reported in mentions
+            else "reported_via %r is not a recorded activity mention" % reported)
+    else:
+        communication = [row for row in activities or []
+                         if str(row.get("activity_type") or "") in COMMUNICATION_ACTIVITY_TYPES]
+        add("REPORTED_VIA_MATCHES_ACTIVITY", WARN if communication else PASS,
+            "a reporting activity is recorded but the anchor does not name it"
+            if communication else "")
+    return checks
+
+
+def resolve_anchor(raw_anchor, raw_status, raw_note, activities, diagnostics=None):
+    """(anchor, status, note, checks, rejected_row) for one answer's anchor block.
+
+    An anchor that fails a deterministic check is never kept and never silently dropped:
+    it comes back as ``rejected_row`` for ``rejected_unsupported``, the status becomes
+    UNRESOLVED and every failing code is recorded.
+    """
+    note = (raw_note or "").strip()[:200] if isinstance(raw_note, str) else ""
+    if raw_status not in ANCHOR_STATUSES:
+        _diag(diagnostics, "C4_ANCHOR_STATUS_UNKNOWN", "anchor_status", repr(raw_status))
+        raw_status = UNRESOLVED
+    if raw_anchor is None:
+        if raw_status == ANCHORED:
+            _diag(diagnostics, "C4_ANCHOR_STATUS_CONTRADICTION", "anchor_status",
+                  "ANCHORED with a null event_anchor")
+            raw_status = NO_QUALIFYING
+        return None, raw_status, note, [], None
+    if raw_status == NO_QUALIFYING:
+        _diag(diagnostics, "C4_ANCHOR_STATUS_CONTRADICTION", "anchor_status",
+              "an anchor was given with NO_QUALIFYING_SUBSTANTIVE_EVENT")
+    checks = anchor_checks(raw_anchor, activities)
+    failed = [row["code"] for row in checks if row["result"] == FAIL]
+    if failed:
+        _diag(diagnostics, "C4_ANCHOR_REJECTED", "event_anchor",
+              "deterministic anchor checks failed: " + ", ".join(failed),
+              checks=failed, value=raw_anchor.get("value"),
+              anchor_class=raw_anchor.get("anchor_class"))
+        rejected = {"field": "event_anchor", "value": raw_anchor.get("value"),
+                    "quote": raw_anchor.get("quote"),
+                    "anchor_class": raw_anchor.get("anchor_class"),
+                    "reason": "ANCHOR_CHECK_FAILED", "checks": failed}
+        return None, UNRESOLVED, note or ("anchor rejected: " + ", ".join(failed)), \
+            checks, rejected
+    return raw_anchor, ANCHORED, note, checks, None
+
+
+# --- date and role demotion ---------------------------------------------------------------
+
+def demote_incident_dates(dates, anchor, diagnostics=None):
+    """A date that is not the incident's date stops claiming to be one; the row is kept.
+
+    The demotion is by evidence in the date's own quote (a statement, a court proceeding, a
+    bare election reference) or by the anchor's class (a proposed action). It never invents
+    a date and never deletes one.
+    """
+    out = []
+    for row in dates:
+        if row["kind"] != "INCIDENT_DATE":
+            out.append(row)
+            continue
+        quote = row["quote"]
+        cue = _has(quote, STATEMENT_DATE_CUES)
+        if cue:
+            out.append(dict(row, kind="STATEMENT_DATE", demoted_from="INCIDENT_DATE"))
+            _diag(diagnostics, "C4_STATEMENT_DATE_AS_INCIDENT", "dates",
+                  "a date quoted from a statement (%r) is not an incident date" % cue,
+                  value=row["value"], kind="STATEMENT_DATE")
+            continue
+        cue = _has(quote, HEARING_CUES)
+        if cue:
+            out.append(dict(row, kind="HEARING_DATE", demoted_from="INCIDENT_DATE"))
+            _diag(diagnostics, "C4_HEARING_DATE_AS_INCIDENT", "dates",
+                  "a date quoted from a court proceeding (%r) is not an incident date" % cue,
+                  value=row["value"], kind="HEARING_DATE")
+            continue
+        if is_generic_reference(row["value"]):
+            out.append(dict(row, kind="OTHER_DATE", demoted_from="INCIDENT_DATE"))
+            _diag(diagnostics, "C4_GENERIC_REFERENCE_DATE", "dates",
+                  "a bare election reference is not an incident date",
+                  value=row["value"], kind="OTHER_DATE")
+            continue
+        if anchor and anchor["anchor_class"] == PROPOSED_ACTION:
+            out.append(dict(row, kind="OTHER_DATE", demoted_from="INCIDENT_DATE"))
+            _diag(diagnostics, "C4_PROPOSED_ACTION_INCIDENT_DATE", "dates",
+                  "a date attached to a proposed action dates the proposal, not an incident",
+                  value=row["value"], kind="OTHER_DATE")
+            continue
+        out.append(row)
+    return out
+
+
+def demote_incident_locations(locations, anchor, diagnostics=None):
+    """A place a proposed action would affect is never an incident location."""
+    if not anchor or anchor["anchor_class"] != PROPOSED_ACTION:
+        return locations
+    out = []
+    for row in locations:
+        if str(row.get("role") or "").upper() == "INCIDENT_LOCATION":
+            out.append(dict(row, role="AFFECTED_LOCATION",
+                            role_demoted_from="INCIDENT_LOCATION"))
+            _diag(diagnostics, "C4_PROPOSED_ACTION_INCIDENT_LOCATION", "locations",
+                  "a proposed action affects a place; it does not happen there",
+                  mention=row.get("mention"))
+        else:
+            out.append(row)
+    return out
+
+
+# --- context ------------------------------------------------------------------------------
+
+def validate_context_c4(raw_context, source, tolerant=True, diagnostics=None):
+    """Validate the C4 context block, check its anchor and derive its geography. Offline."""
+    if not isinstance(raw_context, dict):
+        raise ValueError("context must be an object")
+    unexpected = sorted(set(raw_context) - {"locations", "activities", "dates", "event_anchor",
+                                           "anchor_status", "anchor_note", "summary_en",
+                                           "summary_id", "clues"})
+    if unexpected:
+        raise ValueError("unexpected context fields: " + ", ".join(unexpected))
+
+    def keep(name, rows, limit, validator, code):
+        if rows is None:
+            rows = []
+        if not isinstance(rows, list):
+            raise ValueError("%s must be a list" % name)
+        kept = []
+        for row in rows[:limit]:
+            try:
+                kept.append(validator(row, source))
+            except ValueError as exc:
+                if not tolerant:
+                    raise
+                _diag(diagnostics, code, name, exc)
+        if len(rows) > limit:
+            _diag(diagnostics, code, name, "bounded at %d entries" % limit)
+        return kept
+
+    locations = keep("locations", raw_context.get("locations"), MAX_LOCATIONS,
+                     _location_row, "C4_LOCATION_REJECTED")
+    activities = keep("activities", raw_context.get("activities"), MAX_ACTIVITIES,
+                      _activity_row, "C4_ACTIVITY_REJECTED")
+    dates = keep("dates", raw_context.get("dates"), MAX_DATES, _date_row, "C4_DATE_REJECTED")
+
+    status = raw_context.get("anchor_status")
+    if status is None:
+        if not tolerant:
+            raise ValueError("anchor_status is required")
+        _diag(diagnostics, "C4_ANCHOR_STATUS_MISSING", "anchor_status",
+              "no anchor_status; derived from the anchor the answer gave")
+        status = ANCHORED if raw_context.get("event_anchor") else NO_QUALIFYING
+    try:
+        raw_anchor = _anchor_row(raw_context.get("event_anchor"), source)
+    except ValueError as exc:
+        if not tolerant:
+            raise
+        _diag(diagnostics, "C4_ANCHOR_REJECTED", "event_anchor", exc)
+        raw_anchor = None
+        status = UNRESOLVED
+    anchor, status, note, checks, rejected_anchor = resolve_anchor(
+        raw_anchor, status, raw_context.get("anchor_note"), activities, diagnostics)
+
+    locations = demote_incident_locations(locations, anchor, diagnostics)
+    dates = demote_incident_dates(dates, anchor, diagnostics)
+
+    clues = raw_context.get("clues") or []
+    if not isinstance(clues, list) or len(clues) > MAX_CLUES:
+        raise ValueError("Too many retrieval clues")
+    kept_clues = []
+    for clue in clues:
+        try:
+            if not isinstance(clue, dict) or set(clue) != {"kind", "quote", "question"}:
+                raise ValueError("clue needs exactly kind, quote and question")
+            if clue["kind"] not in CLUE_TYPES:
+                raise ValueError("Unknown retrieval clue kind")
+            _quoted(clue["quote"], source)
+            _text(clue["question"], 400)
+        except ValueError as exc:
+            if not tolerant:
+                raise
+            _diag(diagnostics, "C4_CLUE_REJECTED", "clues", exc)
+            continue
+        if clue not in kept_clues:
+            kept_clues.append(clue)
+    context = {"locations": locations, "activities": activities, "dates": dates,
+               "incident_dates": [row for row in dates if row["kind"] == "INCIDENT_DATE"],
+               "event_anchor": anchor, "anchor_status": status, "anchor_note": note,
+               "anchor_checks": checks,
+               "summary_en": _text(raw_context.get("summary_en"), 800),
+               "summary_id": _text(raw_context.get("summary_id"), 800),
+               "clues": kept_clues,
+               "geography": attribute_geography(locations, source)}
+    if rejected_anchor:
+        context["rejected_unsupported"] = [rejected_anchor]
+    return context
+
+
+def reject_out_of_scope_context(context, relevance, source, diagnostics=None):
+    """An electorally irrelevant post cannot report an electoral event (C3 parity).
+
+    The places, dates and anchor are moved, not deleted: each keeps its value and quote
+    under ``rejected_unsupported``, and the anchor status becomes
+    NO_QUALIFYING_SUBSTANTIVE_EVENT with the reason recorded.
+    """
+    if relevance != "IRRELEVANT":
+        return context
+    rejected = list(context.get("rejected_unsupported") or [])
+    for row in context.get("locations") or []:
+        rejected.append({"field": "locations", "value": row.get("mention"),
+                         "quote": row.get("quote"), "role": row.get("role"),
+                         "reason": "POST_OUT_OF_ELECTORAL_SCOPE"})
+    for row in context.get("dates") or []:
+        rejected.append({"field": "dates", "value": row.get("value"),
+                         "quote": row.get("quote"), "kind": row.get("kind"),
+                         "reason": "POST_OUT_OF_ELECTORAL_SCOPE"})
+    if context.get("event_anchor"):
+        anchor = context["event_anchor"]
+        rejected.append({"field": "event_anchor", "value": anchor.get("value"),
+                         "quote": anchor.get("quote"),
+                         "anchor_class": anchor.get("anchor_class"),
+                         "reason": "POST_OUT_OF_ELECTORAL_SCOPE"})
+    if not rejected:
+        return context
+    context = dict(context, locations=[], dates=[], incident_dates=[], event_anchor=None,
+                   anchor_status=NO_QUALIFYING,
+                   anchor_note="post is outside electoral scope",
+                   anchor_checks=[{"code": "OUT_OF_ELECTORAL_SCOPE", "result": REJECTED,
+                                   "detail": "no anchor survives an irrelevant post"}],
+                   geography=attribute_geography([], source),
+                   rejected_unsupported=rejected)
+    _diag(diagnostics, "C4_CONTEXT_REJECTED_OUT_OF_SCOPE", "context",
+          "; ".join(sorted({str(item["field"]) for item in rejected})))
+    return context
+
+
+def validate_phase1_c4(parsed, source, cache=None, diagnostics=None):
+    """Expand a C4 wire answer, validate it and derive its geography. Offline only."""
+    diagnostics = diagnostics if diagnostics is not None else []
+    canonical = expand_c4(parsed, diagnostics)
+    assessment = validate_phase1(canonical["assessment"], source, True, diagnostics)
+    context = validate_context_c4(canonical["context"], source, True, diagnostics)
+    context = reject_out_of_scope_context(
+        context, (assessment.get("relevance") or {}).get("relevance"), source, diagnostics)
+    identity = getattr(cache, "identity", ("", ""))
+    return {"status": "DRAFT_OFFLINE_ONLY", "active": False, "contract": WIRE_CONTRACT,
+            "assessment": assessment, "context": context,
+            "registry_version": identity[0], "registry_digest": identity[1],
+            "publication_allowed": False, "phase2_plan": None, "phase2_enabled": False}

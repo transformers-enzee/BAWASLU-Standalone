@@ -20,6 +20,7 @@ counted as a province-extraction failure.
 import copy
 import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 DATASET_ID = "BAWASLU_AI_TEST_SET_V5"
@@ -27,6 +28,16 @@ SPEC_VERSION = "AI_TEST_SET_V5_SPEC_20261225_2"
 TARGET_SIZE = 150
 REVIEW_STATUSES = ("PENDING", "AGREED", "DISAGREEMENT")
 REVIEWER_SLOTS = ("A", "B")
+
+# The 30/120 split: a calibration subset the reviewers work through, and an untouched
+# evaluation holdout that is never discussed in the calibration round.
+CALIBRATION_SIZE = 30
+HOLDOUT_SIZE = 120
+
+# The ground truth a paid evaluation may be scored against, and how it was produced. A
+# model proposal is never one of these bases: only an attested human review is.
+GROUND_TRUTH_VERSION = "AI_TEST_SET_V5_GROUND_TRUTH_20261225_1"
+CONFIRMATION_BASES = ("HUMAN_INDEPENDENT",)
 
 
 def load_spec(path=None):
@@ -94,6 +105,11 @@ REVIEW_SUBSET_SIZE = 30
 REVIEW_FIELDS = ("explicit_geographic_mentions", "registry_derived_province",
                  "kabupaten_kota", "geographic_roles", "incident_vs_affected_geography",
                  "unknown_outcome")
+# Confirmed after the geography, and only where the post supports it: relevance, what the
+# substantive event anchor is, and whether a violation type is screened.
+SECONDARY_REVIEW_FIELDS = ("relevance", "event_anchor_class", "event_anchor_value",
+                           "violation_screening")
+ALL_REVIEW_FIELDS = REVIEW_FIELDS + SECONDARY_REVIEW_FIELDS
 
 
 def _allocate(sizes, size):
@@ -149,6 +165,28 @@ def review_subset(dataset, size=REVIEW_SUBSET_SIZE, seed=0, spec=None):
             "fields": list(REVIEW_FIELDS),
             "note": ("Calibration subset only. The holdout stays untouched for the "
                      "independent final evaluation.")}
+
+
+def split(dataset, size=CALIBRATION_SIZE, seed=0, spec=None):
+    """The calibration/holdout split: 30 posts to calibrate on, 120 kept untouched.
+
+    Deterministic and non-destructive: the same dataset and seed always produce the same
+    two lists, they never overlap, and together they are every post in the dataset. Nothing
+    is written and the dataset is not mutated.
+    """
+    subset = review_subset(dataset, size, seed, spec)
+    posts = len(dataset.get("tests") or [])
+    calibration, holdout = list(subset["subset"]), list(subset["holdout"])
+    return {"dataset_id": dataset.get("dataset_id"), "spec_version": SPEC_VERSION,
+            "seed": seed, "calibration": calibration, "holdout": holdout,
+            "calibration_size": len(calibration), "holdout_size": len(holdout),
+            "expected_calibration": int(size), "expected_holdout": posts - int(size),
+            "posts": posts,
+            "preserved": len(calibration) + len(holdout) == posts,
+            "disjoint": not (set(calibration) & set(holdout)),
+            "fields": list(ALL_REVIEW_FIELDS),
+            "note": ("The calibration subset is the only set a review round may discuss. "
+                     "The holdout stays untouched for the independent final evaluation.")}
 
 
 def _geography_proposal(test):
@@ -228,11 +266,16 @@ def _refresh_status(review, agent_labels=None):
     return review
 
 
-def record_review(test, slot, reviewer, labels, reviewed_at=None):
+def record_review(test, slot, reviewer, labels, reviewed_at=None, basis="UNATTESTED"):
     """Record one reviewer's labels in its own slot. Append only; the input is not mutated.
 
     The status is recomputed only once both slots hold a reviewer and a label set, so a
     second reviewer can never be shown the first reviewer's answer by this module.
+
+    ``basis`` is the reviewer's own attestation that the labels are an independent human
+    reading. Only ``HUMAN_INDEPENDENT`` can be frozen as ground truth, so a label set copied
+    from the agent proposal - or produced by the pipeline - is never counted as a
+    confirmation, however it was recorded.
     """
     if str(slot) not in REVIEWER_SLOTS:
         raise ValueError("reviewer slot must be one of %s" % ", ".join(REVIEWER_SLOTS))
@@ -246,7 +289,8 @@ def record_review(test, slot, reviewer, labels, reviewed_at=None):
     for row in rows:
         if str(row.get("slot")) == str(slot):
             row.update(reviewer=str(reviewer).strip(), status="RECORDED",
-                       labels=copy.deepcopy(labels), reviewed_at=reviewed_at)
+                       labels=copy.deepcopy(labels), reviewed_at=reviewed_at,
+                       basis=str(basis))
     first, second = rows
     if (str(first.get("reviewer") or "").strip() and str(second.get("reviewer") or "").strip()
             and first["reviewer"].strip().lower() == second["reviewer"].strip().lower()):
@@ -343,8 +387,13 @@ def validate_dataset(dataset, spec=None, exclude_fingerprints=()):
             bad(path, "missing content_fingerprint source evidence")
         elif fingerprint in excluded:
             bad(path, "post repeats a V1-V4 fingerprint")
-        if test.get("expected"):
+        frozen = str((dataset.get("ground_truth") or {}).get("status") or "") == "FROZEN"
+        if test.get("expected") and not frozen:
             bad(path, "expected must stay empty until both reviewers confirm it")
+        if frozen:
+            for field, value in (test.get("expected") or {}).items():
+                if _normalised(confirmed_value(test, field)) != _normalised(value):
+                    bad(path, "expected.%s is not the confirmed reviewer value" % field)
         if not _geography_proposal(test):
             bad(path, "proposed_expected.geography is required")
         review = test.get("human_review") or {}
@@ -393,10 +442,106 @@ def review_problems(dataset):
     return problems
 
 
-def ready_to_run(dataset, spec=None, exclude_fingerprints=()):
-    """Both gates at once: structurally sound and fully reviewed."""
+def confirmed_value(test, field):
+    """The confirmed value for one field: what both reviewers agreed, or the adjudication.
+
+    A field only one reviewer labelled, or two reviewers labelled differently and nobody
+    adjudicated, is not confirmed and comes back ``None``.
+    """
+    review = test.get("human_review") or {}
+    for row in review.get("adjudications") or []:
+        if str(row.get("field")) == str(field):
+            return row.get("resolved_value")
+    rows = {str(row.get("slot")): row for row in review.get("reviewers") or []
+            if isinstance(row, dict)}
+    left = (rows.get("A") or {}).get("labels") or {}
+    right = (rows.get("B") or {}).get("labels") or {}
+    if field in left and field in right:
+        return left[field] if _normalised(left[field]) == _normalised(right[field]) else None
+    return None
+
+
+def unconfirmed_fields(test):
+    """Every field a reviewer labelled that the record does not confirm."""
+    review = test.get("human_review") or {}
+    rows = {str(row.get("slot")): row for row in review.get("reviewers") or []
+            if isinstance(row, dict)}
+    left = (rows.get("A") or {}).get("labels") or {}
+    right = (rows.get("B") or {}).get("labels") or {}
+    settled = {str(row.get("field")) for row in review.get("adjudications") or []}
+    return sorted(field for field in set(left) | set(right)
+                  if field not in settled and confirmed_value(test, field) is None)
+
+
+def confirmation_problems(dataset):
+    """What still blocks a freeze: an unattested review, or a field nobody confirmed.
+
+    A review that was recorded but not attested as an independent human reading cannot be
+    frozen as ground truth, and neither can a field only one reviewer filled in.
+    """
+    problems = list(review_problems(dataset))
+    for index, test in enumerate(dataset.get("tests") or []):
+        path = "tests[%d]" % index
+        review = test.get("human_review") or {}
+        for row in review.get("reviewers") or []:
+            if not (str(row.get("reviewer") or "").strip() and row.get("labels")):
+                continue
+            if row.get("basis") not in CONFIRMATION_BASES:
+                problems.append({"path": path,
+                                 "problem": "reviewer %s is not an attested independent human "
+                                            "review" % row.get("slot")})
+        for field in unconfirmed_fields(test):
+            problems.append({"path": path, "problem": "field %s is not confirmed" % field})
+    return problems
+
+
+def freeze_ground_truth(dataset, frozen_at=None, spec=None, exclude_fingerprints=()):
+    """Freeze the confirmed two-reviewer ground truth. Refuses anything less.
+
+    Every post must be structurally sound, reviewed by two different attested people, have
+    every disagreement adjudicated, and have no field left unconfirmed. The frozen copy
+    carries its own version, the reviewers' basis, the 30/120 split and a timestamp; the
+    input dataset is not mutated.
+    """
     problems = validate_dataset(dataset, spec, exclude_fingerprints)
-    problems += review_problems(dataset)
+    problems += confirmation_problems(dataset)
+    if problems:
+        raise ValueError("Ground truth cannot be frozen: " + "; ".join(
+            "%s %s" % (row["path"], row["problem"]) for row in problems[:5]))
+    out = copy.deepcopy(dataset)
+    fields = set()
+    for test in out["tests"]:
+        expected = {}
+        labelled = set()
+        for row in (test.get("human_review") or {}).get("reviewers") or []:
+            if isinstance(row, dict):
+                labelled |= set((row.get("labels") or {}).keys())
+        for field in list(ALL_REVIEW_FIELDS) + sorted(labelled - set(ALL_REVIEW_FIELDS)):
+            value = confirmed_value(test, field)
+            if value is not None:
+                expected[field] = value
+                fields.add(field)
+        test["expected"] = expected
+    split_row = split(out, CALIBRATION_SIZE, 0, spec)
+    out["ground_truth"] = {
+        "status": "FROZEN", "version": GROUND_TRUTH_VERSION,
+        "frozen_at": frozen_at or datetime.now(timezone.utc).isoformat(),
+        "source": "TWO_INDEPENDENT_HUMAN_REVIEWERS",
+        "reviewer_basis": list(CONFIRMATION_BASES),
+        "posts": len(out["tests"]),
+        "calibration": split_row["calibration"],
+        "holdout": split_row["holdout"],
+        "fields": sorted(fields),
+        "note": ("Confirmed by two independent human reviewers and frozen before any paid "
+                 "evaluation. A model proposal is never a confirmation."),
+    }
+    return out
+
+
+def ready_to_run(dataset, spec=None, exclude_fingerprints=()):
+    """Every gate at once: structurally sound, fully reviewed and confirmed."""
+    problems = validate_dataset(dataset, spec, exclude_fingerprints)
+    problems += confirmation_problems(dataset)
     return {"ready": not problems, "problems": problems}
 
 
@@ -426,6 +571,9 @@ def summary(dataset):
         open_disagreements += sum(1 for row in rows if str(row.get("field")) not in settled)
     return {"dataset_id": dataset.get("dataset_id"), "spec_version": SPEC_VERSION,
             "posts": len(tests), "target_size": TARGET_SIZE,
+            "split": {"calibration": CALIBRATION_SIZE, "holdout": HOLDOUT_SIZE},
+            "ground_truth": str((dataset.get("ground_truth") or {}).get("status")
+                                or "NOT_FROZEN"),
             "per_stratum": per_stratum, "review_status": statuses,
             "reviewers_recorded": slots, "disagreements": disagreements,
             "open_disagreements": open_disagreements, "adjudications": adjudications}

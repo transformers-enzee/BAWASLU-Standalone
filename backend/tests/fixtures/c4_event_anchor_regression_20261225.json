@@ -1,0 +1,821 @@
+{
+ "fixture_version": "C4_EVENT_ANCHOR_FIXTURES_20261225_1",
+ "evidence_status": "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE",
+ "contract": "PHASE1_CONTEXT_20261225_C4",
+ "note": "Synthetic posts and hand-written C4 answers for the offline event-anchor regression. No provider is called and nothing here measures model accuracy: a pass says the C4 contract, the deterministic checks, the date typing and the geographic roles behave as specified.",
+ "cases": [
+  {
+   "key": "EA-01",
+   "scenario": "Press conference reporting a potential electoral action",
+   "post": "Padang Pariaman - Badan Pengawas Pemilu (Bawaslu) Kabupaten Padang Pariaman melalui Pengawas Tempat Pemungutan Suara (PTPS) menyampaikan saran perbaikan terhadap 3 Tempat Pemungutan Suara (TPS) yang berpotensi dilakukan Pemungutan Suara Ulang (PSU), yaitu TPS 02 Nagari Pauh Kambar Kecamatan Nan Sabaris dan TPS 05 Nagari Manggopoh Palak Gadang Kecamatan Ulakan, di wilayah Kabupaten Padang Pariaman. Hal itu disampaikan Ketua Bawaslu Kabupaten Padang Pariaman, Azwar Mardin saat jumpa pers bersama awak media di Kantor Bawaslu Kabupaten Padang Pariaman, Selasa(20/2/2024).",
+   "context": {
+    "locations": [
+     {
+      "mention": "Kabupaten Padang Pariaman",
+      "quote": "Badan Pengawas Pemilu (Bawaslu) Kabupaten Padang Pariaman",
+      "role": "INSTITUTIONAL_JURISDICTION",
+      "province": ""
+     },
+     {
+      "mention": "Kantor Bawaslu Kabupaten Padang Pariaman",
+      "quote": "di Kantor Bawaslu Kabupaten Padang Pariaman",
+      "role": "ACTIVITY_LOCATION",
+      "province": ""
+     },
+     {
+      "mention": "TPS 02 Nagari Pauh Kambar Kecamatan Nan Sabaris",
+      "quote": "TPS 02 Nagari Pauh Kambar Kecamatan Nan Sabaris",
+      "role": "AFFECTED_LOCATION",
+      "province": ""
+     },
+     {
+      "mention": "TPS 05 Nagari Manggopoh Palak Gadang Kecamatan Ulakan",
+      "quote": "TPS 05 Nagari Manggopoh Palak Gadang Kecamatan Ulakan",
+      "role": "AFFECTED_LOCATION",
+      "province": ""
+     }
+    ],
+    "activities": [
+     {
+      "mention": "jumpa pers",
+      "quote": "saat jumpa pers bersama awak media di Kantor Bawaslu Kabupaten Padang Pariaman",
+      "activity_type": "PUBLIC_STATEMENT",
+      "activity_quote": "jumpa pers bersama awak media"
+     }
+    ],
+    "dates": [
+     {
+      "value": "20/2/2024",
+      "quote": "Selasa(20/2/2024)",
+      "kind": "STATEMENT_DATE"
+     }
+    ],
+    "event_anchor": {
+     "value": "saran perbaikan terhadap 3 Tempat Pemungutan Suara (TPS) yang berpotensi dilakukan Pemungutan Suara Ulang (PSU)",
+     "quote": "saran perbaikan terhadap 3 Tempat Pemungutan Suara (TPS) yang berpotensi dilakukan Pemungutan Suara Ulang (PSU)",
+     "anchor_class": "PROPOSED_ELECTORAL_ACTION",
+     "reported_via": "jumpa pers"
+    },
+    "anchor_status": "ANCHORED",
+    "summary_en": "Bawaslu Padang Pariaman recommends correcting three polling stations that could see a repeat vote.",
+    "summary_id": "Bawaslu Padang Pariaman menyarankan perbaikan tiga TPS yang berpotensi PSU.",
+    "clues": [],
+    "anchor_note": ""
+   },
+   "expected_anchor": {
+    "value": "saran perbaikan terhadap 3 Tempat Pemungutan Suara (TPS) yang berpotensi dilakukan Pemungutan Suara Ulang (PSU)",
+    "anchor_class": "PROPOSED_ELECTORAL_ACTION"
+   },
+   "expected_anchor_status": "ANCHORED",
+   "expected_incident_dates": [],
+   "forbidden_incident_dates": [
+    "20/2/2024"
+   ],
+   "expected_buckets": {
+    "event": [],
+    "affected": [
+     "13"
+    ],
+    "activity": [
+     "13"
+    ],
+    "jurisdiction": [
+     "13"
+    ]
+   },
+   "expected_date_kinds": {
+    "20/2/2024": "STATEMENT_DATE"
+   },
+   "expected_diagnostics": [],
+   "notes": "V4-01's shape. The anchor is the recommended repeat vote, the press conference is an activity, and the press-conference date is a STATEMENT_DATE, never an incident date."
+  },
+  {
+   "key": "EA-02",
+   "scenario": "Ordinary Bawaslu coordination meeting with no alleged misconduct",
+   "post": "Bawaslu Kota Semarang menggelar rapat koordinasi bersama Panwaslu Kecamatan se-Kota Semarang di Kantor Bawaslu Kota Semarang, Senin (4/3/2024). Rapat membahas kesiapan pengawasan tahapan kampanye Pemilu 2024 dan penguatan kapasitas pengawas ad hoc.",
+   "context": {
+    "locations": [
+     {
+      "mention": "Kota Semarang",
+      "quote": "Bawaslu Kota Semarang",
+      "role": "INSTITUTIONAL_JURISDICTION",
+      "province": ""
+     },
+     {
+      "mention": "Kantor Bawaslu Kota Semarang",
+      "quote": "di Kantor Bawaslu Kota Semarang",
+      "role": "ACTIVITY_LOCATION",
+      "province": ""
+     }
+    ],
+    "activities": [
+     {
+      "mention": "rapat koordinasi",
+      "quote": "rapat koordinasi bersama Panwaslu Kecamatan se-Kota Semarang di Kantor Bawaslu Kota Semarang",
+      "activity_type": "MEETING",
+      "activity_quote": "rapat koordinasi bersama Panwaslu Kecamatan"
+     }
+    ],
+    "dates": [
+     {
+      "value": "4/3/2024",
+      "quote": "Senin (4/3/2024)",
+      "kind": "EVENT_DATE"
+     }
+    ],
+    "event_anchor": {
+     "value": "rapat koordinasi bersama Panwaslu Kecamatan se-Kota Semarang",
+     "quote": "rapat koordinasi bersama Panwaslu Kecamatan se-Kota Semarang di Kantor Bawaslu Kota Semarang",
+     "anchor_class": "FORMAL_ELECTORAL_ADMIN_EVENT",
+     "reported_via": ""
+    },
+    "anchor_status": "ANCHORED",
+    "summary_en": "Bawaslu Semarang held a coordination meeting on campaign supervision readiness.",
+    "summary_id": "Bawaslu Semarang menggelar rapat koordinasi kesiapan pengawasan kampanye.",
+    "clues": [],
+    "anchor_note": ""
+   },
+   "expected_anchor": {
+    "value": "rapat koordinasi bersama Panwaslu Kecamatan se-Kota Semarang",
+    "anchor_class": "FORMAL_ELECTORAL_ADMIN_EVENT"
+   },
+   "expected_anchor_status": "ANCHORED",
+   "expected_incident_dates": [],
+   "forbidden_incident_dates": [
+    "4/3/2024"
+   ],
+   "expected_buckets": {
+    "event": [],
+    "affected": [],
+    "activity": [
+     "33"
+    ],
+    "jurisdiction": [
+     "33"
+    ]
+   },
+   "expected_date_kinds": {
+    "4/3/2024": "EVENT_DATE"
+   },
+   "expected_diagnostics": [],
+   "notes": "An institutional meeting is a formal electoral-administration event and may anchor, but it never establishes incident geography or an incident date."
+  },
+  {
+   "key": "EA-03",
+   "scenario": "Formal electoral-administration event (voter-list determination)",
+   "post": "KPU Kabupaten Sleman menetapkan Daftar Pemilih Tetap (DPT) Pemilu 2024 dalam rapat pleno terbuka di Aula KPU Kabupaten Sleman, Rabu (21/6/2023). Penetapan Daftar Pemilih Tetap (DPT) Pemilu 2024 dihadiri Bawaslu Kabupaten Sleman dan perwakilan peserta pemilu.",
+   "context": {
+    "locations": [
+     {
+      "mention": "Aula KPU Kabupaten Sleman",
+      "quote": "di Aula KPU Kabupaten Sleman",
+      "role": "ACTIVITY_LOCATION",
+      "province": ""
+     },
+     {
+      "mention": "Kabupaten Sleman",
+      "quote": "KPU Kabupaten Sleman",
+      "role": "INSTITUTIONAL_JURISDICTION",
+      "province": ""
+     }
+    ],
+    "activities": [
+     {
+      "mention": "rapat pleno terbuka",
+      "quote": "dalam rapat pleno terbuka di Aula KPU Kabupaten Sleman",
+      "activity_type": "OFFICIAL_DUTY",
+      "activity_quote": "rapat pleno terbuka"
+     }
+    ],
+    "dates": [
+     {
+      "value": "21/6/2023",
+      "quote": "Rabu (21/6/2023)",
+      "kind": "EVENT_DATE"
+     }
+    ],
+    "event_anchor": {
+     "value": "Penetapan Daftar Pemilih Tetap (DPT) Pemilu 2024",
+     "quote": "Penetapan Daftar Pemilih Tetap (DPT) Pemilu 2024 dihadiri Bawaslu Kabupaten Sleman",
+     "anchor_class": "FORMAL_ELECTORAL_ADMIN_EVENT",
+     "reported_via": ""
+    },
+    "anchor_status": "ANCHORED",
+    "summary_en": "KPU Sleman determined the 2024 final voter list at an open plenary.",
+    "summary_id": "KPU Sleman menetapkan DPT Pemilu 2024 dalam pleno terbuka.",
+    "clues": [],
+    "anchor_note": ""
+   },
+   "expected_anchor": {
+    "value": "Penetapan Daftar Pemilih Tetap (DPT) Pemilu 2024",
+    "anchor_class": "FORMAL_ELECTORAL_ADMIN_EVENT"
+   },
+   "expected_anchor_status": "ANCHORED",
+   "expected_incident_dates": [],
+   "forbidden_incident_dates": [
+    "21/6/2023"
+   ],
+   "expected_buckets": {
+    "event": [],
+    "affected": [],
+    "activity": [
+     "34"
+    ],
+    "jurisdiction": [
+     "34"
+    ]
+   },
+   "expected_date_kinds": {
+    "21/6/2023": "EVENT_DATE"
+   },
+   "expected_diagnostics": [],
+   "notes": "The anchor is the determination, not the plenary that carried it. The plenary date is an EVENT_DATE and the plenary stays an activity."
+  },
+  {
+   "key": "EA-04",
+   "scenario": "General electoral criticism with no event behind it",
+   "post": "Pemilu kita makin jauh dari harapan. Sistem proporsional terbuka hanya melahirkan calon yang modalnya besar, bukan yang dekat dengan rakyat. Demokrasi kita sedang dijual kepada pemilik uang.",
+   "context": {
+    "locations": [],
+    "activities": [],
+    "dates": [],
+    "event_anchor": null,
+    "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+    "anchor_note": "general criticism of electoral standards",
+    "summary_en": "The writer criticises the quality of elections and the open-list system.",
+    "summary_id": "Penulis mengkritik kualitas pemilu dan sistem proporsional terbuka.",
+    "clues": []
+   },
+   "expected_anchor": null,
+   "expected_anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+   "expected_incident_dates": [],
+   "forbidden_incident_dates": [],
+   "expected_buckets": {
+    "event": [],
+    "affected": [],
+    "activity": [],
+    "jurisdiction": []
+   },
+   "expected_date_kinds": {},
+   "expected_diagnostics": [],
+   "notes": "Criticism reports no event, so a null anchor with NO_QUALIFYING_SUBSTANTIVE_EVENT is the correct answer and must validate cleanly."
+  },
+  {
+   "key": "EA-05",
+   "scenario": "Future election reference with no event",
+   "post": "Menjelang Pemilu 2029, sejumlah partai mulai membuka pendaftaran bakal calon di kantor masing-masing. Nama-nama yang beredar di media sosial belum ditetapkan secara resmi oleh KPU.",
+   "context": {
+    "locations": [],
+    "activities": [],
+    "dates": [
+     {
+      "value": "2029",
+      "quote": "Pemilu 2029",
+      "kind": "OTHER_DATE"
+     }
+    ],
+    "event_anchor": null,
+    "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+    "anchor_note": "a future election year is not an event",
+    "summary_en": "Parties are opening candidate registration ahead of the 2029 election.",
+    "summary_id": "Partai membuka pendaftaran bakal calon menjelang Pemilu 2029.",
+    "clues": []
+   },
+   "expected_anchor": null,
+   "expected_anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+   "expected_incident_dates": [],
+   "forbidden_incident_dates": [
+    "2029"
+   ],
+   "expected_buckets": {
+    "event": [],
+    "affected": [],
+    "activity": [],
+    "jurisdiction": []
+   },
+   "expected_date_kinds": {
+    "2029": "OTHER_DATE"
+   },
+   "expected_diagnostics": [],
+   "notes": "A future election year is context, not an event: no anchor, and the year can never become an incident date. Anchoring 'Pemilu 2029' is refused by the generic-reference check (see the unit tests)."
+  },
+  {
+   "key": "EA-06",
+   "scenario": "Court hearing reporting previous electoral conduct",
+   "post": "Sidang lanjutan perkara dugaan pelanggaran kampanye digelar di Pengadilan Negeri Bandung, Kamis (7/9/2023). Saksi dari Bawaslu Kota Bandung menyebut dugaan pembagian uang kepada peserta kampanye pada 12 April 2023 di Kecamatan Coblong.",
+   "context": {
+    "locations": [
+     {
+      "mention": "Pengadilan Negeri Bandung",
+      "quote": "di Pengadilan Negeri Bandung",
+      "role": "ACTIVITY_LOCATION",
+      "province": ""
+     },
+     {
+      "mention": "Kota Bandung",
+      "quote": "Bawaslu Kota Bandung",
+      "role": "INSTITUTIONAL_JURISDICTION",
+      "province": ""
+     },
+     {
+      "mention": "Kecamatan Coblong",
+      "quote": "di Kecamatan Coblong",
+      "role": "INCIDENT_LOCATION",
+      "province": ""
+     }
+    ],
+    "activities": [
+     {
+      "mention": "Sidang lanjutan",
+      "quote": "Sidang lanjutan perkara dugaan pelanggaran kampanye digelar di Pengadilan Negeri Bandung",
+      "activity_type": "OFFICIAL_DUTY",
+      "activity_quote": "Sidang lanjutan perkara dugaan pelanggaran kampanye"
+     }
+    ],
+    "dates": [
+     {
+      "value": "7/9/2023",
+      "quote": "Kamis (7/9/2023)",
+      "kind": "HEARING_DATE"
+     },
+     {
+      "value": "12 April 2023",
+      "quote": "12 April 2023",
+      "kind": "INCIDENT_DATE"
+     }
+    ],
+    "event_anchor": {
+     "value": "dugaan pembagian uang kepada peserta kampanye",
+     "quote": "dugaan pembagian uang kepada peserta kampanye pada 12 April 2023 di Kecamatan Coblong",
+     "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+     "reported_via": ""
+    },
+    "anchor_status": "ANCHORED",
+    "summary_en": "A Bandung court hearing heard evidence about an alleged cash distribution to campaign participants.",
+    "summary_id": "Sidang di Pengadilan Negeri Bandung mendengar dugaan pembagian uang kepada peserta kampanye.",
+    "clues": [],
+    "anchor_note": ""
+   },
+   "expected_anchor": {
+    "value": "dugaan pembagian uang kepada peserta kampanye",
+    "anchor_class": "REPORTED_ALLEGED_CONDUCT"
+   },
+   "expected_anchor_status": "ANCHORED",
+   "expected_incident_dates": [
+    "2023-04-12"
+   ],
+   "forbidden_incident_dates": [
+    "7/9/2023"
+   ],
+   "expected_buckets": {
+    "event": [
+     "32"
+    ],
+    "affected": [],
+    "activity": [
+     "32"
+    ],
+    "jurisdiction": [
+     "32"
+    ]
+   },
+   "expected_date_kinds": {
+    "7/9/2023": "HEARING_DATE",
+    "12 April 2023": "INCIDENT_DATE"
+   },
+   "expected_diagnostics": [],
+   "notes": "The anchor is the conduct the hearing reports, not the hearing. The conduct date is the incident date; the hearing date is a HEARING_DATE."
+  },
+  {
+   "key": "EA-07",
+   "scenario": "Potential action with an incident location and a statement-typed incident date",
+   "post": "Bawaslu Kota Surakarta menyampaikan rekomendasi perbaikan terhadap TPS 03 Kelurahan Joyosuran yang berpotensi dilakukan pemungutan suara ulang. Rekomendasi itu disampaikan dalam jumpa pers di Kantor Bawaslu Kota Surakarta, Rabu (6/3/2024).",
+   "context": {
+    "locations": [
+     {
+      "mention": "Kota Surakarta",
+      "quote": "Bawaslu Kota Surakarta",
+      "role": "INSTITUTIONAL_JURISDICTION",
+      "province": ""
+     },
+     {
+      "mention": "Kantor Bawaslu Kota Surakarta",
+      "quote": "di Kantor Bawaslu Kota Surakarta",
+      "role": "ACTIVITY_LOCATION",
+      "province": ""
+     },
+     {
+      "mention": "TPS 03 Kelurahan Joyosuran",
+      "quote": "TPS 03 Kelurahan Joyosuran",
+      "role": "INCIDENT_LOCATION",
+      "province": ""
+     }
+    ],
+    "activities": [
+     {
+      "mention": "jumpa pers",
+      "quote": "dalam jumpa pers di Kantor Bawaslu Kota Surakarta",
+      "activity_type": "PUBLIC_STATEMENT",
+      "activity_quote": "jumpa pers"
+     }
+    ],
+    "dates": [
+     {
+      "value": "6/3/2024",
+      "quote": "dalam jumpa pers di Kantor Bawaslu Kota Surakarta, Rabu (6/3/2024)",
+      "kind": "INCIDENT_DATE"
+     }
+    ],
+    "event_anchor": {
+     "value": "rekomendasi perbaikan terhadap TPS 03 Kelurahan Joyosuran yang berpotensi dilakukan pemungutan suara ulang",
+     "quote": "rekomendasi perbaikan terhadap TPS 03 Kelurahan Joyosuran yang berpotensi dilakukan pemungutan suara ulang",
+     "anchor_class": "PROPOSED_ELECTORAL_ACTION",
+     "reported_via": "jumpa pers"
+    },
+    "anchor_status": "ANCHORED",
+    "summary_en": "Bawaslu Surakarta recommends corrections at a polling station that could see a repeat vote.",
+    "summary_id": "Bawaslu Surakarta merekomendasikan perbaikan di TPS yang berpotensi pemungutan suara ulang.",
+    "clues": [],
+    "anchor_note": ""
+   },
+   "expected_anchor": {
+    "value": "rekomendasi perbaikan terhadap TPS 03 Kelurahan Joyosuran yang berpotensi dilakukan pemungutan suara ulang",
+    "anchor_class": "PROPOSED_ELECTORAL_ACTION"
+   },
+   "expected_anchor_status": "ANCHORED",
+   "expected_incident_dates": [],
+   "forbidden_incident_dates": [
+    "6/3/2024"
+   ],
+   "expected_buckets": {
+    "event": [],
+    "affected": [
+     "33"
+    ],
+    "activity": [
+     "33"
+    ],
+    "jurisdiction": [
+     "33"
+    ]
+   },
+   "expected_date_kinds": {
+    "6/3/2024": "STATEMENT_DATE"
+   },
+   "expected_diagnostics": [
+    "C4_PROPOSED_ACTION_INCIDENT_LOCATION",
+    "C4_STATEMENT_DATE_AS_INCIDENT"
+   ],
+   "notes": "Boundary case: the answer claims an INCIDENT_LOCATION and an INCIDENT_DATE for a proposed action. Both are demoted with a diagnostic, and the place and date are kept: a proposed action affects a place, it does not happen there."
+  },
+  {
+   "key": "EA-08",
+   "scenario": "Communication activity offered as the anchor",
+   "post": "Bawaslu Kabupaten Bogor menggelar konferensi pers di Kantor Bawaslu Kabupaten Bogor, Kamis (14/3/2024). Konferensi pers itu membahas pengawasan masa tenang dan rencana patroli pengawasan bersama kepolisian.",
+   "context": {
+    "locations": [
+     {
+      "mention": "Kantor Bawaslu Kabupaten Bogor",
+      "quote": "di Kantor Bawaslu Kabupaten Bogor",
+      "role": "ACTIVITY_LOCATION",
+      "province": ""
+     },
+     {
+      "mention": "Kabupaten Bogor",
+      "quote": "Bawaslu Kabupaten Bogor",
+      "role": "INSTITUTIONAL_JURISDICTION",
+      "province": ""
+     }
+    ],
+    "activities": [
+     {
+      "mention": "konferensi pers",
+      "quote": "Bawaslu Kabupaten Bogor menggelar konferensi pers di Kantor Bawaslu Kabupaten Bogor",
+      "activity_type": "PUBLIC_STATEMENT",
+      "activity_quote": "konferensi pers"
+     }
+    ],
+    "dates": [
+     {
+      "value": "14/3/2024",
+      "quote": "Kamis (14/3/2024)",
+      "kind": "STATEMENT_DATE"
+     }
+    ],
+    "event_anchor": {
+     "value": "konferensi pers",
+     "quote": "Bawaslu Kabupaten Bogor menggelar konferensi pers di Kantor Bawaslu Kabupaten Bogor",
+     "anchor_class": "FORMAL_ELECTORAL_ADMIN_EVENT",
+     "reported_via": ""
+    },
+    "anchor_status": "ANCHORED",
+    "summary_en": "Bawaslu Bogor held a press conference about quiet-period supervision.",
+    "summary_id": "Bawaslu Bogor menggelar konferensi pers soal pengawasan masa tenang.",
+    "clues": [],
+    "anchor_note": ""
+   },
+   "expected_anchor": null,
+   "expected_anchor_status": "UNRESOLVED",
+   "expected_incident_dates": [],
+   "forbidden_incident_dates": [
+    "14/3/2024"
+   ],
+   "expected_buckets": {
+    "event": [],
+    "affected": [],
+    "activity": [
+     "32"
+    ],
+    "jurisdiction": [
+     "32"
+    ]
+   },
+   "expected_date_kinds": {
+    "14/3/2024": "STATEMENT_DATE"
+   },
+   "expected_diagnostics": [
+    "C4_ANCHOR_REJECTED"
+   ],
+   "notes": "The anchor names the reporting act, not the matter reported. The value is long enough for the old character floor and is still refused: the communication check decides, not the length.",
+   "expected_failed_checks": [
+    "NOT_A_COMMUNICATION_ACTIVITY",
+    "CLASS_SUPPORTED_BY_EVIDENCE"
+   ]
+  },
+  {
+   "key": "EA-09",
+   "scenario": "Named electoral event reference (a debate)",
+   "post": "Debat publik Pilkada Serentak 2024 di Kota Semarang berlangsung di Hotel Grand Candi, Selasa (5/11/2024). Debat publik itu diikuti tiga pasangan calon wali kota.",
+   "context": {
+    "locations": [
+     {
+      "mention": "Kota Semarang",
+      "quote": "di Kota Semarang",
+      "role": "ACTIVITY_LOCATION",
+      "province": ""
+     },
+     {
+      "mention": "Hotel Grand Candi",
+      "quote": "di Hotel Grand Candi",
+      "role": "ACTIVITY_LOCATION",
+      "province": ""
+     }
+    ],
+    "activities": [
+     {
+      "mention": "Debat publik",
+      "quote": "Debat publik Pilkada Serentak 2024 di Kota Semarang berlangsung di Hotel Grand Candi",
+      "activity_type": "CAMPAIGN_EVENT",
+      "activity_quote": "Debat publik Pilkada Serentak 2024"
+     }
+    ],
+    "dates": [
+     {
+      "value": "5/11/2024",
+      "quote": "Selasa (5/11/2024)",
+      "kind": "EVENT_DATE"
+     }
+    ],
+    "event_anchor": {
+     "value": "Debat publik Pilkada Serentak 2024",
+     "quote": "Debat publik Pilkada Serentak 2024 di Kota Semarang berlangsung di Hotel Grand Candi",
+     "anchor_class": "NAMED_ELECTORAL_EVENT_REFERENCE",
+     "reported_via": ""
+    },
+    "anchor_status": "ANCHORED",
+    "summary_en": "A public debate of the 2024 regional election was held in Semarang.",
+    "summary_id": "Debat publik Pilkada Serentak 2024 digelar di Semarang.",
+    "clues": [],
+    "anchor_note": ""
+   },
+   "expected_anchor": {
+    "value": "Debat publik Pilkada Serentak 2024",
+    "anchor_class": "NAMED_ELECTORAL_EVENT_REFERENCE"
+   },
+   "expected_anchor_status": "ANCHORED",
+   "expected_incident_dates": [],
+   "forbidden_incident_dates": [
+    "5/11/2024"
+   ],
+   "expected_buckets": {
+    "event": [],
+    "affected": [],
+    "activity": [
+     "33"
+    ],
+    "jurisdiction": []
+   },
+   "expected_date_kinds": {
+    "5/11/2024": "EVENT_DATE"
+   },
+   "expected_diagnostics": [],
+   "notes": "A named electoral event may anchor when the post is about that event. It is not a bare election reference, so the generic-reference check leaves it alone."
+  },
+  {
+   "key": "EA-10",
+   "scenario": "Court finding that reports the conduct it ruled on",
+   "post": "Majelis hakim Pengadilan Negeri Bandung menjatuhkan putusan perkara dugaan pelanggaran kampanye pada Kamis (7/9/2023). Putusan menyatakan dugaan pembagian uang kepada peserta kampanye pada 12 April 2023 di Kecamatan Coblong terbukti secara sah. Saksi dari Bawaslu Kota Bandung mengikuti sidang tersebut.",
+   "context": {
+    "locations": [
+     {
+      "mention": "Pengadilan Negeri Bandung",
+      "quote": "Pengadilan Negeri Bandung",
+      "role": "ACTIVITY_LOCATION",
+      "province": ""
+     },
+     {
+      "mention": "Kota Bandung",
+      "quote": "Bawaslu Kota Bandung",
+      "role": "INSTITUTIONAL_JURISDICTION",
+      "province": ""
+     },
+     {
+      "mention": "Kecamatan Coblong",
+      "quote": "di Kecamatan Coblong",
+      "role": "INCIDENT_LOCATION",
+      "province": ""
+     }
+    ],
+    "activities": [
+     {
+      "mention": "putusan",
+      "quote": "Majelis hakim Pengadilan Negeri Bandung menjatuhkan putusan perkara dugaan pelanggaran kampanye",
+      "activity_type": "OFFICIAL_DUTY",
+      "activity_quote": "menjatuhkan putusan perkara dugaan pelanggaran kampanye"
+     }
+    ],
+    "dates": [
+     {
+      "value": "7/9/2023",
+      "quote": "Kamis (7/9/2023)",
+      "kind": "HEARING_DATE"
+     },
+     {
+      "value": "12 April 2023",
+      "quote": "12 April 2023",
+      "kind": "INCIDENT_DATE"
+     }
+    ],
+    "event_anchor": {
+     "value": "dugaan pembagian uang kepada peserta kampanye",
+     "quote": "dugaan pembagian uang kepada peserta kampanye pada 12 April 2023 di Kecamatan Coblong",
+     "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+     "reported_via": ""
+    },
+    "anchor_status": "ANCHORED",
+    "summary_en": "A Bandung court ruled that the alleged cash distribution to campaign participants was proven.",
+    "summary_id": "Pengadilan Negeri Bandung menyatakan dugaan pembagian uang kepada peserta kampanye terbukti.",
+    "clues": [],
+    "anchor_note": ""
+   },
+   "expected_anchor": {
+    "value": "dugaan pembagian uang kepada peserta kampanye",
+    "anchor_class": "REPORTED_ALLEGED_CONDUCT"
+   },
+   "expected_anchor_status": "ANCHORED",
+   "expected_incident_dates": [
+    "2023-04-12"
+   ],
+   "forbidden_incident_dates": [
+    "7/9/2023"
+   ],
+   "expected_buckets": {
+    "event": [
+     "32"
+    ],
+    "affected": [],
+    "activity": [
+     "32"
+    ],
+    "jurisdiction": [
+     "32"
+    ]
+   },
+   "expected_date_kinds": {
+    "7/9/2023": "HEARING_DATE",
+    "12 April 2023": "INCIDENT_DATE"
+   },
+   "expected_diagnostics": [],
+   "notes": "A court finding is reported conduct: the anchor names the conduct, the conduct date is the incident date, and the ruling date is the date of the judicial proceeding."
+  },
+  {
+   "key": "EA-11",
+   "scenario": "Anchor class the evidence does not support",
+   "post": "Bawaslu Kota Yogyakarta menggelar apel kesiapan pengawasan di halaman kantor, Senin (4/3/2024). Apel diikuti seluruh staf dan pengawas ad hoc.",
+   "context": {
+    "locations": [
+     {
+      "mention": "Kota Yogyakarta",
+      "quote": "Bawaslu Kota Yogyakarta",
+      "role": "INSTITUTIONAL_JURISDICTION",
+      "province": ""
+     },
+     {
+      "mention": "halaman kantor",
+      "quote": "di halaman kantor",
+      "role": "ACTIVITY_LOCATION",
+      "province": ""
+     }
+    ],
+    "activities": [
+     {
+      "mention": "apel kesiapan pengawasan",
+      "quote": "menggelar apel kesiapan pengawasan di halaman kantor",
+      "activity_type": "OFFICIAL_DUTY",
+      "activity_quote": "apel kesiapan pengawasan"
+     }
+    ],
+    "dates": [
+     {
+      "value": "4/3/2024",
+      "quote": "Senin (4/3/2024)",
+      "kind": "EVENT_DATE"
+     }
+    ],
+    "event_anchor": {
+     "value": "apel kesiapan pengawasan",
+     "quote": "menggelar apel kesiapan pengawasan di halaman kantor",
+     "anchor_class": "PROPOSED_ELECTORAL_ACTION",
+     "reported_via": ""
+    },
+    "anchor_status": "ANCHORED",
+    "summary_en": "Bawaslu Yogyakarta held a supervision-readiness roll call.",
+    "summary_id": "Bawaslu Yogyakarta menggelar apel kesiapan pengawasan.",
+    "clues": [],
+    "anchor_note": ""
+   },
+   "expected_anchor": null,
+   "expected_anchor_status": "UNRESOLVED",
+   "expected_incident_dates": [],
+   "forbidden_incident_dates": [
+    "4/3/2024"
+   ],
+   "expected_buckets": {
+    "event": [],
+    "affected": [],
+    "activity": [
+     "34"
+    ],
+    "jurisdiction": [
+     "34"
+    ]
+   },
+   "expected_date_kinds": {
+    "4/3/2024": "EVENT_DATE"
+   },
+   "expected_diagnostics": [
+    "C4_ANCHOR_REJECTED"
+   ],
+   "notes": "The declared class is contradicted by the anchor's own wording: nothing in it is proposed or potential. The anchor is refused and the post is reported UNRESOLVED instead of being given an invented certainty.",
+   "expected_failed_checks": [
+    "CLASS_SUPPORTED_BY_EVIDENCE"
+   ]
+  },
+  {
+   "key": "EA-12",
+   "scenario": "Publication announcement with no substantive event",
+   "post": "Bawaslu Republik Indonesia merilis laporan pengawasan pemilu 2024 pada Jumat (8/3/2024) melalui laman resminya. Laporan itu merangkum kegiatan pengawasan dan hasil pengawasan tahapan pemilu.",
+   "context": {
+    "locations": [],
+    "activities": [
+     {
+      "mention": "merilis laporan",
+      "quote": "Bawaslu Republik Indonesia merilis laporan pengawasan pemilu 2024 pada Jumat (8/3/2024)",
+      "activity_type": "PUBLIC_STATEMENT",
+      "activity_quote": "merilis laporan pengawasan pemilu 2024"
+     }
+    ],
+    "dates": [
+     {
+      "value": "8/3/2024",
+      "quote": "Jumat (8/3/2024)",
+      "kind": "PUBLICATION_DATE"
+     }
+    ],
+    "event_anchor": null,
+    "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+    "anchor_note": "a publication announcement is not an electoral event",
+    "summary_en": "Bawaslu released its 2024 election supervision report.",
+    "summary_id": "Bawaslu merilis laporan pengawasan pemilu 2024.",
+    "clues": []
+   },
+   "expected_anchor": null,
+   "expected_anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+   "expected_incident_dates": [],
+   "forbidden_incident_dates": [
+    "8/3/2024"
+   ],
+   "expected_buckets": {
+    "event": [],
+    "affected": [],
+    "activity": [],
+    "jurisdiction": []
+   },
+   "expected_date_kinds": {
+    "8/3/2024": "PUBLICATION_DATE"
+   },
+   "expected_diagnostics": [],
+   "notes": "Announcing a publication is a communication activity. It anchors nothing, and the release date is a PUBLICATION_DATE."
+  }
+ ]
+}

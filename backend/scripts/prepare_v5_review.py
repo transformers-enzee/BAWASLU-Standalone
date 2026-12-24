@@ -53,6 +53,13 @@ INSTRUCTIONS = {
     "disagreements": ("A difference between the two reviewers is recorded, never resolved by "
                       "the pipeline: both values and the agent proposal are kept, and an "
                       "adjudication is a separate attributed record."),
+    "split": ("This packet is the 30-post calibration subset. The 120 holdout posts are not "
+              "in it and must not be discussed in this round: they are reserved for the "
+              "independent final evaluation."),
+    "confirmation": ("Each reviewer records their own labels with the basis "
+                     "HUMAN_INDEPENDENT. Only that attested basis can be frozen as ground "
+                     "truth; the agent's geography proposal is never a confirmation, and a "
+                     "paid evaluation is never scored before the ground truth is frozen."),
 }
 
 
@@ -101,6 +108,10 @@ def main(argv=None):
               "holdout_keys": plan["holdout"],
               "dataset_unchanged": {"posts": len(dataset.get("tests") or []),
                                     "structural_problems": structural},
+              "review_fields": list(v5.ALL_REVIEW_FIELDS),
+              "review_basis": list(v5.CONFIRMATION_BASES),
+              "ground_truth_status": str((dataset.get("ground_truth") or {}).get("status")
+                                         or "NOT_FROZEN"),
               "instructions": INSTRUCTIONS, "rows": rows}
 
     output.mkdir(parents=True, exist_ok=True)

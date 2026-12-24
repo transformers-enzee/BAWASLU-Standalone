@@ -356,3 +356,210 @@ def test_qa03_integrated_pruned_example_marks_partial_without_inventing(monkeypa
     assert result["source_ids"] == ["WEB-YES"]
     assert options["source_verification"]["status"] == "PARTIAL_SOURCED_ANSWER"
     assert len(reviews) == 3
+
+
+
+# QA04B / QA05B: source-correction must repair evidence, not just hide warnings.
+
+def test_qa05b_model_invented_citation_is_rewritten_before_support_audit(
+        monkeypatch):
+    invented = (
+        "Bawaslu decides a criminal conviction. [[WEB-NONEXISTENT-ID]]")
+    valid = (
+        "Bawaslu receives alleged election violation reports and may "
+        "examine the evidence before any official determination. [[WEB-YES]]")
+    first = answer(valid + "\n\n" + invented)
+    corrected = answer(
+        "Bawaslu receives reports of alleged violations and reviews "
+        "evidence before a determination. [[WEB-YES]]")
+    posts = fake_client(monkeypatch, [first, corrected])
+    examined = []
+
+    def reviewer(candidate, *args):
+        examined.append(candidate["body"])
+        return {"status": "MODEL_REVIEW_NO_ISSUES", "issues": []}
+
+    monkeypatch.setattr(verification, "review", reviewer)
+    config = cfg()
+    config["question"] = (
+        "Apa dasar hukumnya dan siapa yang memutuskan penghentian tersebut?")
+    result, status = synthesize(
+        config, [page()], "READ_SOURCES_AVAILABLE", {},
+        "test-key", "test-model", "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert result["body"] == corrected["body"]
+    assert "unverified citation removed" not in str(result)
+    assert "conviction" not in result["body"]
+    assert len(posts) == 2
+    # The contaminated first draft is never treated as independently audited.
+    assert examined == [corrected["body"]]
+    assert config["source_verification"]["status"] == "MODEL_REVIEW_NO_ISSUES"
+    assert config["source_verification"]["correction_attempted"] is True
+
+
+def test_qa05b_repeated_invalid_citation_removes_entire_unsafe_line(
+        monkeypatch):
+    supported = (
+        "Bawaslu supervises election stages and receives reports of "
+        "alleged election violations. Officers review these reports as "
+        "part of the official supervisory process. [[WEB-YES]]")
+    false_claim = (
+        "Bawaslu directly convicts a reported individual of a crime. "
+        "[[WEB-UNREAD-INVENTED]]")
+    contaminated = answer(supported + "\n\n" + false_claim)
+    posts = fake_client(monkeypatch, [contaminated, contaminated])
+    examined = []
+
+    def reviewer(candidate, *args):
+        examined.append(candidate["body"])
+        assert "directly convicts" not in candidate["body"]
+        assert "unverified citation removed" not in candidate["body"]
+        return {"status": "MODEL_REVIEW_NO_ISSUES", "issues": []}
+
+    monkeypatch.setattr(verification, "review", reviewer)
+    config = cfg()
+    result, status = synthesize(
+        config, [page()], "READ_SOURCES_AVAILABLE", {},
+        "test-key", "test-model", "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert supported in result["body"]
+    assert "directly convicts" not in result["body"]
+    assert "unverified citation removed" not in str(result)
+    assert config["source_verification"]["status"] == "PARTIAL_SOURCED_ANSWER"
+    assert config["source_verification"]["removed_cited_sections"] == 1
+    assert config["source_verification"]["post_prune_review"] == "MODEL_REVIEW_NO_ISSUES"
+    assert len(posts) == 2
+    assert examined == [supported]
+
+
+def test_qa05b_invalid_citation_with_no_surviving_evidence_fails_closed(
+        monkeypatch):
+    invented = answer(
+        "Bawaslu directly convicts a suspect. [[WEB-MADE-UP-LAW]]")
+    posts = fake_client(monkeypatch, [invented, invented])
+    config = cfg()
+    result, status = synthesize(
+        config, [page()], "READ_SOURCES_AVAILABLE", {},
+        "test-key", "test-model", "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert "directly convicts" not in result["body"]
+    assert "unverified citation removed" not in str(result)
+    assert config["source_verification"]["status"] != "MODEL_REVIEW_NO_ISSUES"
+    assert len(posts) == 2
+
+
+def test_qa05b_invalid_citations_in_tables_and_drafts_not_accepted():
+    contaminated = answer(
+        "A well-evidenced explanation of Bawaslu's public role. [[WEB-YES]]")
+    contaminated["draft"] = (
+        "A claimed legal verdict. [[WEB-MADE-UP-LAW]]")
+    assert verification.has_invalid_citation_marker({
+        **contaminated,
+        "draft": "A claimed legal verdict. [unverified citation removed]"})
+    sanitized = {
+        **contaminated,
+        "draft": "A claimed legal verdict. [unverified citation removed]"}
+    assert verification.invalid_citation_report(sanitized)["status"] == (
+        "INVALID_CITATION_REFERENCE")
+    sanitized["table"] = {
+        "title": "Other proceedings", "columns": ["Claim"],
+        "rows": [["Invented verdict [unverified citation removed]"]]}
+    pruned = verification.prune_invalid_citation_lines(sanitized)
+    assert pruned is not None
+    answer_out, removed = pruned
+    assert removed == 2
+    assert not verification.has_invalid_citation_marker(answer_out)
+    assert "[[WEB-YES]]" in answer_out["body"]
+
+
+def test_qa04b_primary_pdf_citation_audit_keeps_all_bounded_provisions():
+    from app.ai6 import law_sources
+    legal_text = (
+        "Pasal 36\n" + ("Kajian hasil pemeriksaan, bukti, dan analisis. " * 95)
+        + "\nPasal 37\n" + ("Kategori hasil kajian. " * 95)
+        + "\nPasal 48\n" + ("Penghentian diputuskan melalui pleno. " * 45)
+        + "\nPasal 49\nRekomendasi kepada instansi lain melalui pleno.")
+    assert 3300 < len(legal_text) < 12000
+    official = {
+        "id": law_sources.FOLLOWUP_SOURCE_ID,
+        "type": "PUBLIC_OFFICIAL", "read_status": "READ",
+        "url": law_sources.JDIH_PDF,
+        "document_type": "PDF_VERIFIED_PLENARY_ARTICLE_PAGES",
+        "excerpt": legal_text,
+    }
+    line = "Pasal 49 mengatur rekomendasi. [[" + official["id"] + "]]"
+    selected = verification.claim_aligned_excerpt(official, [line])
+    assert selected == legal_text
+    assert "Pasal 49" in selected
+    generic = {**official, "id": "WEB-GENERIC-HTML",
+               "document_type": "HTML"}
+    assert len(verification.claim_aligned_excerpt(generic, [line])) <= 3300
+    unverified = {**official, "read_status": "SNIPPET_ONLY"}
+    assert len(verification.claim_aligned_excerpt(unverified, [line])) <= 3300
+
+
+def test_qa04b_source_anchored_repair_before_partial_warning(monkeypatch):
+    from app.ai6 import law_sources
+    early = {
+        "id": law_sources.SOURCE_ID,
+        "type": "PUBLIC_OFFICIAL", "read_status": "READ",
+        "url": law_sources.OFFICIAL_PDF,
+        "document_type": "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
+        "title": "Perbawaslu 7/2022 Pasal 15-17",
+        "excerpt": (
+            "Pasal 15 kajian awal memeriksa syarat formal dan materiil. "
+            "Pasal 16 hasil kajian awal diputuskan melalui rapat pleno. "
+            "Pasal 17 laporan yang memenuhi syarat diregistrasi."),
+    }
+    late = {
+        "id": law_sources.FOLLOWUP_SOURCE_ID,
+        "type": "PUBLIC_OFFICIAL", "read_status": "READ",
+        "url": law_sources.JDIH_PDF,
+        "document_type": "PDF_VERIFIED_PLENARY_ARTICLE_PAGES",
+        "title": "Perbawaslu 7/2022 Pasal 36 37 48 49",
+        "excerpt": (
+            "Pasal 36 kajian hasil pemeriksaan diputuskan rapat pleno. "
+            "Pasal 37 mengatur kategori hasil. Pasal 48 penghentian "
+            "laporan yang tidak terbukti diputuskan dalam rapat pleno. "
+            "Pasal 49 rekomendasi pelanggaran hukum lain ditetapkan "
+            "melalui rapat pleno."),
+    }
+    bad = answer(
+        "Bawaslu RI automatically convicts alleged offenders. [[WEB-YES]]")
+    good = answer(
+        "Pada tahap awal, kajian awal dinilai dalam rapat pleno "
+        "sebelum registrasi. [[" + early["id"] + "]]\n\n"
+        "Setelah pemeriksaan, kajian diputuskan dalam rapat pleno. "
+        "Penghentian karena tidak terbukti dapat diputuskan melalui "
+        "rapat pleno yang berwenang. [[" + late["id"] + "]]")
+    posts = fake_client(monkeypatch, [bad, bad, good])
+    audits = []
+
+    def reviewer(candidate, *args):
+        audits.append(candidate["body"])
+        if len(audits) < 3:
+            return {"status": "UNSUPPORTED_CLAIMS", "issues": [{
+                "line_index": 0, "statement": "invented conviction",
+                "reason": "No cited provision supports conviction"}]}
+        return {"status": "MODEL_REVIEW_NO_ISSUES", "issues": []}
+
+    monkeypatch.setattr(verification, "review", reviewer)
+    config = cfg()
+    config["question"] = (
+        "Berdasarkan penjelasan sebelumnya, apa perbedaan antara rapat "
+        "pleno hasil kajian awal dan rapat pleno hasil pemeriksaan? "
+        "Jelaskan fungsi, waktu pelaksanaan, dan hasil masing-masing tahap "
+        "berdasarkan Perbawaslu Nomor 7 Tahun 2022.")
+    config["qa04_plenary_comparison"] = True
+    result, status = synthesize(
+        config, [early, late], "READ_SOURCES_AVAILABLE", {},
+        "test-key", "test-model", "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert len(posts) == 3
+    assert len(audits) == 3
+    assert "###" not in result["body"] or "Catatan sumber" not in result["body"]
+    assert "Catatan sumber" not in result["body"]
+    assert "convicts" not in result["body"]
+    assert "registrasi" in result["body"]
+    assert config["source_verification"]["status"] == "MODEL_REVIEW_NO_ISSUES"
+    assert config["source_verification"]["source_anchored_rewrite"] is True

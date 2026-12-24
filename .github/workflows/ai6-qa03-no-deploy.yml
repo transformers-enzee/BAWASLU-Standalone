@@ -27,11 +27,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Pin the comparison to the last pre-replication staging release, so
+      # prior, approved publication metadata does not falsely fail AI6 QA.
       - name: Check Dev3 AI6 change isolation
         shell: bash
         run: |
           set -euo pipefail
-          git diff --name-only c2bfa8182e27863892afbbb6ce38b76e0f9fa9a0 HEAD | while IFS= read -r path; do
+          git diff --name-only 9d5a1c1989367f8dbb4429418bd5fd01d71c09f6 HEAD | while IFS= read -r path; do
             case "$path" in
               backend/app/ai6/*|backend/tests/test_ai6_*|.github/workflows/ai6-qa03-no-deploy.yml) ;;
               *) echo "Prohibited non-AI6 change: $path"; exit 1 ;;

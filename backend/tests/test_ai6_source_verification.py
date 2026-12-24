@@ -4,7 +4,7 @@ import json
 import httpx
 
 from app.ai5 import engine
-from app.ai6 import verification
+from app.ai6 import presentation, verification
 from app.ai6.reasoning import synthesize
 
 

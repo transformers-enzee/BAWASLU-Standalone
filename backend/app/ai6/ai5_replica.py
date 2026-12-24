@@ -79,19 +79,29 @@ def _generate_request(context, key, model, base):
         return None, "MODEL_INVALID_JSON"
 
 
-def _verified_plenary_recovery(cfg, sources, language, failure_status):
-    """Evidence-locked legal explanation. Audit failures stay visible in status."""
+def _verified_plenary_recovery(cfg, sources, language, failure_status,
+                               key, model, base):
+    """Evidence-locked legal explanation; independently audit when possible."""
     if not cfg.get("qa04_plenary_comparison"):
         return None
     raw = plenary_recovery.source_bounded_comparison(sources, language)
-    if not raw:
+    if not raw or verification.invalid_citation_report(raw):
         return None
-    report = verification.invalid_citation_report(raw)
-    if report:
-        return None
-    # Deterministic legal narrative is constructed ONLY from validated READ
-    # excerpts (Pasal 15-17 AND Pasal 36/37/48/49), not model recollection.
-    # It has NOT passed the independent model audit unless stated otherwise.
+    # The passages are READ primary-law excerpts, NOT a fresh model claim.
+    # An audit outage is never mislabeled as an independent verification pass.
+    if failure_status != "AUDIT_UNAVAILABLE":
+        report = verification.review(
+            raw, sources, cfg["question"], key, model, base)
+        if (report.get("status") == "MODEL_REVIEW_NO_ISSUES"
+                and not presentation.plenary_comparison_missing_parts(raw)):
+            cfg["source_verification"] = {
+                **report, "status": "MODEL_REVIEW_NO_ISSUES",
+                "primary_evidence_coverage": "BOTH_VERIFIED_GROUPS",
+                "source_bound_primary_recovery": True,
+                "independently_model_verified": True,
+                "brain_profile": PROFILE,
+            }
+            return raw
     cfg["source_verification"] = {
         "status": "SOURCE_BOUNDED_PRIMARY_UNAUDITED",
         "reason": failure_status,
@@ -181,7 +191,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 and plenary_recovery.verified_pair(sources))
     if pair and presentation.plenary_comparison_missing_parts(answer):
         recovered = _verified_plenary_recovery(
-            cfg, sources, language, "AI5 synthesis omitted a verified plenary stage")
+            cfg, sources, language, "AI5 synthesis omitted a verified plenary stage",
+            key, model, base)
         if recovered is not None:
             return recovered, "COMPLETE"
 
@@ -202,7 +213,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             "INCOMPLETE_PLENARY_COMPARISON", "INVALID_CITATION_REFERENCE",
             "INCOMPLETE_CASE_OUTCOME", "AUDIT_LIMIT_EXCEEDED"):
         recovered = _verified_plenary_recovery(
-            cfg, sources, language, verdict.get("status"))
+            cfg, sources, language, verdict.get("status"),
+            key, model, base)
         if recovered is not None:
             return recovered, "COMPLETE"
 
@@ -235,7 +247,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
 
     if pair:
         recovered = _verified_plenary_recovery(
-            cfg, sources, language, verdict.get("status", "NO_AUDIT_PASS"))
+            cfg, sources, language, verdict.get("status", "NO_AUDIT_PASS"),
+            key, model, base)
         if recovered is not None:
             return recovered, "COMPLETE"
 

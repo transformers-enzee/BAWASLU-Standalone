@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from .db import Base, engine, get_db
@@ -21,7 +21,17 @@ app=FastAPI(title='BAWASLU Intelligence Standalone',version='0.1.0')
 app.include_router(smart_radar_router)
 app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in os.getenv('CORS_ORIGINS','http://localhost:5173').split(',')],allow_credentials=True,allow_methods=['*'],allow_headers=['*'])
 UPLOAD_DIR=Path(os.getenv('UPLOAD_DIR','./uploads')); UPLOAD_DIR.mkdir(parents=True,exist_ok=True)
-app.mount('/uploads',StaticFiles(directory=str(UPLOAD_DIR)),name='uploads')
+# Benchmark and review artefacts share the uploads directory with the Human Review files:
+# review sheets, frozen labels, post contents and the paid-call history. A public route must
+# never serve them, so those trees are refused here while ordinary uploads stay reachable.
+PRIVATE_UPLOAD_TREES=('history','v5-review')
+class _PublicUploads(StaticFiles):
+    async def get_response(self,path,scope):
+        head=str(path or '').replace('\\','/').strip('/').split('/',1)[0]
+        if head in PRIVATE_UPLOAD_TREES:
+            return PlainTextResponse('Not Found',status_code=404)
+        return await super().get_response(path,scope)
+app.mount('/uploads',_PublicUploads(directory=str(UPLOAD_DIR)),name='uploads')
 
 @app.on_event('startup')
 def startup():

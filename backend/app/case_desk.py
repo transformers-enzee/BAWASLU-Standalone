@@ -147,7 +147,7 @@ class PrepareCase(BaseModel):
     send: bool = False
 
 
-def _candidate_sources(db,p,origin,keys,*,list_eligible=False):
+def _candidate_sources(db,p,origin,keys,*,list_eligible=False,catalog=False):
     from . import candidate_intelligence_landscape as ci
     from .models import CampaignEvidence, MonitoringCampaign, SocialListeningResult, AuditEvent
     from .access import allowed
@@ -163,6 +163,10 @@ def _candidate_sources(db,p,origin,keys,*,list_eligible=False):
     item=next((a for a in report.get("priorities",[]) if a["id"]==origin.priority_id),None)
     if not item: raise HTTPException(409,"Priority unavailable")
     evidence=ci._cited_authorized_evidence(db,p,candidates,scope,report,item["evidence_ids"])
+    # Catalog titles must not disclose a report whose citations are no longer
+    # visible to the coordinator. The existing prepare-preview/write path is unchanged.
+    if catalog and (not evidence or {str(post["id"]) for post in evidence}!=set(map(str,item["evidence_ids"]))):
+        raise HTTPException(409,"Candidate evidence changed; refresh intelligence")
     mapped={}
     for post in evidence:
         rid=int(post["id"])
@@ -336,52 +340,139 @@ def links(user: User=Depends(current_user),db: Session=Depends(get_db)):
     return {"links":[{"case_id":c.id,"stage":m["stage"],"origin":m["origin"]} for c in cases if (m:=metadata.get(c.id)) and m.get("origin") and desk_visible(c,p,user.id,m)]}
 
 
+CATALOG_PERIODS = (7,14,30,90)
+CATALOG_LOOKBACK_DAYS = 30
+CATALOG_LIMIT = 24
+
+
+def _saved_briefing_selections(db,p,policy,*,reputation=False):
+    """Discover existing unfiltered cache keys without triggering a scan or AI.
+    A rolling report saved yesterday has a different WIB cache key today.
+    Try today's keys and recent saved window ends; revalidate the exact saved
+    selection before displaying it. The one-way legacy key cannot enumerate
+    arbitrary custom/topic/region filters.
+    """
+    from .models import ElectoralBriefingCache
+    from sqlalchemy.exc import SQLAlchemyError
+    today=wib_today()
+    selections=[]
+    def add(days,start,end):
+        selection={"date_from":start or "", "date_to":end or "", "topic":"", "region":""}
+        if not reputation: selection["region_basis"]="either"
+        selections.append((days,start,end,policy.selection_key(p,selection)))
+    add(0,None,None)
+    for days in CATALOG_PERIODS:
+        for age in range(CATALOG_LOOKBACK_DAYS+1):
+            end=today-timedelta(days=age)
+            add(days,(end-timedelta(days=days-1)).isoformat(),end.isoformat())
+    try:
+        cached={row[0] for row in db.query(ElectoralBriefingCache.key).filter(
+            ElectoralBriefingCache.key.in_([x[3] for x in selections]),
+            ElectoralBriefingCache.payload_json!="", ElectoralBriefingCache.signature!="").all()}
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(503,"Saved intelligence cache unavailable")
+    found=[]; counts={}
+    for days,start,end,key in selections:
+        # One recent fallback when today's saved result no longer matches
+        # current authorized evidence; never scan all historical cache keys.
+        if key in cached and counts.get(days,0)<(1 if days==0 else 2):
+            found.append((days,start,end))
+            counts[days]=counts.get(days,0)+1
+    return found
+
+
+def _catalog_row(p,origin,title,title_id,actions,priority_id,cited,eligible,days):
+    scope,province=cw._team(p)
+    scoped=[r for r in eligible if scope=="NATIONAL" or r.get("verified_province")==province]
+    locations=sorted({r["verified_province"] for r in scoped if r.get("verified_province")})
+    return {"origin":origin.model_dump(),"title":title,"title_id":title_id or title,
+            "actions":actions,"priority_id":priority_id,"cited_count":cited,
+            "sources":scoped[:24],"locations":locations,"period_days":days,
+            "review_required":not bool(eligible),"scope_blocked":bool(eligible and not scoped)}
+
+
 @router.get("/priorities/{domain}")
 def available_priorities(domain: Literal["electoral","reputation","candidate"],user:User=Depends(current_user),db:Session=Depends(get_db)):
+    """Read-only priority catalog. Include current review-required cards, but
+    do not create a case or treat an AI assessment as officer-reviewed evidence.
+    """
     p=profile(db,user);cw._require(p);_need(is_coordinator(p),"Only a Case Coordinator can prepare assignments")
-    result=[]
-    def view_sources(rows,domain):
-        return [{"key":str(r["source_id"]) if domain=="candidate" else f'{r["campaign_id"]}:{r["source_id"]}',"title":r.get("title",""),"verified_province":r.get("verified_province","")} for r in rows]
+    result=[];seen=set(); saved_count=0;current_count=0
+    def finish():
+        status="READY" if result else "NO_PRIORITIES" if current_count else "REFRESH_REQUIRED" if saved_count else "NO_SAVED"
+        return {"priorities":result,"status":status}
     if domain=="candidate":
         from . import candidate_intelligence_landscape as ci
-        try: candidates,scope,key=ci._scope(db,p,{"period_days":30,"jurisdiction":"all","tier":"all"})
-        except (ValueError,PermissionError): return {"priorities":[]}
-        row,_=ci._get_row(db,p,key)
-        if not ci._valid_row(row): return {"priorities":[]}
-        report=json.loads(row.result_json)
-        for item in report.get("priorities",[])[:10]:
-            origin=PriorityOrigin(domain=domain,signature=row.updated_at.isoformat()+"Z",priority_id=item["id"])
-            try: sources,ref,card=_candidate_sources(db,p,origin,[],list_eligible=True)
-            except HTTPException as e:
-                if e.status_code in (403,409,422): continue
-                raise
-            if sources: result.append({"origin":origin.model_dump(),"title":ref["title_en"],"sources":view_sources(sources,domain)})
-        return {"priorities":result}
+        for days in (30,7,14,90):
+            try: candidates,scope,key=ci._scope(db,p,{"period_days":days,"jurisdiction":"all","tier":"all"})
+            except (ValueError,PermissionError): continue
+            row,_=ci._get_row(db,p,key)
+            if not ci._valid_row(row): continue
+            saved_count+=1
+            report=json.loads(row.result_json)
+            items=report.get("priorities",[])[:10]
+            if not items: current_count+=1
+            for i,item in enumerate(items):
+                refs=tuple(sorted(set(map(str,item.get("evidence_ids",[])))))
+                identity=(item["title_en"],refs)
+                if not refs or identity in seen: continue
+                origin=PriorityOrigin(domain=domain,signature=row.updated_at.isoformat()+"Z",
+                                      card_index=i,priority_id=item["id"],period_days=days)
+                try: sources,ref,card=_candidate_sources(db,p,origin,[],list_eligible=True,catalog=True)
+                except HTTPException as e:
+                    if e.status_code in (403,409,422): continue
+                    raise
+                except (ValueError,PermissionError): continue
+                current_count+=1
+                view=[{"key":str(r["source_id"]),"title":r.get("title",""),"verified_province":r.get("verified_province","")} for r in sources]
+                en=[item.get("action_en",""),*item.get("supporting_steps_en",[])]
+                ind=[item.get("action_id",""),*item.get("supporting_steps_id",[])]
+                actions=[{"en":a,"id":ind[n] if n<len(ind) and ind[n] else a} for n,a in enumerate(en) if a]
+                result.append(_catalog_row(p,origin,item["title_en"],item.get("title_id"),actions,item["id"],len(refs),view,days))
+                seen.add(identity)
+                if len(result)>=CATALOG_LIMIT: return finish()
+        return finish()
     from .command_centre_reviewed import reviewed_summary
     from .inbox_human_decisions import _electoral_scan_slots
     from .inbox_human_gate import _read_enabled
     from . import electoral_ai_briefing as ea, bawaslu_ai_briefing as ba
     _read_enabled()
-    if not _electoral_scan_slots.acquire(timeout=20): raise HTTPException(503,"Intelligence is busy; retry shortly")
-    try:
-        inputs={};rep=domain=="reputation"
-        kwargs={"bawaslu_workspace":True,"bawaslu_briefing_input":inputs} if rep else {"electoral_workspace":True,"electoral_compact":True,"briefing_input":inputs}
-        summary=reviewed_summary(db,p,None,None,region="",topic="",**kwargs)
-        snap=inputs.get("snapshot")
-        if not summary.get("complete") or not snap: return {"priorities":[]}
-        state=(ba if rep else ea).state(db,p,inputs["selection"],snap)
-        if state.get("status")!="CURRENT": return {"priorities":[]}
-        for i,card in enumerate((state.get("result") or {}).get("output",{}).get("priorities",[])[:10]):
-            sources=[]
-            for k in card.get("evidence_ids",[])[:24]:
-                row=snap.evidence.get(k,{})
-                if row.get("source_stage")!="OFFICER_REVIEWED" or not row.get("officer_review") or row.get("missing_fields"): continue
-                sources.append({"key":k,"title":row.get("title",""),"verified_province":row.get("province","")})
-            if sources:
-                origin=PriorityOrigin(domain=domain,signature=snap.signature,card_index=i)
-                result.append({"origin":origin.model_dump(),"title":card["title"]["en"],"sources":sources})
-        return {"priorities":result}
-    finally: _electoral_scan_slots.release()
+    rep=domain=="reputation";policy=ba if rep else ea
+    selections=_saved_briefing_selections(db,p,policy,reputation=rep)
+    saved_count=len(selections); confirmed_days=set()
+    for days,start,end in selections:
+        if days in confirmed_days: continue
+        if not _electoral_scan_slots.acquire(timeout=20): raise HTTPException(503,"Intelligence is busy; retry shortly")
+        try:
+            inputs={}
+            kwargs={"bawaslu_workspace":True,"bawaslu_briefing_input":inputs} if rep else {"electoral_workspace":True,"electoral_compact":True,"briefing_input":inputs}
+            summary=reviewed_summary(db,p,start,end,region="",topic="",**kwargs)
+            snap=inputs.get("snapshot")
+            if not summary.get("complete") or not snap: continue
+            state=policy.state(db,p,inputs["selection"],snap)
+            if state.get("status")!="CURRENT": continue
+            confirmed_days.add(days)
+            current_count+=1
+            for i,card in enumerate((state.get("result") or {}).get("output",{}).get("priorities",[])[:10]):
+                refs=tuple(sorted(set(card.get("evidence_ids",[]))))
+                # The state already performs the fresh scoped evidence check.
+                # Keep the catalog independently fail-closed as well.
+                if not refs or not set(refs).issubset(snap.evidence): continue
+                identity=(card["title"]["en"],refs)
+                if identity in seen: continue
+                sources=[]
+                for k in dict.fromkeys(card["evidence_ids"]):
+                    row=snap.evidence[k]
+                    if row.get("source_stage")!="OFFICER_REVIEWED" or not row.get("officer_review") or row.get("missing_fields"): continue
+                    sources.append({"key":k,"title":row.get("title",""),"verified_province":row.get("province","")})
+                origin=PriorityOrigin(domain=domain,signature=snap.signature,card_index=i,date_from=start,date_to=end)
+                result.append(_catalog_row(p,origin,card["title"]["en"],card["title"].get("id"),
+                    card.get("actions",[]),card.get("priority_action_id",""),len(refs),sources,days))
+                seen.add(identity)
+                if len(result)>=CATALOG_LIMIT: return finish()
+        finally: _electoral_scan_slots.release()
+    return finish()
 
 
 class PreparePreview(BaseModel):

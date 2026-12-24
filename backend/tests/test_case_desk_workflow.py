@@ -161,3 +161,77 @@ def test_return_reassign_visibility_documents_and_role_guards(db):
     with pytest.raises(HTTPException):
         desk.document(cid,doc["id"],user(db,4),db)
     assert all(e["action"]!="CASE_DOCUMENT" for e in details["history"])
+
+
+def test_priority_catalog_saved_periods_review_required_and_scope(db,monkeypatch):
+    from app import command_centre_reviewed as reviewed, electoral_ai_briefing as ea
+    from app.models import ElectoralBriefingCache
+    monkeypatch.setenv("BAWASLU_INBOX_GATE1_READ_ENABLED","1")
+    p=profile(db,user(db,1))
+    today=desk.wib_today()
+    # Only a 7-day result from yesterday and a 90-day result today exist.
+    scopes=[]
+    for days,age in [(7,1),(90,0)]:
+        end=today-timedelta(days=age)
+        start=end-timedelta(days=days-1)
+        selection={"date_from":start.isoformat(),"date_to":end.isoformat(),"topic":"","region":"","region_basis":"either"}
+        scopes.append((selection,days))
+        db.add(ElectoralBriefingCache(key=ea.selection_key(p,selection),signature="a"*64,payload_json="{}"))
+    db.commit()
+    card={"title":{"en":"Reviewed priority","id":"Prioritas ditinjau"},"evidence_ids":["90:11"],"actions":[{"en":"Verify source","id":"Verifikasi sumber"}]}
+    blocked={"title":{"en":"Review required priority","id":"Perlu tinjauan"},"evidence_ids":["90:12"],"actions":[]}
+    scan_calls=[]
+    def scan(db,p,date_from,date_to,**kwargs):
+        scan_calls.append((date_from,date_to))
+        selection={"date_from":date_from or "","date_to":date_to or "","topic":"","region":"","region_basis":"either"}
+        snap=SimpleNamespace(signature="a"*64,evidence={"90:11":{"source_stage":"OFFICER_REVIEWED","officer_review":{"relevance":"RELEVANT"},"ai_relevance":"RELEVANT","province":"Riau"},
+                    "90:12":{"source_stage":"AI_PRIORITY_REVIEW_REQUIRED","province":"","officer_review":None}})
+        kwargs["briefing_input"].update(snapshot=snap,selection=selection)
+        return {"complete":True}
+    monkeypatch.setattr(reviewed,"reviewed_summary",scan)
+    monkeypatch.setattr(ea,"state",lambda *a,**kw:{"status":"CURRENT","result":{"output":{"priorities":[card,blocked],"fyi":[{"title":{"en":"FYI only"},"evidence_ids":["90:11"]}]}}})
+    count=db.query(cw.CaseAssignment).count()
+    catalog=desk.available_priorities("electoral",user(db,1),db)
+    assert catalog["status"]=="READY"
+    assert len(scan_calls)==2
+    assert len(catalog["priorities"])==2 # deduplicated across periods; FYI excluded
+    first,second=catalog["priorities"]
+    assert first["period_days"]==7 and first["origin"]["date_to"]==scopes[0][0]["date_to"]
+    assert first["sources"][0]["key"]=="90:11" and first["locations"]==["Riau"]
+    assert first["review_required"] is False and first["actions"]==card["actions"]
+    assert second["review_required"] is True and second["sources"]==[]
+    assert desk.prepare_preview(desk.PreparePreview(origin=second["origin"]),user(db,1),db)["blocked_reason"]=="NO_REVIEWED_EVIDENCE"
+    with pytest.raises(HTTPException) as exc:
+        prepare(db,origin=second["origin"],evidence_keys=[],send=False)
+    assert exc.value.status_code==422
+    assert db.query(cw.CaseAssignment).count()==count
+    with pytest.raises(HTTPException) as exc:
+        desk.available_priorities("electoral",user(db,4),db)
+    assert exc.value.status_code==403
+    # Stale output must not be displayed as current.
+    monkeypatch.setattr(ea,"state",lambda *a,**kw:{"status":"UPDATED_DATA","result":None})
+    assert desk.available_priorities("electoral",user(db,1),db)=={"priorities":[],"status":"REFRESH_REQUIRED"}
+    provincial={"geographic_scope":"Province","province":"Bali"}
+    row=desk._catalog_row(provincial,desk.PriorityOrigin(domain="electoral",signature="a"*64),"Test","",[],"",1,first["sources"],7)
+    assert row["scope_blocked"] and not row["review_required"] and not row["sources"]
+
+
+def test_priority_catalog_candidate_multiple_periods_and_review_required(db,monkeypatch):
+    from app import candidate_intelligence_landscape as ci
+    from datetime import datetime
+    item={"id":"priority-1","title_en":"Candidate priority","title_id":"Prioritas kandidat","evidence_ids":["11"],"action_en":"Verify original post","action_id":"Verifikasi unggahan"}
+    row=SimpleNamespace(updated_at=datetime(2026,12,24),result_json=json.dumps({"version":ci.VERSION,"headline_en":"Test","headline_id":"Test","summary_en":"Test","summary_id":"Test","briefing_evidence_ids":["11"],"priorities":[item]}))
+    monkeypatch.setattr(ci,"_scope",lambda db,p,data:([],{"period_days":data["period_days"]},str(data["period_days"])))
+    monkeypatch.setattr(ci,"_get_row",lambda db,p,key:(row,None) if key=="90" else (None,None))
+    calls=[]
+    def sources(db,p,origin,keys,*,list_eligible=False,catalog=False):
+        calls.append((origin.period_days,list_eligible,catalog))
+        return [],{"title_en":item["title_en"]},{}
+    monkeypatch.setattr(desk,"_candidate_sources",sources)
+    response=desk.available_priorities("candidate",user(db,1),db)
+    assert calls==[(90,True,True)]
+    assert response["status"]=="READY" and len(response["priorities"])==1
+    action=response["priorities"][0]
+    assert action["origin"]["period_days"]==90 and action["review_required"] and not action["sources"]
+    assert action["actions"][0]["en"]=="Verify original post"
+    assert db.query(cw.CaseAssignment).count()==0

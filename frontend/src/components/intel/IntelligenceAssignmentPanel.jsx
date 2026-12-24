@@ -12,7 +12,7 @@ function Field({label,required,children}){
 function safeSourceUrl(value){
  try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.href:''}catch{return ''}
 }
-export default function IntelligenceAssignmentPanel({target,language='en',onClose}){
+export default function IntelligenceAssignmentPanel({target,language='en',onClose,fromCaseManagement=false,onSaved,onViewCase}){
  const T=(en,id)=>language==='id'?id:en;
  const [preview,setPreview]=useState(null),[v,setV]=useState(()=>({title:'',department:'',assignee_id:null,due_date:wibDay(),priority:'No priority',objective:''})),[error,setError]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[success,setSuccess]=useState(null),[attempt,setAttempt]=useState(0),[showEvidence,setShowEvidence]=useState(false);
  const pending=useRef(false),mounted=useRef(true);
@@ -40,7 +40,7 @@ export default function IntelligenceAssignmentPanel({target,language='en',onClos
    const res=await caseDeskRequest('/desk/cases','POST',assignmentPayload(target.origin,preview,v,send));
    if(!Number.isInteger(res.case_id)||res.case_id<=0)throw Error('Case Management did not confirm the assignment.');
    window.dispatchEvent(new Event(DESK_LINKS_CHANGED));
-   if(mounted.current)setSuccess({caseId:res.case_id,reference:caseReference({id:res.case_id,created_at:res.created_at}),existing:res.existing===true,send});
+   if(mounted.current){setSuccess({caseId:res.case_id,reference:caseReference({id:res.case_id,created_at:res.created_at}),existing:res.existing===true,send});onSaved?.(res.case_id)}
   }catch(e){if(mounted.current)setError(e.message)}
   finally{pending.current=false;if(mounted.current)setBusy(false)}
  }
@@ -49,7 +49,7 @@ export default function IntelligenceAssignmentPanel({target,language='en',onClos
   <DialogPrimitive.Portal>
    <DialogPrimitive.Overlay className="ia-overlay"/>
    <DialogPrimitive.Content className="ia-drawer" onEscapeKeyDown={e=>{if(pending.current)e.preventDefault()}} onPointerDownOutside={e=>e.preventDefault()} onOpenAutoFocus={e=>e.preventDefault()}>
-    <div className="ia-top"><button type="button" onClick={close} disabled={busy}><ChevronLeft size={16}/>{T('Back to Intelligence','Kembali ke Intelijen')}</button></div>
+    <div className="ia-top"><button type="button" onClick={close} disabled={busy}><ChevronLeft size={16}/>{fromCaseManagement?T('Back to board','Kembali ke papan'):T('Back to Intelligence','Kembali ke Intelijen')}</button></div>
     <div className="ia-scroll">
      <DraftReference reference={success?success.reference:T('New draft','Draf baru')} domain={target.domainLabel} badge={!success?{label:T('Incomplete','Belum lengkap'),tone:'gray'}:null} onDiscard={!success?close:undefined} busy={busy} discardLabel={T('Discard draft','Buang draf')}/>
      <DialogPrimitive.Title className="ia-title">{heading}</DialogPrimitive.Title>
@@ -83,7 +83,7 @@ export default function IntelligenceAssignmentPanel({target,language='en',onClos
      </>}
     </div>
     <footer className="ia-footer">
-     {success?<><button type="button" className="ia-secondary" onClick={close}>{T('Stay here','Tetap di sini')}</button><Link to={'/case-management?case_id='+success.caseId} className="ia-primary">{T('Go to Case Management','Buka Manajemen Kasus')}<ArrowRight size={15}/></Link></>:<>
+     {success?<><button type="button" className="ia-secondary" onClick={close}>{fromCaseManagement?T('Back to board','Kembali ke papan'):T('Stay here','Tetap di sini')}</button>{fromCaseManagement&&onViewCase?<button type="button" className="ia-primary" onClick={()=>onViewCase(success.caseId)}>{T('View case','Lihat kasus')}<ArrowRight size={15}/></button>:<Link to={'/case-management?case_id='+success.caseId} className="ia-primary">{T('Go to Case Management','Buka Manajemen Kasus')}<ArrowRight size={15}/></Link>}</>:<>
       <button type="button" className="ia-secondary" disabled={!canPersist||busy||!!invalidDate} onClick={()=>persist(false)}>{T('Save draft','Simpan draf')}</button>
       <button type="button" className="ia-primary" disabled={!ready||busy} onClick={()=>persist(true)}>{busy?<Loader2 size={15} className="animate-spin"/>:<ChevronRight size={16}/>} {T('Send','Kirim')}</button>
      </>}

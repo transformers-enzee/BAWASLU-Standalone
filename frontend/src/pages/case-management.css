@@ -219,3 +219,27 @@
  .cm-page.has-detail .cm-filters.cm-filters-cc{grid-template-columns:minmax(0,1.65fr) minmax(0,.85fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.95fr)}
  .cm-page.has-detail .cm-filters .cm-search,.cm-page.has-detail .cm-filters select{width:100%;min-width:0;max-width:none}
 }
+
+/* New assignment: one compact, independently scrollable grouped catalog. */
+.cm-prepare-dialog{width:min(650px,calc(100vw - 24px))!important;max-height:calc(100dvh - 32px)}
+.cm-prepare-dialog .cm-dialog-head{padding:20px 21px}
+.cm-prepare-dialog>button.absolute{border:1px solid #d4dadc;border-radius:7px;display:grid;place-items:center;width:33px;height:33px;top:14px;right:17px;opacity:1}
+.cm-prepare-body{padding:17px 20px;gap:16px}
+.cm-prepare-group{min-width:0}
+.cm-prepare-group h3{font-size:13px;font-weight:750;color:#801b24;margin:0 0 6px}
+.cm-prepare-rows{border:1px solid #d3d7d9;border-radius:8px;background:#fff}
+.cm-prepare-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border-bottom:1px solid #dfe2e4}
+.cm-prepare-row:last-child{border-bottom:0}
+.cm-prepare-row-info{min-width:0;flex:1}
+.cm-prepare-row-info>strong{display:block;font-size:13px;font-weight:700;color:#24313a;line-height:1.35;overflow-wrap:anywhere}
+.cm-prepare-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;font-size:11px;color:#677580;margin-top:5px}
+.cm-prepare-meta>span{display:inline-flex;align-items:center;gap:3px}
+.cm-prepare-meta svg{color:#9c4750;flex:none}
+.cm-prepare-meta .cm-prepare-review{color:#946a2c;font-weight:600}
+.cm-prepare-period{font-size:10px;color:#71808b}
+.cm-prepare-button{border:1px solid #c9a9ad;color:#801b24;background:#fff;min-height:33px;padding:7px 10px;font-size:12px;flex:none}
+.cm-prepare-button:hover:not(:disabled){background:#fbf0f1}
+.cm-prepare-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border:1px solid #e1e4e6;border-radius:7px;background:#fafafa;padding:11px 12px;font-size:12px;color:#63727d}
+.cm-prepare-empty .cm-link{display:inline-flex;align-items:center;gap:3px}
+.cm-prepare-foot{justify-content:flex-end}
+@media(max-width:540px){.cm-prepare-body{padding:14px}.cm-prepare-row{padding:10px;gap:7px}.cm-prepare-meta{gap:3px 7px}.cm-prepare-button{padding:7px}}

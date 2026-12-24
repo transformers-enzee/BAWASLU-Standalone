@@ -83,3 +83,16 @@ assert.ok(layoutCss.includes('grid-template-columns:repeat(4,minmax(218px,1fr))'
 assert.ok(layoutCss.includes('#workspace-main-content:has(>.cm-page)'));
 assert.ok(root.includes('detail?.managed&&options')&&root.includes('<LegacyCaseDetail'));
 console.log('PASS full-width board, page-level split details, role-specific stage filter and board/list layout');
+
+// Catalog displays all three independent groups, including review-required
+// cards; selecting Prepare only mounts the shared read-only assignment drawer.
+const picker=layoutPage.slice(layoutPage.indexOf('function PreparePicker('),layoutPage.indexOf('function CaseList('));
+assert.ok(picker.includes('for(const [domain] of DOMAINS)')&&picker.includes('DOMAINS.map'));
+assert.ok(picker.includes('cm-prepare-group')&&picker.includes('cm-prepare-row')&&picker.includes('Review required'));
+assert.ok(picker.includes("'/desk/priorities/'+domain")&&!picker.includes("'/desk/cases'"));
+assert.ok(picker.includes('No saved Priority Actions')&&picker.includes('Saved intelligence needs to be refreshed'));
+assert.ok(!picker.includes('cm-source-tabs')&&!picker.includes('default reporting period'));
+const prepareFlow=layoutPage.slice(layoutPage.indexOf('const prepare=useCallback('),layoutPage.indexOf('const handoffRef='));
+assert.ok(prepareFlow.includes('setAssignmentTarget(')&&!prepareFlow.includes("'/desk/cases'"));
+assert.ok(layoutPage.includes('<IntelligenceAssignmentPanel target={assignmentTarget}')&&panel.includes('fromCaseManagement')&&panel.includes('onViewCase(success.caseId)'));
+console.log('PASS grouped priority catalog, review-required preview, deferred assignment creation and board return');

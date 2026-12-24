@@ -12,7 +12,7 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "1028f745fef087160cebcbd730c65b22d9aa8326",
+    "backend/app/ai6/ai5_replica.py": "ca994f3cd4d80cc9d998d091f492f592cdf77f3d",
     "backend/app/ai6/chat.py": "9463b793b2039eed6c91a0ae2e8a1c8aa93f1f0d",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
@@ -25,7 +25,7 @@
     "backend/app/ai6/procedure.py": "561a42cd5d00aaaf0107406bb80232035df95618",
     "backend/app/ai6/plenary_recovery.py": "d90ebf73d053558647341996929846b6d67aa3e8",
     "backend/app/ai6/legal.py": "5ecaf3c57e7a2c226ab1a9090c6c372942b8f3a8",
-    "backend/app/ai6/recovery.py": "4631e1a30bac1a0c7802eab19bbcd52c43105c31",
+    "backend/app/ai6/recovery.py": "3e7c460c5c7c077c25ee9da89777f85ba9007de0",
     "backend/app/ai5/engine.py": "08dfc3ff9ee0fce7aecaa114963aa0062c6eb12d",
     "backend/app/ai5/web.py": "50117b4e9a514e1b727752636564dbb3882ed572",
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
@@ -50,7 +50,7 @@
     "Knowledge Depository document retrieval and PDF-first PDF+WWW fusion are NOT yet wired into the authenticated AI6 chat.",
     "Independent source-review outages may produce SOURCE_BOUNDED_PRIMARY_UNAUDITED; it is NOT a verification pass.",
     "AI5-model snapshot alone cannot guarantee deterministic model outputs or future provider behavior.",
-    "New general follow-up and freshness refinement is QA-only; answer consistency in live staging remains unverified."
+    "New general-source failure-recovery refinement is QA-only: no offline test can guarantee every future live external source is readable or that a third-party claim is true."
   ],
   "acceptance_required": [
     "QA-04 full Bawaslu procedure: accurate and sourced first and later plenary, final real-case outcome.",
@@ -63,36 +63,36 @@
     "Real staging manual QA before explicit baseline approval."
   ],
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
-  "next_step": "Complete offline multi-topic and full-backend regression; require explicit user approval before any new GHCR publication or Render deployment.",
+  "next_step": "Run full offline QA and inspect evidence-fallback behavior; publish only with explicit approval, deploy only with separate permission.",
   "last_protected_refinement": {
     "status": "QA_ONLY_PENDING_LIVE_ACCEPTANCE",
-    "authorization": "User explicitly approved scoped AI6 general context-awareness and verified-source continuity refinement. No Docker publication or Render deployment authorized.",
-    "previous_staging_source_commit": "f4fd1842e7e837d69ce2ae38494478e011fbbaf0",
-    "previous_published_release_commit": "e35b74007479e0278917748280eddd1165901d26",
-    "previous_immutable_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:26e032a9d26745d8149e24a1871d2647ec4b2bde8f773afa4760c9b4b61ec180",
+    "authorization": "User explicitly requested permanent general AI6 evidence recovery fix; scope limited to AI6 failed-source-audit salvage and literal READ excerpt recovery, never skipping citation support checks.",
+    "previous_staging_source_commit": "109ffc2fc6f54b9f849ce82c57996f39c48d92cc",
+    "previous_published_release_commit": "762b3770623ca6e8d6e2130db5f3cdc265cae17c",
+    "previous_immutable_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:e805871c8232da0b0c371dec5fff74bb0a1abb639a2ebb0e5002a7454f7a529f",
     "affected_components": [
-      "AI6-only public follow-up topic matching",
-      "AI6-only owner-authorized READ-source continuity",
-      "AI6-only prior-source freshness gate"
+      "AI6 only: preserve source-audited retained claims after a failed complete rewrite",
+      "AI6 only: generic, short, exact READ-source excerpt fallback with topical matching and explicit unaudited status"
     ],
     "explicitly_unchanged": [
       "AI5",
       "DANIA AI",
-      "frozen AI5 brain system prompt",
-      "AI6 model selection and synthesis",
-      "AI6 persistent history and permissions",
+      "AI6 prompt snapshot",
+      "AI6 source retrieval and claim auditor",
+      "AI6 context-aware history and permissions",
       "frontend",
       "Dockerfile",
-      "general WWW source retrieval"
+      "database schema"
     ],
     "qa_required": [
-      "EN-ID-MY explicit deictic follow-up recognition across topics",
-      "Immediate owner-scoped READ public evidence only",
-      "No stale source reuse for latest/current requests",
-      "Independent topic and geography switch isolation",
-      "QA04/QA04B and QA05 legal source continuity",
-      "Full AI5/DANIA regression and frontend contract",
-      "Live staging manual QA before answer-quality approval"
+      "QA06 + QA06B with live source verification and credible examples",
+      "Multiple unrelated questions and EN-ID-MY language",
+      "Salvaged claims must pass an independent re-audit",
+      "Direct-read fallback never promoted as independent verification",
+      "No source title or source count as evidence",
+      "No private/unread/invalid citations",
+      "Regression isolation and full backend AI5/DANIA protection",
+      "Explicit user approval before any Docker publication or Render deployment"
     ],
     "publish_or_deploy_authorized": false
   }

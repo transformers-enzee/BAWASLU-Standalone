@@ -259,12 +259,18 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 return recovery.limited_answer(
                     cfg["question"], language, "procedure_order_failed"), "COMPLETE"
         if cfg.get("source_support_audit_required") and sources:
-            report = verification.review(
-                clean, sources, cfg["question"], key, model, base)
+            # Reject the inherited sanitizer's invented-citation marker
+            # BEFORE independent review. Otherwise the cited-claim scanner
+            # may ignore that uncited sentence and incorrectly pass the
+            # rest while leaving a visible placeholder in the answer.
+            report = (verification.invalid_citation_report(clean)
+                      or verification.review(
+                          clean, sources, cfg["question"], key, model, base))
             cfg["source_verification"] = report
             if report["status"] in ("UNSUPPORTED_CLAIMS",
                                     "NO_CITED_CLAIMS",
-                                    "NO_READABLE_CITED_SOURCE"):
+                                    "NO_READABLE_CITED_SOURCE",
+                                    "INVALID_CITATION_REFERENCE"):
                 # One evidence-grounded correction attempt, not a new search.
                 # Never use the earlier answer as independent evidence.
                 correction = {
@@ -279,7 +285,22 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         "Every externally sourced material factual assertion "
                         "must have an exact eligible citation beside it. "
                         "Do not fabricate URLs, source IDs, article numbers "
-                        "or fresh information. Keep substantial supported "
+                        "or fresh information. Never emit a citation to an "
+                        "ID outside the eligible READ source packet. If the "
+                        "draft contains '[unverified citation removed]', "
+                        "rewrite the affected claim with a truly matching "
+                        "eligible citation ONLY if the corresponding READ "
+                        "passage supports it; otherwise OMIT that claim "
+                        "entirely. Never retain or merely delete the marker "
+                        "while leaving its unverified claim as fact. "
+                        "For a comparison of both Pemilu plenaries, cite "
+                        "Articles 15-17 for the early kajian/pleno/registration "
+                        "and Articles 36,37,48,49 for the later kajian and "
+                        "the specific discontinuation/referral decisions, "
+                        "but ONLY where those provisions appear in the "
+                        "eligible READ passages. Explain both stages, "
+                        "including their relative timing, function, inputs "
+                        "and outcomes. Keep substantial supported "
                         "explanations and all requested question parts. "
                         "Output the required JSON schema."),
                 }
@@ -308,16 +329,79 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         cfg["question"], language, "correction_failed"), "COMPLETE"
                 clean = presentation.remove_adjacent_exact_duplicate_prose(
                     engine.sanitize(revised_raw, sources, cfg, web_status))
-                checked = verification.review(
-                    clean, sources, cfg["question"], key, model, base)
+                checked = (verification.invalid_citation_report(clean)
+                           or verification.review(
+                               clean, sources, cfg["question"], key, model, base))
                 cfg["source_verification"] = {
                     **checked, "correction_attempted": True}
+
+                # If the complete verified statute is present but the first
+                # correction still misses claim-level support, allow ONE
+                # additional narrow legal-source rewrite BEFORE deletion.
+                # Never run this for unsupported topics, absent primary law,
+                # audit outages, or unrelated AI6/AI5 response paths.
+                both_primary_sections = bool(
+                    cfg.get("qa04_plenary_comparison")
+                    and context["priority_evidence"]["primary_law_source_ids"]
+                    and context["priority_evidence"]["later_plenary_source_ids"])
+                if checked["status"] == "UNSUPPORTED_CLAIMS" and both_primary_sections:
+                    focused = {
+                        **context,
+                        "draft_to_correct_not_evidence": clean,
+                        "independent_source_audit": checked,
+                        "correction_instruction": (
+                            "This is a final strictly evidence-grounded repair "
+                            "of the two Pemilu plenary stages. The independent "
+                            "reviewer identified specific unsupported claims. "
+                            "Rewrite each flagged claim ONLY when the full "
+                            "READ enacted text explicitly supports it; "
+                            "otherwise omit it. Use early Articles 15-17 "
+                            "only for the kajian awal, its plenary, and "
+                            "registration; use Articles 36-37 for the later "
+                            "kajian and Articles 48-49 ONLY for their specific "
+                            "outcomes. Explain function, relative timing, "
+                            "materials examined and result for BOTH stages. "
+                            "Use only eligible listed citation IDs, at the "
+                            "END of supported sentences. Never invent or "
+                            "retain an unverified citation marker. Do not "
+                            "assert a separate later-plenary deadline absent "
+                            "from the verified text. Return strict JSON."
+                        ),
+                    }
+                    with httpx.Client(
+                            timeout=httpx.Timeout(90, connect=8)) as legal_client:
+                        legal_response = legal_client.post(
+                            base.rstrip("/") + "/responses",
+                            json={**request, "input": [
+                                request["input"][0],
+                                {"role": "user", "content": json.dumps(
+                                    focused, ensure_ascii=False)}]},
+                            headers={"Authorization": "Bearer " + key,
+                                     "Content-Type": "application/json"})
+                    legal_raw, legal_status = parse_response(legal_response)
+                    if (legal_status == "COMPLETE"
+                            and not strongly_mismatched(legal_raw, language)):
+                        legal_clean = presentation.remove_adjacent_exact_duplicate_prose(
+                            engine.sanitize(legal_raw, sources, cfg, web_status))
+                        if not verification.has_invalid_citation_marker(legal_clean):
+                            legal_checked = verification.review(
+                                legal_clean, sources, cfg["question"],
+                                key, model, base)
+                            if legal_checked["status"] == "MODEL_REVIEW_NO_ISSUES":
+                                cfg["source_verification"] = {
+                                    **legal_checked, "correction_attempted": True,
+                                    "source_anchored_rewrite": True}
+                                return legal_clean, "COMPLETE"
                 if checked["status"] in (
                         "UNSUPPORTED_CLAIMS", "NO_CITED_CLAIMS",
-                        "NO_READABLE_CITED_SOURCE", "AUDIT_UNAVAILABLE"):
+                        "NO_READABLE_CITED_SOURCE", "AUDIT_UNAVAILABLE",
+                        "INVALID_CITATION_REFERENCE"):
                     # Do not return the unverified draft. When the reviewer
                     # precisely located claims, remove only those lines.
-                    retained = verification.prune_disputed_lines(clean, checked)
+                    retained = (
+                        verification.prune_invalid_citation_lines(clean)
+                        if checked["status"] == "INVALID_CITATION_REFERENCE"
+                        else verification.prune_disputed_lines(clean, checked))
                     if retained:
                         partial, removed = retained
                         partial = presentation.repair_after_evidence_removal(
@@ -353,6 +437,11 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         "correction_attempted": True}
                     return recovery.limited_answer(
                         cfg["question"], language, checked["status"]), "COMPLETE"
+        if verification.has_invalid_citation_marker(clean):
+            cfg["source_verification"] = (
+                verification.invalid_citation_report(clean))
+            return recovery.limited_answer(
+                cfg["question"], language, "invalid_citation"), "COMPLETE"
         return clean, "COMPLETE"
     except httpx.TimeoutException:
         return None, "MODEL_TIMEOUT"

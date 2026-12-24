@@ -409,7 +409,7 @@ console.log('PASS staging intelligence panel outlines with retained map and over
 
 const periodGeneration=readFileSync(new URL('../src/lib/electoralPeriodGeneration.mjs',import.meta.url),'utf8');
 assert.ok(electoralWorkspace.includes('generateElectoralBriefing')&&periodGeneration.includes('signature:ai.signature')&&electoralWorkspace.includes('generated.output.overview.paragraph1'));
-assert.ok(electoralWorkspace.includes('generatedDrawer')&&electoralWorkspace.includes('Continue to Prepare Assignment')&&electoralWorkspace.includes('caseDeskDraft:makeDeskHandoff'));
+assert.ok(electoralWorkspace.includes('generatedDrawer')&&electoralWorkspace.includes('signature={ai?.signature} selection={scopedParams}')&&generatedPriority.includes('IntelligenceAssignmentPanel'));
 console.log('PASS bilingual manual generation, two-by-two grid, recommendation popover and evidence handoff');
 assert.ok(electoralWorkspace.includes("ai?.status==='BUSY'")&&electoralWorkspace.includes("ai?.status==='COOLDOWN'")&&electoralWorkspace.includes("ai?.status==='DAILY_LIMIT'"));
 assert.ok(periodGeneration.includes('error?.data?.detail?.code')&&electoralWorkspace.includes('PROVIDER_LIMIT:')&&electoralWorkspace.includes('OUTPUT_VALIDATION:'));
@@ -520,7 +520,7 @@ for(const change of [{visible:false},{ready:false},{active:true},{access:{}},{at
 assert.notEqual(autoClassificationKey({...autoContext,attempted:new Set([autoKey]),classification:{...autoStatus,signature:'b'.repeat(64),pending_records:5}}),null);
 assert.notEqual(topicClassificationKey({id:'admin-2'},autoStatus),autoKey);
 assert.ok(feedbackPage.includes('Public Feedback Landscape')&&feedbackPage.includes('Priority intelligence & actions')&&feedbackPage.includes('leading-relaxed text-left text-slate-800')&&feedbackPage.includes('rep-overview-prose'));
-assert.ok(!feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('caseDeskDraft:deskDraft')&&feedbackPage.includes('Choose reviewed evidence, then continue to Case Management.'));
+assert.ok(!feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('signature={ai?.signature} selection={scopedParams}')&&generatedPriority.includes('IntelligenceAssignmentPanel'));
 assert.ok(feedbackPage.includes('retainOnRefresh:true')&&feedbackPage.includes('shouldRefreshOnReturn')&&feedbackPage.includes('main.settledReload??reload'));
 console.log('PASS authorized BAWASLU feedback projection UI, treemap, sentiment, bilingual briefing and evidence selection and Case Management handoff');
 

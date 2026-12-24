@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {Link,useOutletContext} from 'react-router-dom';
-import {CASE_STAGES,caseDeskRequest,exactOriginMatch} from '@/lib/caseDesk.mjs';
+import IntelligenceAssignmentPanel from './IntelligenceAssignmentPanel';
+import {CASE_STAGES,caseDeskRequest,exactOriginMatch,priorityOrigin,DESK_LINKS_CHANGED} from '@/lib/caseDesk.mjs';
 import {FileSearch,ChevronRight,MapPin,ClipboardList,ChevronDown,X} from 'lucide-react';
 import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
 import {groupTitle} from './CommandCentreLive';
@@ -99,31 +100,36 @@ function Card({card,language,evidence,priority,onEvidence,onRelated,perspective,
  </article>;
 }
 
-export default function ElectoralGeneratedPriority({generated,language,onEvidence,onRelated,status,perspective="electoral",landscape,canPrepareAssignment=false}){
+export default function ElectoralGeneratedPriority({generated,language,onEvidence,signature,selection,status,perspective="electoral",landscape,canPrepareAssignment=false}){
  const lang=language==='id'?'id':'en',T=(en,id)=>lang==='id'?id:en;
  const {access}=useOutletContext()||{};
- const [linkState,setLinkState]=useState({accessId:null,links:[]});
+ const [linkState,setLinkState]=useState({accessId:null,links:[]}),[assignment,setAssignment]=useState(null);
+ const scopeKey=JSON.stringify([access?.id,signature,selection]);
+ const activeAssignment=assignment?.scopeKey===scopeKey&&canPrepareAssignment?assignment:null;
+ const onRelated=card=>{const index=(generated?.output?.priorities||[]).indexOf(card);if(canPrepareAssignment&&signature&&index>=0)setAssignment({scopeKey,origin:priorityOrigin(perspective,signature,index,selection),title:card.title[lang],domainLabel:perspective==='reputation'?T('Reputation Intelligence','Intelijen Reputasi'):T('Electoral Intelligence','Intelijen Pemilu')})};
+ const assignmentPanel=activeAssignment&&<IntelligenceAssignmentPanel target={activeAssignment} language={lang} onClose={()=>setAssignment(null)}/>;
  useEffect(()=>{
   if(!generated||!access?.permissions?.view_intelligence)return;
   const ctl=new AbortController();
-  const refresh=()=>caseDeskRequest('/desk/links','GET',null,ctl.signal).then(d=>{if(!ctl.signal.aborted)setLinkState({accessId:access.id,links:d.links||[]})}).catch(()=>{if(!ctl.signal.aborted)setLinkState({accessId:access.id,links:[]})});
-  refresh();
+  let seq=0;
+  const refresh=()=>{const n=++seq;return caseDeskRequest('/desk/links','GET',null,ctl.signal).then(d=>{if(!ctl.signal.aborted&&n===seq)setLinkState({accessId:access.id,links:d.links||[]})}).catch(()=>{if(!ctl.signal.aborted&&n===seq)setLinkState(old=>old.accessId===access.id?old:{accessId:access.id,links:[]})})};
+  refresh();window.addEventListener(DESK_LINKS_CHANGED,refresh);
   const visible=()=>{if(document.visibilityState==='visible')refresh()};
   document.addEventListener('visibilitychange',visible);window.addEventListener('focus',visible);
-  return()=>{ctl.abort();document.removeEventListener('visibilitychange',visible);window.removeEventListener('focus',visible)};
+  return()=>{ctl.abort();window.removeEventListener(DESK_LINKS_CHANGED,refresh);document.removeEventListener('visibilitychange',visible);window.removeEventListener('focus',visible)};
  },[generated,access?.id,access?.permissions?.view_intelligence]);
  const linkFor=card=>linkState.accessId===access?.id?linkState.links.filter(l=>exactOriginMatch(l.origin,perspective,card)).sort((a,b)=>Number(a.stage==='RESOLVED')-Number(b.stage==='RESOLVED')||b.case_id-a.case_id)[0]:undefined;
  if(!generated)return <p role="status" className={panel+' p-4 text-sm text-slate-600'}>{status}</p>;
  const {output,evidence}=generated;
  const priorities=output.priorities||[],fyi=output.fyi||[];
- if(perspective==='reputation')return priorities.length?<div className="grid gap-3 lg:grid-cols-2" data-testid="bawaslu-generated-grid">{priorities.map((card,i)=><Card key={card.priority_action_id||i} card={card} language={lang} evidence={evidence} priority onEvidence={onEvidence} onRelated={onRelated} perspective={perspective} landscape={landscape} canPrepareAssignment={canPrepareAssignment} linkedCase={linkFor(card)}/>)}</div>:<p className="text-sm text-slate-600">{T('No supported institutional priority in this selection.','Tidak ada prioritas institusional yang didukung bukti pada pilihan ini.')}</p>;
+ if(perspective==='reputation')return <>{priorities.length?<div className="grid gap-3 lg:grid-cols-2" data-testid="bawaslu-generated-grid">{priorities.map((card,i)=><Card key={card.priority_action_id||i} card={card} language={lang} evidence={evidence} priority onEvidence={onEvidence} onRelated={onRelated} perspective={perspective} landscape={landscape} canPrepareAssignment={canPrepareAssignment} linkedCase={linkFor(card)}/>)}</div>:<p className="text-sm text-slate-600">{T('No supported institutional priority in this selection.','Tidak ada prioritas institusional yang didukung bukti pada pilihan ini.')}</p>}{assignmentPanel}</>;
 
  // Empty slots report the real absence of supported intelligence; never
  // supply example cards or re-label generic discussion as a violation.
- return <div className="grid gap-3 lg:grid-cols-2" data-testid="electoral-generated-grid">
+ return <><div className="grid gap-3 lg:grid-cols-2" data-testid="electoral-generated-grid">
    {Array.from({length:3},(_,i)=>priorities[i]?<Card key={i} card={priorities[i]} language={lang} evidence={evidence} priority onEvidence={onEvidence} onRelated={onRelated} perspective={perspective} expectedCoverage={generated.expected_action_coverage?.[i]} canPrepareAssignment={canPrepareAssignment} linkedCase={linkFor(priorities[i])}/>:<div key={i} className={panel+' p-4 min-h-[100px] flex items-center justify-center text-center text-sm text-slate-500'}>{T('No further supported priority intelligence.','Tidak ada intelijen prioritas tambahan yang didukung bukti.')}</div>)}
    <div className="grid gap-3 content-start lg:grid-rows-2" data-testid="electoral-fyi-stack">
     {Array.from({length:2},(_,i)=>fyi[i]?<Card key={i} card={fyi[i]} language={lang} evidence={evidence} onEvidence={onEvidence}/>:<div key={i} className={panel+' p-4 min-h-[100px] flex items-center justify-center text-center text-sm text-slate-500'}>{T('No further supported information.','Tidak ada informasi tambahan yang didukung bukti.')}</div>)}
    </div>
- </div>;
+ </div>{assignmentPanel}</>;
 }

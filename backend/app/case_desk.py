@@ -187,10 +187,10 @@ def _candidate_sources(db,p,origin,keys,*,list_eligible=False):
     return [mapped[k] for k in sorted(set(keys))],ref,card
 
 
-def _priority_sources(db,p,origin,keys):
+def _priority_sources(db,p,origin,keys,*,list_eligible=False):
     """Resolve the current server-generated card, including current scope and
     officer review. Never trust title, source text, role or evidence IDs sent by UI."""
-    if origin.domain=="candidate": return _candidate_sources(db,p,origin,keys)
+    if origin.domain=="candidate": return _candidate_sources(db,p,origin,keys,list_eligible=list_eligible)
     from .command_centre_reviewed import reviewed_summary
     from .inbox_human_decisions import _electoral_scan_slots
     from .inbox_human_gate import _read_enabled
@@ -214,6 +214,8 @@ def _priority_sources(db,p,origin,keys):
             raise HTTPException(409,"Current priority action unavailable; refresh intelligence")
         card=cards[origin.card_index]
         allowed_ids=set(card["evidence_ids"])
+        if list_eligible:
+            keys=[k for k in dict.fromkeys(card["evidence_ids"]) if (row:=snapshot.evidence.get(k,{})).get("source_stage")=="OFFICER_REVIEWED" and row.get("officer_review") and not row.get("missing_fields")][:24]
         if not keys or not set(keys).issubset(allowed_ids):
             raise HTTPException(422,"Select evidence belonging to the current priority action")
         sources=[]
@@ -294,14 +296,7 @@ def _row(c, meta, report=None):
     return v
 
 
-@router.get("/board")
-def board(user: User=Depends(current_user),db: Session=Depends(get_db),offset:int=0):
-    p=profile(db,user);cw._require(p)
-    if offset<0 or offset>1000000: raise HTTPException(422,"Invalid board offset")
-    rows=desk_query(db,p,user.id).order_by(cw.CaseAssignment.updated_at.desc(),cw.CaseAssignment.id.desc()).offset(offset).limit(301).all()
-    more=len(rows)>300;rows=rows[:300]
-    ids=[c.id for c in rows];metadata=latest_metadata(db,ids);reports=cw._current_report_ids(db,ids)
-    rows=[c for c in rows if desk_visible(c,p,user.id,metadata.get(c.id))]
+def _desk_options(user,db,p):
     opts=cw.options(user,db)
     opts.update(can_create=is_coordinator(p),case_role="coordinator" if is_coordinator(p) else "officer")
     # Only actual members of receiving/approval teams enter the dropdowns.
@@ -310,6 +305,18 @@ def board(user: User=Depends(current_user),db: Session=Depends(get_db),offset:in
         grant=grants.get(o["id"])
         perms=cw._json(grant.permissions_json,{}) if grant else {}
         o.update(can_receive=bool(grant and perms.get("add_intelligence") is True and grant.access_role not in CC_ROLES),can_approve=bool(grant and grant.access_role in CC_ROLES and perms.get("human_validation") is True))
+    return opts
+
+
+@router.get("/board")
+def board(user: User=Depends(current_user),db: Session=Depends(get_db),offset:int=0):
+    p=profile(db,user);cw._require(p)
+    if offset<0 or offset>1000000: raise HTTPException(422,"Invalid board offset")
+    rows=desk_query(db,p,user.id).order_by(cw.CaseAssignment.updated_at.desc(),cw.CaseAssignment.id.desc()).offset(offset).limit(301).all()
+    more=len(rows)>300;rows=rows[:300]
+    ids=[c.id for c in rows];metadata=latest_metadata(db,ids);reports=cw._current_report_ids(db,ids)
+    rows=[c for c in rows if desk_visible(c,p,user.id,metadata.get(c.id))]
+    opts=_desk_options(user,db,p)
     result=[]
     for c in rows:
         m=metadata.get(c.id);r=reports.get(c.id)
@@ -375,6 +382,28 @@ def available_priorities(domain: Literal["electoral","reputation","candidate"],u
                 result.append({"origin":origin.model_dump(),"title":card["title"]["en"],"sources":sources})
         return {"priorities":result}
     finally: _electoral_scan_slots.release()
+
+
+class PreparePreview(BaseModel):
+    origin: PriorityOrigin
+    evidence_keys: list[str] = Field(default_factory=list,max_length=24)
+
+
+@router.post("/prepare-preview")
+def prepare_preview(body: PreparePreview,user: User=Depends(current_user),db: Session=Depends(get_db)):
+    """Read-only preview of the exact, currently authorized priority."""
+    p=profile(db,user);cw._require(p,"add_intelligence");_need(is_coordinator(p),"Only a Case Coordinator can prepare assignments")
+    sources,ref,_=_priority_sources(db,p,body.origin,body.evidence_keys,list_eligible=not body.evidence_keys)
+    opts=_desk_options(user,db,p)
+    if opts["user_scope"]=="PROVINCE":
+        if body.evidence_keys and any(r.get("verified_province")!=opts["user_province"] for r in sources):
+            raise HTTPException(422,"All attached evidence must share the verified receiving province")
+        sources=[r for r in sources if r.get("verified_province")==opts["user_province"]]
+    if not sources:
+        raise HTTPException(422,"No eligible reviewed evidence for your receiving team")
+    return {"options":opts,"title":ref["title_en"],"sources":[
+        {"key":str(r["source_id"]) if body.origin.domain=="candidate" else f'{r["campaign_id"]}:{r["source_id"]}',
+         "title":r.get("title",""),"verified_province":r.get("verified_province","")} for r in sources]}
 
 
 @router.post("/cases")

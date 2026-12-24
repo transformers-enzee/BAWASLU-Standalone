@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {CASE_LANES,CASE_STAGES,STAGE_ACTIONS,caseLanes,caseBadge,canCoordinate,makeDeskHandoff,exactOriginMatch,eligibleOfficers,wibDay} from '../src/lib/caseDesk.mjs';
+import {CASE_LANES,CASE_STAGES,STAGE_ACTIONS,caseLanes,caseBadge,canCoordinate,makeDeskHandoff,exactOriginMatch,eligibleOfficers,wibDay,priorityOrigin,assignmentOfficers,assignmentPayload} from '../src/lib/caseDesk.mjs';
 assert.equal(CASE_LANES.length,4);
 assert.deepEqual(caseLanes(true)[0],['DRAFT',['DRAFT','ASSIGNED']]);
 assert.equal(caseLanes(false)[0][0],'ASSIGNED');
@@ -28,7 +28,27 @@ const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const nav=read('../src/components/intel/AccessNavigation.jsx').split('const operations=[')[1].split('];')[0];
 assert.ok(nav.indexOf("'/case-management'")>nav.indexOf("'/inbox?gate1=1'"));
 assert.ok(read('../src/App.jsx').includes('path="/case-management" element={<CaseManagement/>}'));
-for(const p of ['WorkspaceSamplePages','BawasluIntelligencePage'])assert.ok(read('../src/pages/'+p+'.jsx').includes('caseDeskDraft'));
+for(const p of ['WorkspaceSamplePages','BawasluIntelligencePage']){
+ const page=read('../src/pages/'+p+'.jsx');
+ assert.ok(page.includes('signature={ai?.signature} selection={scopedParams}'));
+ assert.ok(!page.includes('caseDeskDraft:'));
+}
+const panel=read('../src/components/intel/IntelligenceAssignmentPanel.jsx');
+assert.ok(panel.includes("caseDeskRequest('/desk/prepare-preview','POST'")&&panel.includes("caseDeskRequest('/desk/cases','POST'"));
+assert.ok(panel.includes('Draft saved')&&panel.includes('Assignment sent to assigned officer')&&panel.includes('Assignment already exists')&&panel.includes('Go to Case Management')&&panel.includes('Stay here'));
+assert.ok(panel.indexOf('const res=await caseDeskRequest')<panel.indexOf('setSuccess({caseId:res.case_id'));
+assert.ok(panel.includes("to={'/case-management?case_id='+success.caseId}"));
+const candidates=read('../src/components/intel/CandidateIntelligenceLandscape.jsx');
+assert.ok(candidates.includes('openAssignment(item)')&&candidates.includes('IntelligenceAssignmentPanel target={assignmentTarget}')&&!candidates.includes('caseDeskDraft:'));
+const origin=priorityOrigin('reputation','a'.repeat(64),0,{date_from:'2026-12-01',region:'Riau'});
+const preview={options:{user_scope:'NATIONAL',officers:[{id:4,scope:'NATIONAL',can_receive:true},{id:5,scope:'PROVINCE',province:'Riau',can_receive:true},{id:6,scope:'PROVINCE',province:'Bali',can_receive:true},{id:7,scope:'NATIONAL',can_approve:true}]},sources:[{key:'90:11',verified_province:'Riau'}]};
+const values={title:'  Test  ',department:'Pengawasan',assignee_id:5,due_date:'2026-12-26',priority:'Urgent'};
+assert.deepEqual(assignmentOfficers(preview.options,preview.sources).map(x=>x.id),[4,5]);
+assert.deepEqual(assignmentPayload(origin,preview,values,true),{origin,evidence_keys:['90:11'],title:'Test',department:'Pengawasan',assignee_id:5,due_date:'2026-12-26',priority:'Urgent',target_scope:'PROVINCE',target_province:'Riau',send:true});
+assert.equal(assignmentPayload(origin,preview,{...values,assignee_id:null},false).target_scope,'NATIONAL');
+assert.equal(assignmentPayload(origin,preview,{...values,assignee_id:null},false).send,false);
+assert.throws(()=>assignmentPayload(origin,preview,{...values,assignee_id:6},true));
+assert.deepEqual(assignmentOfficers(preview.options,[...preview.sources,{key:'90:12',verified_province:'Bali'}]).map(x=>x.id),[4]);
 assert.ok(read('../src/components/intel/ElectoralGeneratedPriority.jsx').includes("caseDeskRequest('/desk/links'"));
 assert.ok(read('../src/components/intel/CandidateIntelligenceLandscape.jsx').includes("domain:'candidate'"));
 console.log('PASS Kanban lanes, allowed transitions, WIB, assignment handoff, exact source linkage, scope filters and menu route');

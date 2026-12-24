@@ -68,3 +68,21 @@ export async function downloadCaseDocument(caseId,doc){
  if(!r.ok)throw Error('Document unavailable');
  const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download=doc.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
+
+// A saved priority is resolved on the server before any case is created.
+export function priorityOrigin(domain, signature, index, selection){
+ return {domain,signature,card_index:index,date_from:selection?.date_from||null,date_to:selection?.date_to||null,region:selection?.region||'',topic:selection?.topic||''};
+}
+export function assignmentOfficers(options,sources){
+ const province=sources?.[0]?.verified_province;
+ const same=province&&sources.every(x=>x.verified_province===province);
+ return (options?.officers||[]).filter(o=>o.can_receive&&(options.user_scope==='NATIONAL'?(o.scope==='NATIONAL'||(same&&o.scope==='PROVINCE'&&o.province===province)):(same&&o.scope==='PROVINCE'&&o.province===options.user_province&&province===options.user_province)));
+}
+export function assignmentPayload(origin,preview,values,send){
+ const officer=assignmentOfficers(preview.options,preview.sources).find(o=>o.id===values.assignee_id);
+ if(values.assignee_id&&!officer)throw Error('Select an authorized receiving officer.');
+ const target_scope=officer?.scope||preview.options.user_scope;
+ const target_province=target_scope==='PROVINCE'?(officer?.province||preview.options.user_province):'';
+ return {origin,evidence_keys:preview.sources.map(x=>String(x.key)),title:values.title.trim(),department:values.department,assignee_id:officer?.id||null,due_date:values.due_date,priority:values.priority,target_scope,target_province,send};
+}
+export const DESK_LINKS_CHANGED='case-desk-links-changed';

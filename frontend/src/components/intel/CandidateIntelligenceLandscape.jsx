@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
-import {useNavigate,useOutletContext,Link} from 'react-router-dom';
-import {caseDeskRequest,canCoordinate} from '@/lib/caseDesk.mjs';
+import {useOutletContext,Link} from 'react-router-dom';
+import IntelligenceAssignmentPanel from './IntelligenceAssignmentPanel';
+import {caseDeskRequest,canCoordinate,DESK_LINKS_CHANGED} from '@/lib/caseDesk.mjs';
 
 import {ArrowRight,ExternalLink,FileSearch,Search,X} from 'lucide-react';
 import {registry} from '@/components/intel/useIntel';
@@ -109,9 +110,10 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  const [search,setSearch]=useState(''),[status,setStatus]=useState('all'),[platform,setPlatform]=useState('all'),[candidate,setCandidate]=useState('all'),[issue,setIssue]=useState('all'),[sort,setSort]=useState('new'),[page,setPage]=useState(1);
  const [selected,setSelected]=useState([]),[draft,setDraft]=useState(false),[draftText,setDraftText]=useState('');
  const scope={period_days:period,jurisdiction:region,tier};
- const navigate=useNavigate(),{access}=useOutletContext()||{},cc=canCoordinate(access);
+ const {access}=useOutletContext()||{},cc=canCoordinate(access);
+ const [assignmentTarget,setAssignment]=useState(null);
  const [caseLinks,setCaseLinks]=useState([]);
- useEffect(()=>{const ctrl=new AbortController();setCaseLinks([]);if(access?.id)caseDeskRequest('/desk/links','GET',null,ctrl.signal).then(x=>{if(!ctrl.signal.aborted)setCaseLinks(x.links||[])}).catch(()=>{});return()=>ctrl.abort()},[access?.id]);
+ useEffect(()=>{const ctrl=new AbortController();setCaseLinks([]);let seq=0;const refresh=()=>{const n=++seq;if(access?.id)caseDeskRequest('/desk/links','GET',null,ctrl.signal).then(x=>{if(!ctrl.signal.aborted&&n===seq)setCaseLinks(x.links||[])}).catch(()=>{})};refresh();window.addEventListener(DESK_LINKS_CHANGED,refresh);return()=>{ctrl.abort();window.removeEventListener(DESK_LINKS_CHANGED,refresh)}},[access?.id]);
  const linkedCase=item=>item&&caseLinks.find(x=>x.origin?.domain==='candidate'&&x.origin?.priority_id===item.id&&x.origin?.title_en===item.title_en&&JSON.stringify([...(x.origin?.candidate_evidence_ids||[])].map(String).sort())===JSON.stringify([...(item.evidence_ids||[])].map(String).sort()));
  const scopeKey=landscapeScopeKey(scope);
  activeScope.current=scopeKey;
@@ -248,11 +250,17 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
   // Keep the draft consistent with the currently selected verified sources.
   setDraft(false);setDraftText('');
  };
+ const assignmentScope=JSON.stringify([access?.id,scopeKey,result?.generated_at]);
+ const openAssignment=(item,evidenceKeys=[])=>{
+  if(!cc||!item||!result?.generated_at)return;
+  closeDrawer();setDetailId(null);
+  setAssignment({scopeKey:assignmentScope,origin:{domain:'candidate',signature:result.generated_at,priority_id:item.id,...scope},title:field(item,'title'),domainLabel:language==='id'?'Intelijen Kandidat':'Candidate Intelligence',evidenceKeys});
+ };
  const prepareDraft=()=>{
   if(!selected.length||!cc||!currentPriority)return;
-  const sources=selectedSources.filter(x=>x.review_status==='reviewed').map(x=>({key:String(x.id),title:x.text,excerpt:x.text,platform:x.platform,published_at:x.date,source_url:x.url}));
-  if(!sources.length){setDrawerError(language==='id'?'Pilih bukti yang telah ditinjau.':'Select reviewed evidence.');return;}
-  navigate('/case-management',{state:{caseDeskDraft:{accessId:access.id,origin:{domain:'candidate',signature:result.generated_at,priority_id:currentPriority.id,...scope},title:field(currentPriority,'title'),sources}}});
+  const keys=selectedSources.filter(x=>x.review_status==='reviewed').map(x=>String(x.id));
+  if(!keys.length||keys.length>24){setDrawerError(language==='id'?'Pilih 1–24 bukti yang telah ditinjau.':'Select 1–24 reviewed evidence records.');return;}
+  openAssignment(currentPriority,keys);
  };
  return <>
   <section className={box} data-testid="candidate-landscape-briefing">
@@ -302,7 +310,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
         <ExpectedActionCoverage card={item} coverage={coverageFor(item)} language={language} candidateScope/>
        </div>
        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><button type="button" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8a202d]" onClick={()=>setDetailId(item.id)}>{t.more}<ArrowRight size={14}/></button>
-       <div className="flex gap-2"><button type="button" className={secondaryButton} onClick={()=>openEvidence(item.id)}>{t.viewEvidence} ({number(item.evidence_ids?.length||0)})</button>{linkedCase(item)?<Link className={primaryButton} to={'/case-management?case_id='+linkedCase(item).case_id}>{language==='id'?'Lihat Kasus':'View Case'}</Link>:cc&&<button type="button" className={primaryButton} onClick={()=>openEvidence(item.id,true)}>{t.prepare}</button>}</div></div>
+       <div className="flex gap-2"><button type="button" className={secondaryButton} onClick={()=>openEvidence(item.id)}>{t.viewEvidence} ({number(item.evidence_ids?.length||0)})</button>{linkedCase(item)?<Link className={primaryButton} to={'/case-management?case_id='+linkedCase(item).case_id}>{language==='id'?'Lihat Kasus':'View Case'}</Link>:cc&&<button type="button" className={primaryButton} onClick={()=>openAssignment(item)}>{t.prepare}</button>}</div></div>
       </article>)}</div>}
     <p className="text-xs text-slate-500">{t.notices}</p>
    </div>
@@ -318,7 +326,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
       <Detail heading={t.steps}><ol className="list-decimal space-y-1 pl-5">{(item['supporting_steps_'+(language==='id'?'id':'en')]||[]).map((step,k)=><li key={k}>{step}</li>)}</ol></Detail>
       <p className="text-xs text-slate-500">{t.notices}</p>
      </div>)}
-    <div className="flex gap-2 border-t border-slate-200 p-4"><button type="button" className={secondaryButton} onClick={()=>openEvidence(detailId)}>{t.viewEvidence}</button>{linkedCase(priorities.find(x=>x.id===detailId))?<Link className={primaryButton} to={'/case-management?case_id='+linkedCase(priorities.find(x=>x.id===detailId)).case_id}>{language==='id'?'Lihat Kasus':'View Case'}</Link>:cc&&<button type="button" className={primaryButton} onClick={()=>openEvidence(detailId,true)}>{t.prepare}</button>}</div>
+    <div className="flex gap-2 border-t border-slate-200 p-4"><button type="button" className={secondaryButton} onClick={()=>openEvidence(detailId)}>{t.viewEvidence}</button>{linkedCase(priorities.find(x=>x.id===detailId))?<Link className={primaryButton} to={'/case-management?case_id='+linkedCase(priorities.find(x=>x.id===detailId)).case_id}>{language==='id'?'Lihat Kasus':'View Case'}</Link>:cc&&<button type="button" className={primaryButton} onClick={()=>openAssignment(priorities.find(x=>x.id===detailId))}>{t.prepare}</button>}</div>
    </aside>
   </div>}
   {drawer&&drawerScope.current===scopeKey&&<div className="fixed inset-0 z-[100] flex justify-end bg-[#0e1724]/55" onMouseDown={e=>{if(e.target===e.currentTarget)closeDrawer()}} data-testid="candidate-evidence-overlay">
@@ -375,6 +383,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
     </div>
    </aside>
   </div>}
+  {cc&&assignmentTarget?.scopeKey===assignmentScope&&<IntelligenceAssignmentPanel target={assignmentTarget} language={language} onClose={()=>setAssignment(null)}/>}
  </>;
 }
 

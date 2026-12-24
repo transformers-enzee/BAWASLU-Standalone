@@ -96,14 +96,32 @@ def test_priority_current_signature_and_review_gate(db,monkeypatch):
         monkeypatch.setattr(module,"state",lambda *args,**kwargs:{"status":"CURRENT","result":{"output":{"priorities":[card]}}})
     for domain in ("electoral","reputation"):
         origin={"domain":domain,"signature":sig,"card_index":0}
-        cid=prepare(db,origin=origin,evidence_keys=["90:11"],send=True)["case_id"]
+        before=db.query(cw.CaseAssignment).count()
+        request=desk.PreparePreview(origin=origin)
+        preview=desk.prepare_preview(request,user(db,1),db)
+        assert db.query(cw.CaseAssignment).count()==before
+        assert preview["sources"][0]["key"]=="90:11"
+        assert preview["options"]["can_create"]
+        assert any(o["id"]==4 and o["can_receive"] for o in preview["options"]["officers"])
+        with pytest.raises(HTTPException):
+            desk.prepare_preview(request,user(db,4),db)
+        sent=domain=="electoral"
+        result=prepare(db,origin=origin,evidence_keys=["90:11"],send=sent,**({} if sent else {"title":"","department":"","assignee_id":None,"due_date":""}))
+        cid=result["case_id"]
+        assert not result["existing"]
         links=desk.links(user(db,1),db)["links"]
-        assert any(l["case_id"]==cid and l["origin"]["domain"]==domain and l["stage"]=="ASSIGNED" for l in links)
-        assert prepare(db,origin=origin,evidence_keys=["90:11"])["case_id"]==cid
+        assert any(l["case_id"]==cid and l["origin"]["domain"]==domain and l["stage"]==("ASSIGNED" if sent else "DRAFT") for l in links)
+        officer_ids=[c["id"] for c in desk.board(user(db,4),db)["cases"]]
+        assert (cid in officer_ids)==sent
+        duplicate=prepare(db,origin=origin,evidence_keys=["90:11"])
+        assert duplicate=={"case_id":cid,"existing":True}
     with pytest.raises(HTTPException) as exc:
         prepare(db,origin={"domain":"electoral","signature":"b"*64,"card_index":0},evidence_keys=["90:11"])
     assert exc.value.status_code==409
     snap.evidence["90:11"]["source_stage"]="AI_PRIORITY_REVIEW_REQUIRED"
+    with pytest.raises(HTTPException) as preview_error:
+        desk.prepare_preview(desk.PreparePreview(origin={"domain":"electoral","signature":sig,"card_index":0}),user(db,1),db)
+    assert preview_error.value.status_code==422
     with pytest.raises(HTTPException) as exc:
         prepare(db,origin={"domain":"electoral","signature":sig,"card_index":0},evidence_keys=["90:11"])
     assert exc.value.status_code==422

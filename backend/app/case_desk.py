@@ -180,7 +180,7 @@ def _candidate_sources(db,p,origin,keys,*,list_eligible=False):
             if valid.get("province"): src["verified_province"]=valid["province"]
             mapped[str(rid)]=src;break
     if list_eligible: keys=list(mapped)[:24]
-    if not keys or not set(keys)<=set(mapped): raise HTTPException(422,"Select candidate evidence with a current, complete authorized Human Review")
+    if (not keys and not list_eligible) or not set(keys)<=set(mapped): raise HTTPException(422,"Select candidate evidence with a current, complete authorized Human Review")
     canonical=[f'{x["campaign_id"]}:{x["source_id"]}' for x in mapped.values()]
     ref={"domain":"candidate","title_en":item["title_en"],"evidence_ids":sorted(canonical),"priority_id":item["id"],"candidate_evidence_ids":sorted(str(x) for x in item["evidence_ids"])}
     card={"intelligence":{"en":item.get("finding_en",""),"id":item.get("finding_id","")},"why":item.get("outcome_en",""),"actions":[item.get("action_en",""),*item.get("supporting_steps_en",[])]}
@@ -216,7 +216,7 @@ def _priority_sources(db,p,origin,keys,*,list_eligible=False):
         allowed_ids=set(card["evidence_ids"])
         if list_eligible:
             keys=[k for k in dict.fromkeys(card["evidence_ids"]) if (row:=snapshot.evidence.get(k,{})).get("source_stage")=="OFFICER_REVIEWED" and row.get("officer_review") and not row.get("missing_fields")][:24]
-        if not keys or not set(keys).issubset(allowed_ids):
+        if (not keys and not list_eligible) or not set(keys).issubset(allowed_ids):
             raise HTTPException(422,"Select evidence belonging to the current priority action")
         sources=[]
         for key in sorted(set(keys)):
@@ -395,15 +395,16 @@ def prepare_preview(body: PreparePreview,user: User=Depends(current_user),db: Se
     p=profile(db,user);cw._require(p,"add_intelligence");_need(is_coordinator(p),"Only a Case Coordinator can prepare assignments")
     sources,ref,_=_priority_sources(db,p,body.origin,body.evidence_keys,list_eligible=not body.evidence_keys)
     opts=_desk_options(user,db,p)
+    blocked_reason="NO_REVIEWED_EVIDENCE" if not sources else None
     if opts["user_scope"]=="PROVINCE":
         if body.evidence_keys and any(r.get("verified_province")!=opts["user_province"] for r in sources):
             raise HTTPException(422,"All attached evidence must share the verified receiving province")
         sources=[r for r in sources if r.get("verified_province")==opts["user_province"]]
-    if not sources:
-        raise HTTPException(422,"No eligible reviewed evidence for your receiving team")
-    return {"options":opts,"title":ref["title_en"],"sources":[
+    if not sources and not blocked_reason:
+        blocked_reason="NO_SCOPED_EVIDENCE"
+    return {"options":opts,"title":ref["title_en"],"blocked_reason":blocked_reason,"sources":[
         {"key":str(r["source_id"]) if body.origin.domain=="candidate" else f'{r["campaign_id"]}:{r["source_id"]}',
-         "title":r.get("title",""),"verified_province":r.get("verified_province","")} for r in sources]}
+         "title":r.get("title",""),"verified_province":r.get("verified_province",""),"excerpt":r.get("excerpt",""),"source_url":r.get("source_url","")} for r in sources]}
 
 
 @router.post("/cases")

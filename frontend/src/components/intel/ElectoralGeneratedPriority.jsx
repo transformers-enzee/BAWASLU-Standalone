@@ -106,7 +106,7 @@ export default function ElectoralGeneratedPriority({generated,language,onEvidenc
  const [linkState,setLinkState]=useState({accessId:null,links:[]}),[assignment,setAssignment]=useState(null);
  const scopeKey=JSON.stringify([access?.id,signature,selection]);
  const activeAssignment=assignment?.scopeKey===scopeKey&&canPrepareAssignment?assignment:null;
- const onRelated=card=>{const index=(generated?.output?.priorities||[]).indexOf(card);if(canPrepareAssignment&&signature&&index>=0)setAssignment({scopeKey,origin:priorityOrigin(perspective,signature,index,selection),title:card.title[lang],domainLabel:perspective==='reputation'?T('Reputation Intelligence','Intelijen Reputasi'):T('Electoral Intelligence','Intelijen Pemilu')})};
+ const onRelated=card=>{const index=(generated?.output?.priorities||[]).indexOf(card);if(canPrepareAssignment&&signature&&index>=0)setAssignment({scopeKey,origin:priorityOrigin(perspective,signature,index,selection),title:card.title[lang],actions:(card.actions||[]).map(a=>a[lang]).filter(Boolean),citedCount:(card.evidence_ids||[]).length,priorityId:card.priority_action_id||'',domainLabel:perspective==='reputation'?T('Reputation Intelligence','Intelijen Reputasi'):T('Electoral Intelligence','Intelijen Pemilu')})};
  const assignmentPanel=activeAssignment&&<IntelligenceAssignmentPanel target={activeAssignment} language={lang} onClose={()=>setAssignment(null)}/>;
  useEffect(()=>{
   if(!generated||!access?.permissions?.view_intelligence)return;

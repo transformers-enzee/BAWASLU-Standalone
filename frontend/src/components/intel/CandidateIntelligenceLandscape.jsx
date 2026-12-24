@@ -254,7 +254,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  const openAssignment=(item,evidenceKeys=[])=>{
   if(!cc||!item||!result?.generated_at)return;
   closeDrawer();setDetailId(null);
-  setAssignment({scopeKey:assignmentScope,origin:{domain:'candidate',signature:result.generated_at,priority_id:item.id,...scope},title:field(item,'title'),domainLabel:language==='id'?'Intelijen Kandidat':'Candidate Intelligence',evidenceKeys});
+  setAssignment({scopeKey:assignmentScope,origin:{domain:'candidate',signature:result.generated_at,priority_id:item.id,...scope},title:field(item,'title'),actions:[field(item,'action'),...(item['supporting_steps_'+(language==='id'?'id':'en')]||[])].filter(Boolean),citedCount:(item.evidence_ids||[]).length,priorityId:item.id,domainLabel:language==='id'?'Intelijen Kandidat':'Candidate Intelligence',evidenceKeys});
  };
  const prepareDraft=()=>{
   if(!selected.length||!cc||!currentPriority)return;

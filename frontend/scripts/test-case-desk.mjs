@@ -44,9 +44,14 @@ const origin=priorityOrigin('reputation','a'.repeat(64),0,{date_from:'2026-12-01
 const preview={options:{user_scope:'NATIONAL',officers:[{id:4,scope:'NATIONAL',can_receive:true},{id:5,scope:'PROVINCE',province:'Riau',can_receive:true},{id:6,scope:'PROVINCE',province:'Bali',can_receive:true},{id:7,scope:'NATIONAL',can_approve:true}]},sources:[{key:'90:11',verified_province:'Riau'}]};
 const values={title:'  Test  ',department:'Pengawasan',assignee_id:5,due_date:'2026-12-26',priority:'Urgent'};
 assert.deepEqual(assignmentOfficers(preview.options,preview.sources).map(x=>x.id),[4,5]);
-assert.deepEqual(assignmentPayload(origin,preview,values,true),{origin,evidence_keys:['90:11'],title:'Test',department:'Pengawasan',assignee_id:5,due_date:'2026-12-26',priority:'Urgent',target_scope:'PROVINCE',target_province:'Riau',send:true});
+assert.deepEqual(assignmentPayload(origin,preview,values,true),{origin,evidence_keys:['90:11'],title:'Test',objective:'',department:'Pengawasan',assignee_id:5,due_date:'2026-12-26',priority:'Urgent',target_scope:'PROVINCE',target_province:'Riau',send:true});
 assert.equal(assignmentPayload(origin,preview,{...values,assignee_id:null},false).target_scope,'NATIONAL');
 assert.equal(assignmentPayload(origin,preview,{...values,assignee_id:null},false).send,false);
+assert.equal(assignmentPayload(origin,preview,{...values,objective:'  Note  '},true).objective,'Note');
+assert.deepEqual(assignmentOfficers(preview.options,[]),[]);
+assert.throws(()=>assignmentPayload(origin,{...preview,sources:[],blocked_reason:'NO_REVIEWED_EVIDENCE'},values,false));
+assert.ok(panel.includes('className="ia-drawer"')&&panel.includes('Assignment draft')&&panel.includes('Additional instructions (optional)')&&panel.includes('Recommended actions')&&panel.includes('Select unit first'));
+assert.ok(panel.includes('NO_SCOPED_EVIDENCE')&&panel.includes('!canPersist||busy')&&panel.includes('className="ia-fields"'));
 assert.throws(()=>assignmentPayload(origin,preview,{...values,assignee_id:6},true));
 assert.deepEqual(assignmentOfficers(preview.options,[...preview.sources,{key:'90:12',verified_province:'Bali'}]).map(x=>x.id),[4]);
 assert.ok(read('../src/components/intel/ElectoralGeneratedPriority.jsx').includes("caseDeskRequest('/desk/links'"));

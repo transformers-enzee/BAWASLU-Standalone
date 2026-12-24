@@ -119,9 +119,13 @@ def test_priority_current_signature_and_review_gate(db,monkeypatch):
         prepare(db,origin={"domain":"electoral","signature":"b"*64,"card_index":0},evidence_keys=["90:11"])
     assert exc.value.status_code==409
     snap.evidence["90:11"]["source_stage"]="AI_PRIORITY_REVIEW_REQUIRED"
-    with pytest.raises(HTTPException) as preview_error:
-        desk.prepare_preview(desk.PreparePreview(origin={"domain":"electoral","signature":sig,"card_index":0}),user(db,1),db)
-    assert preview_error.value.status_code==422
+    count=db.query(cw.CaseAssignment).count()
+    blocked=desk.prepare_preview(desk.PreparePreview(origin={"domain":"electoral","signature":sig,"card_index":0}),user(db,1),db)
+    assert blocked["sources"]==[] and blocked["blocked_reason"]=="NO_REVIEWED_EVIDENCE"
+    assert blocked["options"]["can_create"] and db.query(cw.CaseAssignment).count()==count
+    with pytest.raises(HTTPException) as empty_error:
+        prepare(db,origin={"domain":"electoral","signature":sig,"card_index":0},evidence_keys=[],send=False)
+    assert empty_error.value.status_code==422
     with pytest.raises(HTTPException) as exc:
         prepare(db,origin={"domain":"electoral","signature":sig,"card_index":0},evidence_keys=["90:11"])
     assert exc.value.status_code==422

@@ -316,3 +316,105 @@ def test_qa04b_authenticated_followup_keeps_previous_primary_law(
     assert out["ai6_qa04_retrieval"]["later_plenary_pdf_source_url"] == (
         law_sources.JDIH_PDF)
     assert out["source_verification"]["status"] == "NOT_RUN"
+
+
+def test_qa05_authenticated_four_turn_public_context_and_topic_switch(
+        fixture, monkeypatch):
+    """Actual AI6 chat contract, forcing fresh WWW for every turn.
+
+    A follow-up must carry only READ public source excerpts from this
+    owner's immediate conversation, not stale assistant prose or metadata.
+    """
+    from app.ai6 import law_sources
+
+    client, _db_engine, users = fixture
+    cid = str(uuid.uuid4())
+    q1 = ("Jelaskan bagaimana Bawaslu menangani laporan dugaan "
+          "pelanggaran Pemilu dari tahap penerimaan sampai tindak lanjut.")
+    q2 = ("Berdasarkan penjelasan sebelumnya, apa perbedaan antara rapat pleno "
+          "hasil kajian awal dan rapat pleno hasil pemeriksaan? Jelaskan "
+          "berdasarkan Perbawaslu Nomor 7 Tahun 2022.")
+    q3 = "Mengapa laporan tersebut bisa dihentikan?"
+    q4 = "Apa dasar hukumnya dan siapa yang memutuskan penghentian tersebut?"
+    q5 = "Explain customer retention strategies in English."
+
+    primary = {
+        "id": law_sources.SOURCE_ID,
+        "type": "PUBLIC_OFFICIAL", "read_status": "READ",
+        "title": "Perbawaslu 7/2022 Pasal 15-17",
+        "url": law_sources.OFFICIAL_PDF,
+        "document_type": "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
+        "excerpt": ("Pasal 15 kajian awal memeriksa syarat laporan. "
+                    "Pasal 16 hasil kajian awal diputuskan melalui pleno. "
+                    "Pasal 17 registrasi laporan setelah kajian awal.")
+    }
+    later = {
+        "id": law_sources.FOLLOWUP_SOURCE_ID,
+        "type": "PUBLIC_OFFICIAL", "read_status": "READ",
+        "title": "Perbawaslu 7/2022 Pasal 36/37/48/49",
+        "url": law_sources.JDIH_PDF,
+        "document_type": "PDF_VERIFIED_PLENARY_ARTICLE_PAGES",
+        "excerpt": ("Pasal 36 kajian lengkap dengan fakta dan rekomendasi. "
+                    "Pasal 37 klasifikasi hasil. Pasal 48 penghentian "
+                    "laporan diputuskan oleh pleno. Pasal 49 rekomendasi "
+                    "pelanggaran peraturan lain diputuskan melalui pleno.")
+    }
+    unrelated = {
+        "id": "WEB-UNRELATED-RETENTION",
+        "type": "PUBLIC_REPORT", "read_status": "READ",
+        "title": "Public customer retention case study",
+        "url": "https://example.org/customer-retention",
+        "excerpt": "Customer retention improves with reliable onboarding."
+    }
+    captured = []
+
+    def fake_research(query, *args, **kwargs):
+        if query.startswith(q1):
+            rows = [primary]
+        elif query.startswith(q2):
+            rows = [later]
+        elif query.startswith(q3):
+            rows = []
+        elif query.startswith(q4):
+            rows = []
+        elif query.startswith(q5):
+            rows = [unrelated]
+        else:
+            raise AssertionError("Unexpected research query")
+        return {"status": "READ_SOURCES_AVAILABLE",
+                "sources": [dict(x) for x in rows]}
+
+    def fake_synthesis(cfg, sources, status, scope, key, model, base,
+                       *, history=()):
+        ids = [s["id"] for s in sources]
+        captured.append({"question": cfg["question"],
+                         "ids": ids, "history_size": len(history)})
+        return {
+            "title": "Synthetic QA05", "body": "Evidence-bound test result.",
+            "draft": "",
+            "table": {"title": "", "columns": [], "rows": []},
+            "open_questions": [], "source_ids": ids,
+        }, "COMPLETE"
+
+    monkeypatch.setattr(chat.research, "collect_public", fake_research)
+    monkeypatch.setattr(chat.reasoning, "synthesize", fake_synthesis)
+    monkeypatch.setattr(chat, "needs_tools",
+                        lambda *args, **kwargs: True)
+
+    outputs = []
+    for prompt in (q1, q2, q3, q4, q5):
+        req = question(cid=cid)
+        req["question"] = prompt
+        r = client.post("/api/ai-6/chat", headers=auth(users[0]), json=req)
+        assert r.status_code == 200, r.text
+        assert r.json()["save_status"] == "SAVED"
+        outputs.append(r.json())
+
+    old_ids = {law_sources.SOURCE_ID, law_sources.FOLLOWUP_SOURCE_ID}
+    assert old_ids.issubset(set(captured[2]["ids"]))
+    assert old_ids.issubset(set(captured[3]["ids"]))
+    assert captured[4]["ids"] == ["WEB-UNRELATED-RETENTION"]
+    assert captured[2]["history_size"] >= 1
+    assert outputs[4]["sources"][0]["url"] == unrelated["url"]
+    assert law_sources.JDIH_PDF not in str(outputs[4])
+    assert "excerpt" not in outputs[3]["sources"][0]

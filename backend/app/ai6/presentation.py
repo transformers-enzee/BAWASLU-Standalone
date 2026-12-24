@@ -469,7 +469,12 @@ def plenary_comparison_missing_parts(answer):
 
     body = str((answer or {}).get("body") or "")
     refs = set(engine.SOURCE_TAG.findall(body))
-    folded = " ".join(body.lower().split())
+    # A section heading such as "pleno setelah pemeriksaan" does not
+    # explain the requested timing. Require the substantive body to do so.
+    substantive = "\n".join(
+        line for line in body.splitlines()
+        if not re.match(r"^[ \t]*#{1,6}[ \t]+", line))
+    folded = " ".join(substantive.lower().split())
     missing = []
     if SOURCE_ID not in refs:
         missing.append("cited_early_plenary")

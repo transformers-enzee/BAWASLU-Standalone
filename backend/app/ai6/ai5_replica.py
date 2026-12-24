@@ -256,6 +256,11 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         return answer, "COMPLETE"
 
     verdict = _positive_audit(answer, cfg, sources, key, model, base)
+    # Preserve the original, independently reviewed claim indexes. A later
+    # revision can fail differently (for example, remove all citations);
+    # replacing the initial report must not erase the opportunity to retain
+    # the original's supported cited portions after another full audit.
+    initial_verdict = verdict
     cfg["source_verification"] = {**verdict, "brain_profile": PROFILE}
     if verdict.get("status") == "MODEL_REVIEW_NO_ISSUES":
         return answer, "COMPLETE"
@@ -368,6 +373,28 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         "removed_cited_sections": removed}
                     return partial, "COMPLETE"
 
+    # If the revision lost all citations, or its audit failed, do not lose
+    # the earlier draft's independently located disputed lines. Remove only
+    # those exact lines, then independently re-audit ALL surviving citations.
+    # An unlocated/invalid reviewer issue cannot authorise this recovery.
+    if initial_verdict.get("status") == "UNSUPPORTED_CLAIMS":
+        salvaged = verification.prune_disputed_lines(answer, initial_verdict)
+        if salvaged:
+            survivor, removed = salvaged
+            survivor = presentation.repair_after_evidence_removal(
+                survivor, original=answer, language=language)
+            if survivor:
+                checked = _positive_audit(
+                    survivor, cfg, sources, key, model, base)
+                if checked.get("status") == "MODEL_REVIEW_NO_ISSUES":
+                    cfg["source_verification"] = {
+                        **checked, "status": "PARTIAL_SOURCED_ANSWER",
+                        "brain_profile": PROFILE,
+                        "removed_cited_sections": removed,
+                        "recovered_from_initial_audited_draft": True,
+                        "correction_attempted": True}
+                    return survivor, "COMPLETE"
+
     # Restrict factual claims when no verified/read source can substantiate
     # the proposed draft. Prefer existing READ official-source explanations
     # to blanket "cannot verify" boilerplate.
@@ -381,6 +408,23 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             "brain_profile": PROFILE,
             "independently_model_verified": False}
         return grounded, "COMPLETE"
+    # Generic public questions (technology, science, policy and their
+    # follow-ups) previously had NO usable last-resort path: after the
+    # model audit failed, only legal/procedure-specific recovery was tried
+    # and even 15-16 READ pages led to the same empty warning. When there
+    # is genuine topical READ evidence, quote short verbatim snippets
+    # instead of inventing a paraphrase or claiming an unaudited fact.
+    quoted = recovery.bounded_read_excerpts(
+        cfg["question"], sources, language)
+    if quoted:
+        cfg["source_verification"] = {
+            "status": "DIRECT_READ_EXCERPTS_UNAUDITED",
+            "reason": verdict.get("status", "NO_AUDIT_PASS"),
+            "brain_profile": PROFILE,
+            "independently_model_verified": False,
+            "source_bound_read_excerpts": True,
+            "correction_attempted": True}
+        return quoted, "COMPLETE"
     cfg["source_verification"] = {
         "status": "EVIDENCE_LIMITED",
         "reason": verdict.get("status", "NO_VERIFIED_SUPPORT"),

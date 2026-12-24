@@ -145,6 +145,12 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         report = (verification.invalid_citation_report(candidate)
                   or verification.review(
                       candidate, sources, cfg["question"], key, model, base))
+        if report["status"] == "MODEL_REVIEW_NO_ISSUES":
+            case_gaps = verification.final_case_outcome_gaps(candidate, sources)
+            if case_gaps:
+                return {**report, "status": "INCOMPLETE_CASE_OUTCOME",
+                        "missing_case_outcomes": case_gaps,
+                        "reason": "The READ official case report states a final disposition omitted from the answer"}
         if (both_primary_sections
                 and report["status"] == "MODEL_REVIEW_NO_ISSUES"):
             gaps = presentation.plenary_comparison_missing_parts(candidate)
@@ -317,7 +323,10 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                                     "NO_CITED_CLAIMS",
                                     "NO_READABLE_CITED_SOURCE",
                                     "INVALID_CITATION_REFERENCE",
-                                    "INCOMPLETE_PLENARY_COMPARISON"):
+                                    "INCOMPLETE_PLENARY_COMPARISON",
+                                    "INCOMPLETE_CASE_OUTCOME",
+                                    "AUDIT_LIMIT_EXCEEDED",
+                                    "AUDIT_UNAVAILABLE"):
                 # One evidence-grounded correction attempt, not a new search.
                 # Never use the earlier answer as independent evidence.
                 correction = {
@@ -347,7 +356,12 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         "but ONLY where those provisions appear in the "
                         "eligible READ passages. Explain both stages, "
                         "including their relative timing, function, inputs "
-                        "and outcomes. Keep substantial supported "
+                        "and outcomes. For any READ official real case, "
+                        "verify the final documented decision, including "
+                        "an explicit refusal to refer for investigation. "
+                        "Do not present an intermediate Gakkumdu discussion "
+                        "as a final referral or claim the outcome is unknown "
+                        "if the READ report states it. Keep substantial supported "
                         "explanations and all requested question parts. "
                         "Output the required JSON schema."),
                 }
@@ -453,6 +467,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 if checked["status"] in (
                         "UNSUPPORTED_CLAIMS", "NO_CITED_CLAIMS",
                         "NO_READABLE_CITED_SOURCE", "AUDIT_UNAVAILABLE",
+                        "AUDIT_LIMIT_EXCEEDED", "INCOMPLETE_CASE_OUTCOME",
                         "INVALID_CITATION_REFERENCE"):
                     # Do not return the unverified draft. When the reviewer
                     # precisely located claims, remove only those lines.

@@ -186,14 +186,19 @@ def _pdf_followup_page_text(raw):
         from pypdf import PdfReader
 
         reader = PdfReader(io.BytesIO(raw), strict=False)
-        if len(reader.pages) < 25:
+        if not 18 <= len(reader.pages) <= 120:
             return None
         identity = reader.pages[0].extract_text() or ""
-        # Real PDF page numbers confirmed against the published 2022 text:
-        # Pasal 36 at index 17, Pasal 37 at 18, Pasal 48/49 at 22.
+        # The two official editions can have different cover-page offsets.
+        # A fixed index 16:24 may omit the real Pasal 36 or the Pasal 50
+        # closing boundary even though the PDF is valid. Search a bounded
+        # slice and still require all SIX enacted article headings plus
+        # explicit legal content in _extract_verified_followup_articles.
         pages = "\n".join(
             (reader.pages[i].extract_text() or "")
-            for i in range(16, min(len(reader.pages), 24)))
+            for i in range(10, min(len(reader.pages), 46)))
+        if len(pages) > 360_000:
+            return None
         return identity, pages
     except Exception:
         return None

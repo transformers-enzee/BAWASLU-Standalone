@@ -525,7 +525,8 @@ def test_qa04b_source_anchored_repair_before_partial_warning(monkeypatch):
             "melalui rapat pleno."),
     }
     bad = answer(
-        "Bawaslu RI automatically convicts alleged offenders. [[WEB-YES]]")
+        "Bawaslu RI automatically convicts alleged offenders. [["
+        + early["id"] + "]]")
     good = answer(
         "Pada tahap awal, kajian awal dinilai dalam rapat pleno "
         "sebelum registrasi. [[" + early["id"] + "]]\n\n"

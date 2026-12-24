@@ -98,7 +98,7 @@ from the post under `evidence`:
 | `kabupaten_kota` | `{}` - the four kabupaten/kota are never named |
 | `explicit_geographic_mentions` | `Jawa Timur VI`, `Jakarta` |
 | `geographic_roles` | `Jawa Timur VI` → `AFFECTED_LOCATION`; `Jakarta` → `ACTIVITY_LOCATION` |
-| `incident_vs_affected_geography` | `incident: []`, `affected: [Jawa Timur VI]`, `named_only: []`, `institutional: [Jakarta]` |
+| `incident_vs_affected_geography` | `incident: []`, `affected: [Jawa Timur VI]`, `named_only: []`, `institutional: []` - the hearing venue is an activity, not an institutional jurisdiction |
 | `dates` | `Rabu, 20 Maret 2024` → `EVENT_DATE` (KPU result determination, not the incident); `Selasa` → `HEARING_DATE` |
 | `unknown_outcome` | `provinces: []`; `fields: kabupaten_kota`, `incident_location`, `incident_date` |
 | `unresolved_ambiguity` | the four regencies unnamed, no incident date or place, the result dispute referred to the MK |

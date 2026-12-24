@@ -66,3 +66,20 @@ assert.deepEqual(assignmentOfficers(preview.options,[...preview.sources,{key:'90
 assert.ok(read('../src/components/intel/ElectoralGeneratedPriority.jsx').includes("caseDeskRequest('/desk/links'"));
 assert.ok(read('../src/components/intel/CandidateIntelligenceLandscape.jsx').includes("domain:'candidate'"));
 console.log('PASS Kanban lanes, allowed transitions, WIB, assignment handoff, exact source linkage, scope filters and menu route');
+
+// The approved layout has a board pane and an independent details pane at
+// page level; the header and filters must be inside the board pane.
+const layoutPage=read('../src/pages/CaseManagement.jsx');
+const layoutCss=read('../src/pages/case-management.css');
+const root=layoutPage.slice(layoutPage.indexOf("return <main className={'cm-page '"));
+assert.ok(root.includes('className="cm-board-space"'));
+assert.ok(root.indexOf('className="cm-board-space"')<root.indexOf('className="cm-header cm-banner"'));
+assert.ok(root.indexOf('className="cm-toolbar"')<root.indexOf('</section>\n {selected&&<aside className="cm-inline-drawer"'));
+assert.ok(root.includes("aria-pressed={view==='board'}")&&root.includes("aria-pressed={view==='list'}")&&root.includes('<CaseList rows={rows}'));
+assert.ok(root.includes('value={laneFilter}')&&layoutPage.includes("laneFilter==='all'||lanes.find"));
+assert.ok(!root.includes('cm-board-layout'));
+assert.ok(layoutCss.includes('.cm-page.has-detail{grid-template-columns:minmax(0,1fr) minmax(510px,41vw)}'));
+assert.ok(layoutCss.includes('grid-template-columns:repeat(4,minmax(218px,1fr))')&&layoutCss.includes('.cm-lane-cards'));
+assert.ok(layoutCss.includes('#workspace-main-content:has(>.cm-page)'));
+assert.ok(root.includes('detail?.managed&&options')&&root.includes('<LegacyCaseDetail'));
+console.log('PASS full-width board, page-level split details, role-specific stage filter and board/list layout');

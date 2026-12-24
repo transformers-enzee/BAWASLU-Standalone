@@ -139,3 +139,83 @@
 @media(max-width:1080px){.cm-inline-drawer{flex-basis:52%;min-width:340px}.cm-board-layout.has-detail .cm-lanes{min-width:760px}}
 @media(max-width:760px){.cm-header.cm-banner{padding:18px 16px;border-radius:12px}.cm-banner h1{font-size:24px}.cm-banner p{font-size:12px}.cm-inline-drawer{position:fixed;inset:0 0 0 auto;width:100%;max-height:none;max-width:570px;z-index:60;border-radius:0;min-width:0}.cm-title-row{flex-wrap:wrap}.cm-card .cm-picker .cm-pick-menu{max-width:200px}.cm-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .cm-status-picker{min-width:0}.cm-status-picker .cm-pick-trigger{border:0;background:transparent;padding:0;min-height:0;gap:3px}.cm-status-picker .cm-pick-menu{min-width:185px}.cm-check-row>button:disabled{opacity:1}.cm-pick-menu input{border:1px solid #c5cdd3;padding:6px;border-radius:4px}.cm-lane:nth-child(1){border-top:3px solid #a6b3bf}.cm-lane:nth-child(2){border-top:3px solid #7298c4}.cm-lane:nth-child(3){border-top:3px solid #a78bb8}.cm-lane:nth-child(4){border-top:3px solid #72a28c}.cm-toolbar-top{margin-bottom:0}
+
+/* Page-level split layout: the detail starts under the workspace top bar,
+   not beneath the board banner. Only the case management route is affected. */
+#workspace-main-content:has(>.cm-page){padding:0;width:100%;max-width:none;margin:0;overflow:hidden}
+#workspace-main-content:has(>.cm-page)+footer{display:none}
+.cm-page{display:grid;grid-template-columns:minmax(0,1fr);height:calc(100dvh - 72px);min-height:0;width:100%;max-width:none;margin:0;padding:0;overflow:hidden}
+.cm-page.has-detail{grid-template-columns:minmax(0,1fr) minmax(510px,41vw)}
+.cm-board-space{display:flex;flex-direction:column;min-width:0;min-height:0;padding:24px 26px 16px;overflow:auto;scrollbar-width:none;background:#f6f7f9}
+.cm-board-space::-webkit-scrollbar{display:none}
+.cm-header.cm-banner{flex:none;margin-bottom:15px;padding:20px 28px}
+.cm-banner>div{min-width:0}
+.cm-toolbar{flex:none;background:transparent;border:0;border-bottom:1px solid #d9dde0;border-radius:0;padding:0 0 12px;margin-bottom:13px}
+.cm-toolbar-top{margin-bottom:9px;flex-wrap:nowrap}
+.cm-view-toggle{border-color:#dedfdf;background:#eaeceb;padding:3px;flex:none}
+.cm-view-toggle button{height:31px;padding:5px 10px;font-size:12px}
+.cm-toolbar-count{display:flex;align-items:center;gap:8px;color:#677580;font-size:12px;white-space:nowrap}
+.cm-refresh{display:grid;place-items:center;padding:5px;color:#657381;border:1px solid transparent;border-radius:5px}
+.cm-refresh:hover{background:#fff;border-color:#d4dadd}
+.cm-filters{gap:7px;justify-content:flex-start}
+.cm-filters .cm-search{flex:1 1 175px;min-width:140px;max-width:270px;height:36px}
+.cm-filters select{height:36px;max-width:185px;min-width:0;flex:0 1 auto;font-size:12px;padding:6px 7px}
+.cm-search input{font-size:12px}
+.cm-board{flex:1 1 auto;min-height:180px;min-width:0;overflow:auto;padding:0;scrollbar-width:none}
+.cm-board::-webkit-scrollbar,.cm-lane-cards::-webkit-scrollbar{display:none}
+.cm-lanes{display:grid;grid-template-columns:repeat(4,minmax(218px,1fr));gap:12px;min-width:908px;height:100%;min-height:0;align-items:stretch}
+.cm-lane{display:flex;flex-direction:column;gap:0;min-height:0;padding:0;background:#edeeef;border-color:#d9ddde;overflow:hidden}
+.cm-lane:nth-child(1){--lane:#87929f;border-top-color:var(--lane)}
+.cm-lane:nth-child(2){--lane:#5887a9;border-top-color:var(--lane)}
+.cm-lane:nth-child(3){--lane:#8b7eac;border-top-color:var(--lane)}
+.cm-lane:nth-child(4){--lane:#5f9275;border-top-color:var(--lane)}
+.cm-lane-head{flex:none;min-height:47px;padding:10px 9px;gap:7px;justify-content:flex-start;border-bottom:1px solid #dce0e2;font-size:12px}
+.cm-lane-head>i{width:7px;height:7px;border-radius:50%;background:var(--lane);flex:none}
+.cm-lane-head>strong{flex:1;font-weight:750}
+.cm-lane-head>span{background:#fff;border:1px solid #dce0e1;border-radius:6px;min-width:21px;text-align:center;padding:2px 5px}
+.cm-lane-cards{padding:8px;display:flex;flex-direction:column;gap:8px;min-height:0;overflow-y:auto;scrollbar-width:none}
+.cm-lane-cards>.cm-card{flex:none}
+.cm-card{gap:7px;padding:10px;box-shadow:0 1px 2px #24313a08}
+.cm-card.cm-overdue{background:#fff7f7;border-color:#e1ccce;color:#202c37;font-weight:400}
+.cm-card-head>span:first-child{color:#801b24;font-weight:750;white-space:nowrap}
+.cm-card-head .cm-domain{max-width:55%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cm-card-click>.cm-badge{align-self:flex-start}
+.cm-card-source{color:#677580;font-weight:400;font-size:11px;text-align:left;overflow-wrap:anywhere}
+.cm-card-status:empty{display:none}
+.cm-card-person{flex-wrap:wrap}
+.cm-card-date{font-weight:400}
+.cm-card-date.late{font-weight:650}
+.cm-list-mode{overflow:auto}
+.cm-list{min-width:640px}
+.cm-list table{min-width:640px}
+.cm-list td small{color:#801b24;margin-bottom:3px;font-size:11px}
+.cm-list-selected{background:#fcf1f2}
+.cm-load-more{flex:none}
+.cm-page>.cm-inline-drawer{position:relative;inset:auto;flex:none;min-width:0;min-height:0;max-width:none;max-height:none;width:100%;height:100%;border:0;border-left:1px solid #cbd1d5;border-radius:0;box-shadow:-3px 0 12px #2232440a;overflow:hidden}
+.cm-inline-top{min-height:43px;padding:11px 18px;background:#fff}
+.cm-inline-body{flex:1 1 auto;min-height:0;overflow:auto;padding:16px;gap:11px}
+.cm-legacy-context .cm-properties{margin:0;padding:13px}
+.cm-report-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cm-report-content>.cm-report-block:first-child,.cm-report-content>.cm-report-block:nth-child(2),.cm-report-content>details,.cm-report-content>.cm-resolution{grid-column:1/-1}
+.cm-report-content>.cm-report-block:nth-child(2){background:#f8f3f3;border:1px solid #e0d5d6;border-left:3px solid #93434c;border-radius:6px}
+.cm-report-content>.cm-report-block:nth-child(2) small{color:#801b24}
+.cm-report-content>.cm-report-block:nth-child(n+3){background:#f8f9f9;border:1px solid #e0e4e6;border-radius:6px;padding:10px}
+@media(min-width:1600px){.cm-page.has-detail{grid-template-columns:minmax(0,1fr) minmax(590px,41vw)}}
+@media(max-width:1280px){.cm-board-space{padding:20px 18px 14px}.cm-header.cm-banner{padding:18px 22px}.cm-banner h1{font-size:26px}}
+@media(max-width:1100px){.cm-page.has-detail{grid-template-columns:minmax(0,1fr)}.cm-page.has-detail>.cm-board-space{display:none}.cm-page>.cm-inline-drawer{border-left:0;box-shadow:none}.cm-inline-body{max-width:none}.cm-board-space{padding:18px 15px 12px}}
+@media(max-width:639px){.cm-page{height:calc(100dvh - 62px)}.cm-board-space{padding:14px 10px 10px}.cm-header.cm-banner{padding:14px 12px;min-height:85px;gap:7px}.cm-banner h1{font-size:21px}.cm-banner p{font-size:11px}.cm-banner .cm-button{font-size:11px;padding:7px}.cm-filters .cm-search{flex:1 1 100%;max-width:none}.cm-filters select{max-width:none;flex:1 1 110px}.cm-report-content{grid-template-columns:1fr}.cm-inline-body{padding:12px}}
+.cm-report-heading{display:flex;align-items:center;gap:9px;min-width:0}
+.cm-report-heading h3 small{display:inline;background:#fff;border:1px solid #e0e3e6;border-radius:4px;padding:1px 4px;margin-left:2px}
+.cm-report-icon{display:grid;place-items:center;width:32px;height:32px;border-radius:7px;background:#f4e8e9;color:#801b24;flex:none}
+.cm-report-completion{flex:none;font-size:11px;white-space:nowrap}
+.cm-decision-footer{padding:11px 0 0;border-top:1px solid #dce0e4}
+.cm-decision-footer>span{font-size:11px;color:#687580;margin-right:auto}
+.cm-report-panel .cm-panel-head{gap:7px;flex-wrap:wrap}
+/* At desktop split widths, size the five compact controls to the actual
+   board pane rather than the full viewport. Narrow panes can still wrap. */
+.cm-board-space{container-type:inline-size}
+@container (min-width:580px){
+ .cm-page.has-detail .cm-filters{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,.85fr) minmax(0,1.2fr) minmax(0,.95fr);gap:7px}
+ .cm-page.has-detail .cm-filters.cm-filters-cc{grid-template-columns:minmax(0,1.65fr) minmax(0,.85fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.95fr)}
+ .cm-page.has-detail .cm-filters .cm-search,.cm-page.has-detail .cm-filters select{width:100%;min-width:0;max-width:none}
+}

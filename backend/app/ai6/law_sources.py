@@ -94,13 +94,18 @@ def _pdf_page_text(raw):
     try:
         from pypdf import PdfReader
         reader = PdfReader(io.BytesIO(raw), strict=False)
-        if len(reader.pages) < 11:
+        if not 11 <= len(reader.pages) <= 220:
             return None
         identity = reader.pages[0].extract_text() or ""
-        # Overlapping pages tolerate cover/header or PDF pagination offsets.
+        # Official BPK and JDIH copies may have different cover-page
+        # offsets. Never assume Pasal 15-18 fit on PDF indexes 7..14.
+        # Select bounded candidate pages, then validate ACTUAL article
+        # headings and enacted clauses in _extract_verified_articles.
         provisions = "\n".join(
             (reader.pages[i].extract_text() or "")
-            for i in range(7, min(len(reader.pages), 15)))
+            for i in range(4, min(len(reader.pages), 34)))
+        if len(provisions) > 300_000:
+            return None
         return identity, provisions
     except Exception:
         return None
@@ -147,8 +152,24 @@ def _extract_verified_articles(identity, pages):
             and re.search(r"diputuskan\s+melalui\s+rapat\s+pleno", art16, re.I)
             and re.search(r"buku\s+register|nomor\s+registrasi", art17, re.I)):
         return None
-    passage = pages[matches[0].start():matches[-1].start()].strip()
-    return " ".join(passage.split())[:9800]
+    # Preserve the beginning of EACH independently validated article;
+    # a single global character cut could silently remove Pasal 17 from
+    # an otherwise valid PDF while still marking it as READ.
+    pieces = (
+        ("Pasal 15", art15, 5400),
+        ("Pasal 16", art16, 3400),
+        ("Pasal 17", art17, 3000),
+    )
+    passage = "\n\n".join(
+        heading + "\n" + " ".join(part.split())[:limit]
+        for heading, part, limit in pieces)
+    if not (re.search(r"kajian\s+awal", passage, re.I)
+            and re.search(r"syarat\s+formal|syarat\s+materi", passage, re.I)
+            and re.search(r"hasil\s+kajian\s+awal", passage, re.I)
+            and re.search(r"diputuskan\s+melalui\s+rapat\s+pleno", passage, re.I)
+            and re.search(r"buku\s+register|nomor\s+registrasi", passage, re.I)):
+        return None
+    return passage
 
 def read_primary_process_provisions():
     """Read and verify one of two exact official PDFs, retaining provenance."""

@@ -1,8 +1,14 @@
-Dev 3 SmartR AI - approved staging-only manual QA image publication
-Authorized source revision: f468a8c82386047218d20b9705b0c58238e1bb6e
-Release commit changes ONLY this publication request metadata file.
-Application Docker context and backend source identical to the authorized source revision.
-Pre-publication tests at source revision: full backend regression 4425 passed, 7 skipped, 141 subtests; original Build 199.9 restoration 136 passed, 2 skipped.
-Publish immutable commit-specific GHCR image; verify registry digest.
-Do not deploy to Render, do not merge, do not change production.
-Manual QA of answer-depth, cross-source synthesis, evidence coverage and citations is pending.
+AI6 QA-04 / QA-04B evidence and case-outcome refinement: approved staging-only GHCR image publication
+Authorized AI6 application source revision: 35c41aca59d3ebe014946987253dc5750dfa598c
+Working branch: feat/dev3-ai-knowledge
+Approval: publish new immutable GHCR image for staging manual QA only; DO NOT deploy to Render.
+Release trigger is a metadata-only commit modifying ONLY .github/dev3-manual-qa-image-request.txt.
+Application source, AI5, DANIA AI, Dockerfile, and backend/frontend Docker build context remain unchanged from the authorized source revision.
+Pre-publication checks on authorized source revision:
+- AI6 QA03 focused regression: SUCCESS (GitHub Actions run 51495559316; 168 passed, 1 skipped, 12 subtests).
+- DANIA Original Brain Restoration QA: SUCCESS (run 51495559114).
+- DANIA Dev3 Restoration Full Offline Regression: SUCCESS (run 51495559382).
+- Dev3 integrated QA workflow: SUCCESS (run 51495559090; image publication intentionally skipped for [qa-only] source commit).
+Publish the new immutable commit-specific GHCR image using the existing approved GitHub Actions workflow; obtain digest from the registry publish step.
+Do not merge, do not deploy to Render, do not update production.
+Live staging manual QA-04 and QA-04B still required after deployment is separately approved.

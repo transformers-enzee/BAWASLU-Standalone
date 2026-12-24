@@ -14,7 +14,7 @@ import httpx
 
 from . import (
     ai5_brain_snapshot as frozen, legal, plenary_recovery, presentation,
-    procedure, recovery, verification,
+    procedure, recovery, verification, qa04_full_process,
 )
 from .language import preferred_language, strongly_mismatched
 
@@ -37,6 +37,16 @@ def _evidence_packet(cfg, sources):
                     item["excerpt"] = str(source["excerpt"])[:12500]
                     item["source_role"] = "READ_PRIMARY_LEGAL_PROVISION"
                     break
+    verified = qa04_full_process.verified_full_sources(sources)
+    if (qa04_full_process.wants_full_report_process(cfg.get("question"))
+            and verified):
+        # Full enacted primary paragraphs, not an AI-generated law summary:
+        # generic passage scoring otherwise hides Pasal 26/47/49.
+        for item in packet:
+            row = verified.get(item.get("id"))
+            if row is not None and item.get("eligible"):
+                item["excerpt"] = str(row["excerpt"])[:17500]
+                item["source_role"] = "READ_PRIMARY_LEGAL_PROVISION"
     return packet
 
 
@@ -131,6 +141,13 @@ def _positive_audit(candidate, cfg, sources, key, model, base):
                     **report,
                     "status": "INCOMPLETE_PLENARY_COMPARISON",
                     "missing_parts": missing}
+        incomplete = qa04_full_process.missing_coverage(
+            candidate, sources, cfg["question"])
+        if incomplete:
+            return {
+                **report,
+                "status": "INCOMPLETE_QA04_PROCEDURE",
+                "missing_parts": incomplete}
     return report
 
 
@@ -168,6 +185,23 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             "compare": ["initial review/plenary before registration",
                         "substantive kajian/plenary following examination"],
             "cite_eligible_sources_only": True,
+        }
+    full_pair = qa04_full_process.verified_full_sources(sources)
+    if (full_pair and
+            qa04_full_process.wants_full_report_process(cfg["question"])):
+        context["requested_research_focus"] = {
+            "legal_procedure": (
+                "Explain submission, initial assessment Pasal 15, first pleno "
+                "Pasal 16, registration Pasal 17, post-registration handling "
+                "period Pasal 26 (7 days; 14 for additional evidence), "
+                "clarification Pasal 27-30, substantive kajian/pleno "
+                "Pasal 36-37, and type-specific decisions Pasal 43-49. "
+                "Cite the relevant verified enacted article source for EACH "
+                "part and give a verifiable case example. Never infer a "
+                "second independent seven-day deadline for the pleno."
+            ),
+            "citation_ids": list(full_pair.keys()),
+            "report_vs_finding": qa04_full_process.case_entry_hint(sources),
         }
     raw, status = _generate_request(context, key, model, base)
     if status != "COMPLETE":
@@ -231,6 +265,14 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             "claims, not whole explanatory sections. Return the schema."),
         "previous_draft_not_independent_evidence": answer,
         "source_support_audit": verdict,
+        "missing_qa04_sections": verdict.get("missing_parts", []),
+        "required_complete_qa04": (
+            "If verified primary procedure groups are present, retain "
+            "correct Pasal 15-17 intake, add Pasal 26-30 handling, "
+            "Pasal 36-37 case findings, and separate Pasal 43-49 outcomes "
+            "with direct citations. For Tegal, label /TM/ as Temuan, "
+            "not a public Laporan. Avoid unsupported limitations."
+            if full_pair else ""),
     }
     revised, revised_status = _generate_request(
         correction, key, model, base)

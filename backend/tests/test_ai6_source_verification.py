@@ -531,8 +531,9 @@ def test_qa04b_source_anchored_repair_before_partial_warning(monkeypatch):
         "Pada tahap awal, kajian awal dinilai dalam rapat pleno "
         "sebelum registrasi. [[" + early["id"] + "]]\n\n"
         "Setelah pemeriksaan, kajian diputuskan dalam rapat pleno. "
-        "Penghentian karena tidak terbukti dapat diputuskan melalui "
-        "rapat pleno yang berwenang. [[" + late["id"] + "]]")
+        "Hasil kajian dapat mencakup penghentian karena tidak terbukti, "
+        "yang diputuskan melalui rapat pleno yang berwenang. "
+        "[[" + late["id"] + "]]")
     posts = fake_client(monkeypatch, [bad, bad, good])
     audits = []
 
@@ -565,3 +566,123 @@ def test_qa04b_source_anchored_repair_before_partial_warning(monkeypatch):
     assert config["source_verification"]["status"] == "MODEL_REVIEW_NO_ISSUES"
     assert config["source_verification"]["source_anchored_rewrite"] is True
     assert config["source_verification"]["correction_attempted"] is True
+
+
+
+def test_qa04b_content_gate_rejects_timing_only_in_heading():
+    from app.ai6 import presentation, law_sources
+    early = "[[" + law_sources.SOURCE_ID + "]]"
+    later = "[[" + law_sources.FOLLOWUP_SOURCE_ID + "]]"
+    answer_text = {
+        "body": (
+            "### 1. Pleno kajian awal\n\n"
+            "Hasil kajian awal menentukan registrasi. "
+            "Pleno awal diputuskan sebelum registrasi. " + early + "\n\n"
+            "### 2. Pleno kajian dugaan pelanggaran setelah pemeriksaan\n\n"
+            "Kajian ini memuat bukti dan kesimpulan. Hasil kajian "
+            "dapat berupa penghentian atau rekomendasi. " + later)
+    }
+    gaps = presentation.plenary_comparison_missing_parts(answer_text)
+    assert "later_relative_timing" in gaps
+    corrected = {
+        "body": answer_text["body"] +
+                "\n\nRapat pleno kedua dilaksanakan setelah pemeriksaan "
+                "dan klarifikasi selesai. " + later
+    }
+    assert presentation.plenary_comparison_missing_parts(corrected) == []
+
+
+def test_qa04b_both_verified_ids_needed_to_accept_complete_comparison():
+    from app.ai6 import presentation, law_sources
+    early = "[[" + law_sources.SOURCE_ID + "]]"
+    late = "[[" + law_sources.FOLLOWUP_SOURCE_ID + "]]"
+    body = (
+        "Hasil kajian awal diputuskan pleno sebelum registrasi. " + early
+        + "\n\nSetelah pemeriksaan, kajian dugaan pelanggaran dibahas "
+        "dalam pleno dan hasil kajian dapat berupa penghentian. " + late)
+    assert presentation.plenary_comparison_missing_parts({"body": body}) == []
+    gaps = presentation.plenary_comparison_missing_parts({
+        "body": body.replace(late, early)})
+    assert "cited_later_plenary" in gaps
+
+
+def test_qa04b_complete_sources_but_one_stage_triggers_grounded_rewrite(
+        monkeypatch):
+    from app.ai6 import law_sources, presentation
+    early = {
+        "id": law_sources.SOURCE_ID, "type": "PUBLIC_OFFICIAL",
+        "read_status": "READ", "url": law_sources.OFFICIAL_PDF,
+        "document_type": "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
+        "excerpt": "Pasal 15 kajian awal. Pasal 16 pleno. Pasal 17 registrasi."}
+    late = {
+        "id": law_sources.FOLLOWUP_SOURCE_ID, "type": "PUBLIC_OFFICIAL",
+        "read_status": "READ", "url": law_sources.JDIH_PDF,
+        "document_type": "PDF_VERIFIED_PLENARY_ARTICLE_PAGES",
+        "excerpt": "Pasal 36 kajian dan pleno. Pasal 37 hasil kajian. "
+                   "Pasal 48 penghentian; Pasal 49 rekomendasi."}
+    abbreviated = answer(
+        "Hasil kajian awal diputuskan melalui pleno sebelum registrasi. "
+        "[[" + early["id"] + "]]")
+    completed = answer(
+        "Hasil kajian awal diputuskan dalam pleno sebelum registrasi. "
+        "[[" + early["id"] + "]]\n\n"
+        "Setelah pemeriksaan, pleno kajian dugaan pelanggaran "
+        "menetapkan hasil kajian dan kemungkinan penghentian. "
+        "[[" + late["id"] + "]]")
+    requests = fake_client(monkeypatch, [abbreviated, completed])
+    audits = []
+    def reviewer(candidate, *args):
+        audits.append(candidate["body"])
+        return {"status": "MODEL_REVIEW_NO_ISSUES", "issues": []}
+    monkeypatch.setattr(verification, "review", reviewer)
+    options = cfg()
+    options["question"] = (
+        "Berdasarkan penjelasan sebelumnya, apa perbedaan antara rapat pleno "
+        "hasil kajian awal dan rapat pleno hasil pemeriksaan? Jelaskan "
+        "fungsi, waktu pelaksanaan, dan hasil masing-masing tahap "
+        "berdasarkan Perbawaslu Nomor 7 Tahun 2022.")
+    options["qa04_plenary_comparison"] = True
+    result, status = synthesize(
+        options, [early, late], "READ_SOURCES_AVAILABLE", {},
+        "offline-key", "offline-model", "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert result["body"] == completed["body"]
+    assert presentation.plenary_comparison_missing_parts(result) == []
+    assert options["source_verification"]["status"] == "MODEL_REVIEW_NO_ISSUES"
+    assert options["source_verification"]["correction_attempted"] is True
+    assert len(requests) == 2
+    assert len(audits) == 2
+
+
+def test_qa04b_missing_stage_after_rewrites_fails_closed(monkeypatch):
+    from app.ai6 import law_sources
+    early = {
+        "id": law_sources.SOURCE_ID, "type": "PUBLIC_OFFICIAL",
+        "read_status": "READ", "url": law_sources.OFFICIAL_PDF,
+        "document_type": "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
+        "excerpt": "Pasal 15 kajian awal. Pasal 16 pleno. Pasal 17 registrasi."}
+    late = {
+        "id": law_sources.FOLLOWUP_SOURCE_ID, "type": "PUBLIC_OFFICIAL",
+        "read_status": "READ", "url": law_sources.JDIH_PDF,
+        "document_type": "PDF_VERIFIED_PLENARY_ARTICLE_PAGES",
+        "excerpt": "Pasal 36 kajian dan pleno. Pasal 37 hasil kajian. "
+                   "Pasal 48 penghentian; Pasal 49 rekomendasi."}
+    abbreviated = answer(
+        "Hasil kajian awal diputuskan pleno sebelum registrasi. "
+        "[[" + early["id"] + "]]")
+    calls = fake_client(monkeypatch, [abbreviated] * 3)
+    monkeypatch.setattr(verification, "review", lambda *a: {
+        "status": "MODEL_REVIEW_NO_ISSUES", "issues": []})
+    options = cfg()
+    options["question"] = (
+        "Berdasarkan penjelasan sebelumnya, apa perbedaan antara rapat pleno "
+        "hasil kajian awal dan rapat pleno hasil pemeriksaan berdasarkan "
+        "Perbawaslu Nomor 7 Tahun 2022?")
+    options["qa04_plenary_comparison"] = True
+    result, status = synthesize(
+        options, [early, late], "READ_SOURCES_AVAILABLE", {},
+        "offline-key", "offline-model", "https://example.invalid/v1")
+    assert status == "COMPLETE"
+    assert "Hasil kajian awal diputuskan" not in result["body"]
+    assert options["source_verification"]["status"] == "EVIDENCE_LIMITED"
+    assert len(calls) == 3

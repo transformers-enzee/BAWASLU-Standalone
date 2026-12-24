@@ -319,14 +319,19 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             # rest while leaving a visible placeholder in the answer.
             report = audit_candidate(clean)
             cfg["source_verification"] = report
+            if report["status"] == "AUDIT_UNAVAILABLE":
+                # An audit outage must never trigger a speculative rewrite
+                # or mark unchecked claims as verified. Keep the chat alive
+                # using the explicit, non-factual limited-answer contract.
+                return recovery.limited_answer(
+                    cfg["question"], language, "audit_unavailable"), "COMPLETE"
             if report["status"] in ("UNSUPPORTED_CLAIMS",
                                     "NO_CITED_CLAIMS",
                                     "NO_READABLE_CITED_SOURCE",
                                     "INVALID_CITATION_REFERENCE",
                                     "INCOMPLETE_PLENARY_COMPARISON",
                                     "INCOMPLETE_CASE_OUTCOME",
-                                    "AUDIT_LIMIT_EXCEEDED",
-                                    "AUDIT_UNAVAILABLE"):
+                                    "AUDIT_LIMIT_EXCEEDED")
                 # One evidence-grounded correction attempt, not a new search.
                 # Never use the earlier answer as independent evidence.
                 correction = {

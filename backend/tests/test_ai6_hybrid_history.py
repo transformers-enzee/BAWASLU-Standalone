@@ -207,7 +207,7 @@ def test_question3_stays_in_same_saved_chat_after_audit_recovery(
         db, people, monkeypatch):
     """Real AI6 chat path: a strict citation failure must not erase follow-up."""
     from app.ai6 import verification
-    from app.ai5 import engine as ai5_engine
+    from app.ai6 import ai5_brain_snapshot as pinned_ai6_brain
     import httpx
 
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
@@ -238,7 +238,9 @@ def test_question3_stays_in_same_saved_chat_after_audit_recovery(
             return Response()
 
     monkeypatch.setattr(httpx, "Client", Client)
-    monkeypatch.setattr(ai5_engine, "_text",
+    # The AI6 chat route now uses its frozen AI5 snapshot instead of
+    # the live AI5 module; mock the isolated decoder, not AI5 internals.
+    monkeypatch.setattr(pinned_ai6_brain, "_text",
                         lambda payload: json.dumps(payload["raw"]))
     monkeypatch.setattr(verification, "review", lambda *a: {
         "status": "UNSUPPORTED_CLAIMS",

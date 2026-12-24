@@ -254,7 +254,7 @@ def review(answer, sources, question, key, model, base):
         "proposal. If the same case report later explicitly says it was NOT "
         "advanced to investigation, flag a claimed advancement or a claim "
         "that the outcome was unknown. Treat negation and chronology as "
-        "material facts. Translations and 
+        "material facts. Translations and "
         "faithful paraphrases can be supported; do not require word-for-word "
         "matches. Do not accept citations to other countries as support for "
         "jurisdiction-specific claims. Flag any materially unsupported or "

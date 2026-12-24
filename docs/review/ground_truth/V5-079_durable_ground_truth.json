@@ -1,0 +1,597 @@
+{
+  "artifact_version": "V5_079_DURABLE_GROUND_TRUTH_20261225_1",
+  "dataset_id": "BAWASLU_AI_TEST_SET_V5",
+  "spec_version": "AI_TEST_SET_V5_SPEC_20261225_2",
+  "post_key": "V5-079",
+  "content_fingerprint": "1adcf378c1bb338605d21d6b797f2e7dd048bf0169fbb5960d26fe4ec1d00595",
+  "note": "Durable copy of one confirmed calibration post: the frozen record and the confirmation record it was frozen from, verbatim. Restore it with scripts/restore_v5_ground_truth.py; the 150-post dataset is never modified.",
+  "confirmation_record": {
+    "key": "V5-079",
+    "stratum": "MULTI_OR_AMBIGUOUS",
+    "label": "MULTI_OR_AMBIGUOUS: DKI Jakarta, Jawa Timur",
+    "source": {
+      "result_id": 208,
+      "kind": "SOCIAL_LISTENING"
+    },
+    "platform": "instagram",
+    "snapshot": {
+      "text_content": "Majelis Sidang sekaligus Ketua Bawaslu RI Rahmat Bagja memutuskan KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI.\n\nAdapun perkara yang teregister dengan nomor 003/LP/ADM.PL/BWSL/00.00/III/2024 itu dilaporkan oleh saksi dari Partai Demokrat, Saman.\n\n\"Memutuskan, menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional,\" ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa.\n\nSelain itu, Bawaslu memberikan sanksi teguran kepada KPU. Bagja meminta agar KPU tidak mengulangi perbuatan tersebut.\n\n\"Memberikan teguran kepada terlapor untuk tidak mengulangi atau melakukan perbuatan yang melanggar ketentuan peraturan perundang-perundangan,\" katanya.\n\nSementara itu, Anggota Majelis Sidang, Puadi mengungkapkan bahwa perselisihan perolehan suara hasil pemilu itu harus diselesaikan di Mahkamah Konstitusi (MK).\n\nPasalnya, KPU sudah menetapkan hasil Pemilu 2024 dalam Surat Keputusan KPU pada Rabu, 20 Maret 2024.\n\n\"Adanya penetapan hasil pemilu secara nasional, setiap perselisihan mengenai perolehan suara hasil pemilu diselesaikan oleh lembaga yang berwenang dalam hal ini MK. Sehingga dengan alasan hukum tersebut, majelis tidak memberikan sanksi berupa perbaikan administrasi pada pelaksanaan rekapitulasi hasil perolehan suara. Namun diperlukan sanksi administrasi lain kepada terlapor atas pelanggaran yang telah ditetapkan,\" jelas Puadi.\n\nBawaslu menilai KPU terbukti melanggar administrasi pemilu karena tidak menjalankan ketentuan pasal 91 ayat 3 PKPU Nomor 5 Tahun 2024 tentang Rekapitulasi Hasil Penghitungan Perolehan Suara dan Penetapan Hasil Pemilihan Umum.\n\n#iNews #KPU #Bawaslu #PelanggaranAdministrasi #TeguranBawaslu",
+      "canonical_url": "https://www.instagram.com/reel/C4_Fb1RK1Fo/",
+      "content_fingerprint": "1adcf378c1bb338605d21d6b797f2e7dd048bf0169fbb5960d26fe4ec1d00595",
+      "published_at": "2024-03-26T17:23:34.000Z",
+      "author_name": "officialinewstv"
+    },
+    "proposed_expected": {
+      "geography": {
+        "provinces": [
+          "31",
+          "35"
+        ],
+        "regencies": [],
+        "roles": [],
+        "unknown": false,
+        "basis": {
+          "31": "EXPLICIT",
+          "35": "EXPLICIT"
+        },
+        "resolver_version": "BAWASLU_GEO_RESOLVER_20261225_1",
+        "proposed_by": "AGENT_OFFLINE_RESOLVER"
+      },
+      "role_signals": [
+        "INCIDENT",
+        "INSTITUTIONAL"
+      ]
+    },
+    "expected": {},
+    "human_review": {
+      "status": "CONFIRMED",
+      "reviewers": [
+        {
+          "slot": "A",
+          "reviewer": "",
+          "status": "PENDING",
+          "labels": {},
+          "reviewed_at": null
+        },
+        {
+          "slot": "B",
+          "reviewer": "",
+          "status": "PENDING",
+          "labels": {},
+          "reviewed_at": null
+        }
+      ],
+      "disagreements": [],
+      "adjudications": [],
+      "developer_confirmations": [
+        {
+          "sequence": 1,
+          "reviewer": "Bryan",
+          "at": "2026-12-24T07:53:40.301515+00:00",
+          "basis": "HUMAN_DEVELOPER",
+          "labels": {
+            "relevance": "RELEVANT",
+            "violation_screening": "POSSIBLE",
+            "event_anchor_class": "REPORTED_ALLEGED_CONDUCT",
+            "event_anchor_value": "melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional",
+            "registry_derived_province": {
+              "Jawa Timur VI": {
+                "province_code": "35",
+                "basis": "EXPLICIT"
+              },
+              "Jakarta": {
+                "province_code": "31",
+                "basis": "EXPLICIT"
+              }
+            },
+            "kabupaten_kota": {},
+            "explicit_geographic_mentions": [
+              "Jawa Timur VI",
+              "Jakarta"
+            ],
+            "geographic_roles": {
+              "Jawa Timur VI": "AFFECTED_LOCATION",
+              "Jakarta": "ACTIVITY_LOCATION"
+            },
+            "incident_vs_affected_geography": {
+              "incident": [],
+              "affected": [
+                "Jawa Timur VI"
+              ],
+              "named_only": [],
+              "institutional": []
+            },
+            "dates": [
+              {
+                "value": "Rabu, 20 Maret 2024",
+                "kind": "EVENT_DATE"
+              },
+              {
+                "value": "Selasa",
+                "kind": "HEARING_DATE"
+              }
+            ],
+            "unknown_outcome": {
+              "provinces": [],
+              "fields": [
+                "kabupaten_kota",
+                "incident_location",
+                "incident_date"
+              ]
+            },
+            "unresolved_ambiguity": "The four kabupaten/kota are counted, never named, so their individual identity and the conduct's own date and place stay UNKNOWN. \"Selasa\" gives the hearing weekday without its calendar date, and 20 Maret 2024 is the KPU's national result determination, not the incident date. The post reports Bawaslu's administrative finding and refers the result dispute to the MK, so the alleged vote inflation itself is not established here."
+          },
+          "evidence": {
+            "explicit_geographic_mentions": "Only two places are named: \"daerah pemilihan (dapil) Jawa Timur VI\" and, in \"ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa\", Jakarta.",
+            "registry_derived_province": "\"daerah pemilihan (dapil) Jawa Timur VI\" names Jawa Timur, so province 35 is EXPLICIT; \"Kantor Bawaslu RI, Jakarta\" names Jakarta, and the registry's own alias list for province 31 is [\"DKI Jakarta\", \"Jakarta\"] (BAWASLU_GEO_ALIASES_20261225_1), so 31 is EXPLICIT under the existing alias rules rather than a new mapping. No province is REGISTRY_DERIVED or UNKNOWN.",
+            "kabupaten_kota": "\"di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI\" counts four kabupaten/kota but names none of them, so no regency or city can be recorded and each stays UNKNOWN individually.",
+            "geographic_roles": "Jawa Timur VI is the dapil whose recapitulation result is affected, not a place the conduct is said to have happened: \"kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI\". Jakarta is where the majelis read its decision - \"ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa\" - an ACTIVITY_LOCATION of the Bawaslu RI hearing, never the location of the underlying misconduct.",
+            "incident_vs_affected_geography": "Affected: \"daerah pemilihan (dapil) Jawa Timur VI\". Incident: the post states no place for the recapitulation conduct itself, so `incident` stays empty. `institutional` stays empty as well: \"Kantor Bawaslu RI, Jakarta\" is the physical venue of the hearing, already recorded as Jakarta's ACTIVITY_LOCATION in `geographic_roles`, and Bawaslu RI is a national institution, so the post establishes no place as its jurisdiction.",
+            "unknown_outcome": "The four regencies are only counted - \"di empat kabupaten/kota\" - and never named, so `kabupaten_kota` stays empty and each is UNKNOWN individually. The post gives no location and no date for the underlying conduct. No province is unknown: \"Jawa Timur VI\" and \"Jakarta\" are both named.",
+            "relevance": "\"Majelis Sidang sekaligus Ketua Bawaslu RI Rahmat Bagja memutuskan KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI.\" - a Bawaslu adjudication on an electoral violation, so the post is about an electoral matter.",
+            "event_anchor_class": "The post reports conduct: \"menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional\" and \"Bawaslu menilai KPU terbukti melanggar administrasi pemilu\". Reported conduct, so REPORTED_ALLEGED_CONDUCT - reported, never proven by this answer.",
+            "event_anchor_value": "Copied verbatim from the majelis ruling: \"menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional\" - the reported violation of national vote-recapitulation procedures. The hearing and the statement (\"ujar Bagja\") are the reporting activity, not the anchor.",
+            "violation_screening": "\"Bawaslu menilai KPU terbukti melanggar administrasi pemilu karena tidak menjalankan ketentuan pasal 91 ayat 3 PKPU Nomor 5 Tahun 2024 tentang Rekapitulasi Hasil Penghitungan Perolehan Suara dan Penetapan Hasil Pemilihan Umum.\" A violation type is worth screening (POSSIBLE) as an officially reported BAWASLU administrative finding under the cited PKPU provision, kept exactly as the post cites it.",
+            "dates": "\"pada Rabu, 20 Maret 2024\" is the KPU's determination of the 2024 election results (EVENT_DATE), not the incident date; \"Jakarta, Selasa\" gives the hearing weekday (HEARING_DATE) as the post states it, with no calendar date, so none is invented. No INCIDENT_DATE appears anywhere in the post.",
+            "unresolved_ambiguity": "The post leaves the four kabupaten/kota unnamed and gives no date or place for the underlying recapitulation conduct. It reports Bawaslu's administrative finding and refers the result dispute onward - \"harus diselesaikan di Mahkamah Konstitusi (MK)\" - so the alleged vote inflation is not established here."
+          },
+          "ambiguity": "The four kabupaten/kota are counted, never named, so their individual identity and the conduct's own date and place stay UNKNOWN. \"Selasa\" gives the hearing weekday without its calendar date, and 20 Maret 2024 is the KPU's national result determination, not the incident date. The post reports Bawaslu's administrative finding and refers the result dispute to the MK, so the alleged vote inflation itself is not established here.",
+          "agent_proposal_seen": true,
+          "labels_fingerprint": "c52fca58847d363ee132fbbe15cdb1b97ca1d236f02681a34415bc75279287ae",
+          "supersedes": null
+        }
+      ],
+      "developer_confirmation": {
+        "sequence": 1,
+        "reviewer": "Bryan",
+        "at": "2026-12-24T07:53:40.301515+00:00",
+        "basis": "HUMAN_DEVELOPER",
+        "labels": {
+          "relevance": "RELEVANT",
+          "violation_screening": "POSSIBLE",
+          "event_anchor_class": "REPORTED_ALLEGED_CONDUCT",
+          "event_anchor_value": "melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional",
+          "registry_derived_province": {
+            "Jawa Timur VI": {
+              "province_code": "35",
+              "basis": "EXPLICIT"
+            },
+            "Jakarta": {
+              "province_code": "31",
+              "basis": "EXPLICIT"
+            }
+          },
+          "kabupaten_kota": {},
+          "explicit_geographic_mentions": [
+            "Jawa Timur VI",
+            "Jakarta"
+          ],
+          "geographic_roles": {
+            "Jawa Timur VI": "AFFECTED_LOCATION",
+            "Jakarta": "ACTIVITY_LOCATION"
+          },
+          "incident_vs_affected_geography": {
+            "incident": [],
+            "affected": [
+              "Jawa Timur VI"
+            ],
+            "named_only": [],
+            "institutional": []
+          },
+          "dates": [
+            {
+              "value": "Rabu, 20 Maret 2024",
+              "kind": "EVENT_DATE"
+            },
+            {
+              "value": "Selasa",
+              "kind": "HEARING_DATE"
+            }
+          ],
+          "unknown_outcome": {
+            "provinces": [],
+            "fields": [
+              "kabupaten_kota",
+              "incident_location",
+              "incident_date"
+            ]
+          },
+          "unresolved_ambiguity": "The four kabupaten/kota are counted, never named, so their individual identity and the conduct's own date and place stay UNKNOWN. \"Selasa\" gives the hearing weekday without its calendar date, and 20 Maret 2024 is the KPU's national result determination, not the incident date. The post reports Bawaslu's administrative finding and refers the result dispute to the MK, so the alleged vote inflation itself is not established here."
+        },
+        "evidence": {
+          "explicit_geographic_mentions": "Only two places are named: \"daerah pemilihan (dapil) Jawa Timur VI\" and, in \"ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa\", Jakarta.",
+          "registry_derived_province": "\"daerah pemilihan (dapil) Jawa Timur VI\" names Jawa Timur, so province 35 is EXPLICIT; \"Kantor Bawaslu RI, Jakarta\" names Jakarta, and the registry's own alias list for province 31 is [\"DKI Jakarta\", \"Jakarta\"] (BAWASLU_GEO_ALIASES_20261225_1), so 31 is EXPLICIT under the existing alias rules rather than a new mapping. No province is REGISTRY_DERIVED or UNKNOWN.",
+          "kabupaten_kota": "\"di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI\" counts four kabupaten/kota but names none of them, so no regency or city can be recorded and each stays UNKNOWN individually.",
+          "geographic_roles": "Jawa Timur VI is the dapil whose recapitulation result is affected, not a place the conduct is said to have happened: \"kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI\". Jakarta is where the majelis read its decision - \"ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa\" - an ACTIVITY_LOCATION of the Bawaslu RI hearing, never the location of the underlying misconduct.",
+          "incident_vs_affected_geography": "Affected: \"daerah pemilihan (dapil) Jawa Timur VI\". Incident: the post states no place for the recapitulation conduct itself, so `incident` stays empty. `institutional` stays empty as well: \"Kantor Bawaslu RI, Jakarta\" is the physical venue of the hearing, already recorded as Jakarta's ACTIVITY_LOCATION in `geographic_roles`, and Bawaslu RI is a national institution, so the post establishes no place as its jurisdiction.",
+          "unknown_outcome": "The four regencies are only counted - \"di empat kabupaten/kota\" - and never named, so `kabupaten_kota` stays empty and each is UNKNOWN individually. The post gives no location and no date for the underlying conduct. No province is unknown: \"Jawa Timur VI\" and \"Jakarta\" are both named.",
+          "relevance": "\"Majelis Sidang sekaligus Ketua Bawaslu RI Rahmat Bagja memutuskan KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI.\" - a Bawaslu adjudication on an electoral violation, so the post is about an electoral matter.",
+          "event_anchor_class": "The post reports conduct: \"menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional\" and \"Bawaslu menilai KPU terbukti melanggar administrasi pemilu\". Reported conduct, so REPORTED_ALLEGED_CONDUCT - reported, never proven by this answer.",
+          "event_anchor_value": "Copied verbatim from the majelis ruling: \"menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional\" - the reported violation of national vote-recapitulation procedures. The hearing and the statement (\"ujar Bagja\") are the reporting activity, not the anchor.",
+          "violation_screening": "\"Bawaslu menilai KPU terbukti melanggar administrasi pemilu karena tidak menjalankan ketentuan pasal 91 ayat 3 PKPU Nomor 5 Tahun 2024 tentang Rekapitulasi Hasil Penghitungan Perolehan Suara dan Penetapan Hasil Pemilihan Umum.\" A violation type is worth screening (POSSIBLE) as an officially reported BAWASLU administrative finding under the cited PKPU provision, kept exactly as the post cites it.",
+          "dates": "\"pada Rabu, 20 Maret 2024\" is the KPU's determination of the 2024 election results (EVENT_DATE), not the incident date; \"Jakarta, Selasa\" gives the hearing weekday (HEARING_DATE) as the post states it, with no calendar date, so none is invented. No INCIDENT_DATE appears anywhere in the post.",
+          "unresolved_ambiguity": "The post leaves the four kabupaten/kota unnamed and gives no date or place for the underlying recapitulation conduct. It reports Bawaslu's administrative finding and refers the result dispute onward - \"harus diselesaikan di Mahkamah Konstitusi (MK)\" - so the alleged vote inflation is not established here."
+        },
+        "ambiguity": "The four kabupaten/kota are counted, never named, so their individual identity and the conduct's own date and place stay UNKNOWN. \"Selasa\" gives the hearing weekday without its calendar date, and 20 Maret 2024 is the KPU's national result determination, not the incident date. The post reports Bawaslu's administrative finding and refers the result dispute to the MK, so the alleged vote inflation itself is not established here.",
+        "agent_proposal_seen": true,
+        "labels_fingerprint": "c52fca58847d363ee132fbbe15cdb1b97ca1d236f02681a34415bc75279287ae",
+        "supersedes": null
+      }
+    }
+  },
+  "frozen_record": {
+    "key": "V5-079",
+    "stratum": "MULTI_OR_AMBIGUOUS",
+    "label": "MULTI_OR_AMBIGUOUS: DKI Jakarta, Jawa Timur",
+    "source": {
+      "result_id": 208,
+      "kind": "SOCIAL_LISTENING"
+    },
+    "platform": "instagram",
+    "snapshot": {
+      "text_content": "Majelis Sidang sekaligus Ketua Bawaslu RI Rahmat Bagja memutuskan KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI.\n\nAdapun perkara yang teregister dengan nomor 003/LP/ADM.PL/BWSL/00.00/III/2024 itu dilaporkan oleh saksi dari Partai Demokrat, Saman.\n\n\"Memutuskan, menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional,\" ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa.\n\nSelain itu, Bawaslu memberikan sanksi teguran kepada KPU. Bagja meminta agar KPU tidak mengulangi perbuatan tersebut.\n\n\"Memberikan teguran kepada terlapor untuk tidak mengulangi atau melakukan perbuatan yang melanggar ketentuan peraturan perundang-perundangan,\" katanya.\n\nSementara itu, Anggota Majelis Sidang, Puadi mengungkapkan bahwa perselisihan perolehan suara hasil pemilu itu harus diselesaikan di Mahkamah Konstitusi (MK).\n\nPasalnya, KPU sudah menetapkan hasil Pemilu 2024 dalam Surat Keputusan KPU pada Rabu, 20 Maret 2024.\n\n\"Adanya penetapan hasil pemilu secara nasional, setiap perselisihan mengenai perolehan suara hasil pemilu diselesaikan oleh lembaga yang berwenang dalam hal ini MK. Sehingga dengan alasan hukum tersebut, majelis tidak memberikan sanksi berupa perbaikan administrasi pada pelaksanaan rekapitulasi hasil perolehan suara. Namun diperlukan sanksi administrasi lain kepada terlapor atas pelanggaran yang telah ditetapkan,\" jelas Puadi.\n\nBawaslu menilai KPU terbukti melanggar administrasi pemilu karena tidak menjalankan ketentuan pasal 91 ayat 3 PKPU Nomor 5 Tahun 2024 tentang Rekapitulasi Hasil Penghitungan Perolehan Suara dan Penetapan Hasil Pemilihan Umum.\n\n#iNews #KPU #Bawaslu #PelanggaranAdministrasi #TeguranBawaslu",
+      "canonical_url": "https://www.instagram.com/reel/C4_Fb1RK1Fo/",
+      "content_fingerprint": "1adcf378c1bb338605d21d6b797f2e7dd048bf0169fbb5960d26fe4ec1d00595",
+      "published_at": "2024-03-26T17:23:34.000Z",
+      "author_name": "officialinewstv"
+    },
+    "proposed_expected": {
+      "geography": {
+        "provinces": [
+          "31",
+          "35"
+        ],
+        "regencies": [],
+        "roles": [],
+        "unknown": false,
+        "basis": {
+          "31": "EXPLICIT",
+          "35": "EXPLICIT"
+        },
+        "resolver_version": "BAWASLU_GEO_RESOLVER_20261225_1",
+        "proposed_by": "AGENT_OFFLINE_RESOLVER"
+      },
+      "role_signals": [
+        "INCIDENT",
+        "INSTITUTIONAL"
+      ]
+    },
+    "expected": {
+      "explicit_geographic_mentions": [
+        "Jawa Timur VI",
+        "Jakarta"
+      ],
+      "registry_derived_province": {
+        "Jawa Timur VI": {
+          "province_code": "35",
+          "basis": "EXPLICIT"
+        },
+        "Jakarta": {
+          "province_code": "31",
+          "basis": "EXPLICIT"
+        }
+      },
+      "kabupaten_kota": {},
+      "geographic_roles": {
+        "Jawa Timur VI": "AFFECTED_LOCATION",
+        "Jakarta": "ACTIVITY_LOCATION"
+      },
+      "incident_vs_affected_geography": {
+        "incident": [],
+        "affected": [
+          "Jawa Timur VI"
+        ],
+        "named_only": [],
+        "institutional": []
+      },
+      "unknown_outcome": {
+        "provinces": [],
+        "fields": [
+          "kabupaten_kota",
+          "incident_location",
+          "incident_date"
+        ]
+      },
+      "relevance": "RELEVANT",
+      "event_anchor_class": "REPORTED_ALLEGED_CONDUCT",
+      "event_anchor_value": "melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional",
+      "violation_screening": "POSSIBLE",
+      "dates": [
+        {
+          "value": "Rabu, 20 Maret 2024",
+          "kind": "EVENT_DATE"
+        },
+        {
+          "value": "Selasa",
+          "kind": "HEARING_DATE"
+        }
+      ],
+      "unresolved_ambiguity": "The four kabupaten/kota are counted, never named, so their individual identity and the conduct's own date and place stay UNKNOWN. \"Selasa\" gives the hearing weekday without its calendar date, and 20 Maret 2024 is the KPU's national result determination, not the incident date. The post reports Bawaslu's administrative finding and refers the result dispute to the MK, so the alleged vote inflation itself is not established here."
+    },
+    "human_review": {
+      "status": "CONFIRMED",
+      "reviewers": [
+        {
+          "slot": "A",
+          "reviewer": "",
+          "status": "PENDING",
+          "labels": {},
+          "reviewed_at": null
+        },
+        {
+          "slot": "B",
+          "reviewer": "",
+          "status": "PENDING",
+          "labels": {},
+          "reviewed_at": null
+        }
+      ],
+      "disagreements": [],
+      "adjudications": [],
+      "developer_confirmations": [
+        {
+          "sequence": 1,
+          "reviewer": "Bryan",
+          "at": "2026-12-24T07:53:40.301515+00:00",
+          "basis": "HUMAN_DEVELOPER",
+          "labels": {
+            "relevance": "RELEVANT",
+            "violation_screening": "POSSIBLE",
+            "event_anchor_class": "REPORTED_ALLEGED_CONDUCT",
+            "event_anchor_value": "melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional",
+            "registry_derived_province": {
+              "Jawa Timur VI": {
+                "province_code": "35",
+                "basis": "EXPLICIT"
+              },
+              "Jakarta": {
+                "province_code": "31",
+                "basis": "EXPLICIT"
+              }
+            },
+            "kabupaten_kota": {},
+            "explicit_geographic_mentions": [
+              "Jawa Timur VI",
+              "Jakarta"
+            ],
+            "geographic_roles": {
+              "Jawa Timur VI": "AFFECTED_LOCATION",
+              "Jakarta": "ACTIVITY_LOCATION"
+            },
+            "incident_vs_affected_geography": {
+              "incident": [],
+              "affected": [
+                "Jawa Timur VI"
+              ],
+              "named_only": [],
+              "institutional": []
+            },
+            "dates": [
+              {
+                "value": "Rabu, 20 Maret 2024",
+                "kind": "EVENT_DATE"
+              },
+              {
+                "value": "Selasa",
+                "kind": "HEARING_DATE"
+              }
+            ],
+            "unknown_outcome": {
+              "provinces": [],
+              "fields": [
+                "kabupaten_kota",
+                "incident_location",
+                "incident_date"
+              ]
+            },
+            "unresolved_ambiguity": "The four kabupaten/kota are counted, never named, so their individual identity and the conduct's own date and place stay UNKNOWN. \"Selasa\" gives the hearing weekday without its calendar date, and 20 Maret 2024 is the KPU's national result determination, not the incident date. The post reports Bawaslu's administrative finding and refers the result dispute to the MK, so the alleged vote inflation itself is not established here."
+          },
+          "evidence": {
+            "explicit_geographic_mentions": "Only two places are named: \"daerah pemilihan (dapil) Jawa Timur VI\" and, in \"ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa\", Jakarta.",
+            "registry_derived_province": "\"daerah pemilihan (dapil) Jawa Timur VI\" names Jawa Timur, so province 35 is EXPLICIT; \"Kantor Bawaslu RI, Jakarta\" names Jakarta, and the registry's own alias list for province 31 is [\"DKI Jakarta\", \"Jakarta\"] (BAWASLU_GEO_ALIASES_20261225_1), so 31 is EXPLICIT under the existing alias rules rather than a new mapping. No province is REGISTRY_DERIVED or UNKNOWN.",
+            "kabupaten_kota": "\"di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI\" counts four kabupaten/kota but names none of them, so no regency or city can be recorded and each stays UNKNOWN individually.",
+            "geographic_roles": "Jawa Timur VI is the dapil whose recapitulation result is affected, not a place the conduct is said to have happened: \"kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI\". Jakarta is where the majelis read its decision - \"ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa\" - an ACTIVITY_LOCATION of the Bawaslu RI hearing, never the location of the underlying misconduct.",
+            "incident_vs_affected_geography": "Affected: \"daerah pemilihan (dapil) Jawa Timur VI\". Incident: the post states no place for the recapitulation conduct itself, so `incident` stays empty. `institutional` stays empty as well: \"Kantor Bawaslu RI, Jakarta\" is the physical venue of the hearing, already recorded as Jakarta's ACTIVITY_LOCATION in `geographic_roles`, and Bawaslu RI is a national institution, so the post establishes no place as its jurisdiction.",
+            "unknown_outcome": "The four regencies are only counted - \"di empat kabupaten/kota\" - and never named, so `kabupaten_kota` stays empty and each is UNKNOWN individually. The post gives no location and no date for the underlying conduct. No province is unknown: \"Jawa Timur VI\" and \"Jakarta\" are both named.",
+            "relevance": "\"Majelis Sidang sekaligus Ketua Bawaslu RI Rahmat Bagja memutuskan KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI.\" - a Bawaslu adjudication on an electoral violation, so the post is about an electoral matter.",
+            "event_anchor_class": "The post reports conduct: \"menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional\" and \"Bawaslu menilai KPU terbukti melanggar administrasi pemilu\". Reported conduct, so REPORTED_ALLEGED_CONDUCT - reported, never proven by this answer.",
+            "event_anchor_value": "Copied verbatim from the majelis ruling: \"menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional\" - the reported violation of national vote-recapitulation procedures. The hearing and the statement (\"ujar Bagja\") are the reporting activity, not the anchor.",
+            "violation_screening": "\"Bawaslu menilai KPU terbukti melanggar administrasi pemilu karena tidak menjalankan ketentuan pasal 91 ayat 3 PKPU Nomor 5 Tahun 2024 tentang Rekapitulasi Hasil Penghitungan Perolehan Suara dan Penetapan Hasil Pemilihan Umum.\" A violation type is worth screening (POSSIBLE) as an officially reported BAWASLU administrative finding under the cited PKPU provision, kept exactly as the post cites it.",
+            "dates": "\"pada Rabu, 20 Maret 2024\" is the KPU's determination of the 2024 election results (EVENT_DATE), not the incident date; \"Jakarta, Selasa\" gives the hearing weekday (HEARING_DATE) as the post states it, with no calendar date, so none is invented. No INCIDENT_DATE appears anywhere in the post.",
+            "unresolved_ambiguity": "The post leaves the four kabupaten/kota unnamed and gives no date or place for the underlying recapitulation conduct. It reports Bawaslu's administrative finding and refers the result dispute onward - \"harus diselesaikan di Mahkamah Konstitusi (MK)\" - so the alleged vote inflation is not established here."
+          },
+          "ambiguity": "The four kabupaten/kota are counted, never named, so their individual identity and the conduct's own date and place stay UNKNOWN. \"Selasa\" gives the hearing weekday without its calendar date, and 20 Maret 2024 is the KPU's national result determination, not the incident date. The post reports Bawaslu's administrative finding and refers the result dispute to the MK, so the alleged vote inflation itself is not established here.",
+          "agent_proposal_seen": true,
+          "labels_fingerprint": "c52fca58847d363ee132fbbe15cdb1b97ca1d236f02681a34415bc75279287ae",
+          "supersedes": null
+        }
+      ],
+      "developer_confirmation": {
+        "sequence": 1,
+        "reviewer": "Bryan",
+        "at": "2026-12-24T07:53:40.301515+00:00",
+        "basis": "HUMAN_DEVELOPER",
+        "labels": {
+          "relevance": "RELEVANT",
+          "violation_screening": "POSSIBLE",
+          "event_anchor_class": "REPORTED_ALLEGED_CONDUCT",
+          "event_anchor_value": "melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional",
+          "registry_derived_province": {
+            "Jawa Timur VI": {
+              "province_code": "35",
+              "basis": "EXPLICIT"
+            },
+            "Jakarta": {
+              "province_code": "31",
+              "basis": "EXPLICIT"
+            }
+          },
+          "kabupaten_kota": {},
+          "explicit_geographic_mentions": [
+            "Jawa Timur VI",
+            "Jakarta"
+          ],
+          "geographic_roles": {
+            "Jawa Timur VI": "AFFECTED_LOCATION",
+            "Jakarta": "ACTIVITY_LOCATION"
+          },
+          "incident_vs_affected_geography": {
+            "incident": [],
+            "affected": [
+              "Jawa Timur VI"
+            ],
+            "named_only": [],
+            "institutional": []
+          },
+          "dates": [
+            {
+              "value": "Rabu, 20 Maret 2024",
+              "kind": "EVENT_DATE"
+            },
+            {
+              "value": "Selasa",
+              "kind": "HEARING_DATE"
+            }
+          ],
+          "unknown_outcome": {
+            "provinces": [],
+            "fields": [
+              "kabupaten_kota",
+              "incident_location",
+              "incident_date"
+            ]
+          },
+          "unresolved_ambiguity": "The four kabupaten/kota are counted, never named, so their individual identity and the conduct's own date and place stay UNKNOWN. \"Selasa\" gives the hearing weekday without its calendar date, and 20 Maret 2024 is the KPU's national result determination, not the incident date. The post reports Bawaslu's administrative finding and refers the result dispute to the MK, so the alleged vote inflation itself is not established here."
+        },
+        "evidence": {
+          "explicit_geographic_mentions": "Only two places are named: \"daerah pemilihan (dapil) Jawa Timur VI\" and, in \"ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa\", Jakarta.",
+          "registry_derived_province": "\"daerah pemilihan (dapil) Jawa Timur VI\" names Jawa Timur, so province 35 is EXPLICIT; \"Kantor Bawaslu RI, Jakarta\" names Jakarta, and the registry's own alias list for province 31 is [\"DKI Jakarta\", \"Jakarta\"] (BAWASLU_GEO_ALIASES_20261225_1), so 31 is EXPLICIT under the existing alias rules rather than a new mapping. No province is REGISTRY_DERIVED or UNKNOWN.",
+          "kabupaten_kota": "\"di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI\" counts four kabupaten/kota but names none of them, so no regency or city can be recorded and each stays UNKNOWN individually.",
+          "geographic_roles": "Jawa Timur VI is the dapil whose recapitulation result is affected, not a place the conduct is said to have happened: \"kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI\". Jakarta is where the majelis read its decision - \"ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa\" - an ACTIVITY_LOCATION of the Bawaslu RI hearing, never the location of the underlying misconduct.",
+          "incident_vs_affected_geography": "Affected: \"daerah pemilihan (dapil) Jawa Timur VI\". Incident: the post states no place for the recapitulation conduct itself, so `incident` stays empty. `institutional` stays empty as well: \"Kantor Bawaslu RI, Jakarta\" is the physical venue of the hearing, already recorded as Jakarta's ACTIVITY_LOCATION in `geographic_roles`, and Bawaslu RI is a national institution, so the post establishes no place as its jurisdiction.",
+          "unknown_outcome": "The four regencies are only counted - \"di empat kabupaten/kota\" - and never named, so `kabupaten_kota` stays empty and each is UNKNOWN individually. The post gives no location and no date for the underlying conduct. No province is unknown: \"Jawa Timur VI\" and \"Jakarta\" are both named.",
+          "relevance": "\"Majelis Sidang sekaligus Ketua Bawaslu RI Rahmat Bagja memutuskan KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI.\" - a Bawaslu adjudication on an electoral violation, so the post is about an electoral matter.",
+          "event_anchor_class": "The post reports conduct: \"menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional\" and \"Bawaslu menilai KPU terbukti melanggar administrasi pemilu\". Reported conduct, so REPORTED_ALLEGED_CONDUCT - reported, never proven by this answer.",
+          "event_anchor_value": "Copied verbatim from the majelis ruling: \"menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional\" - the reported violation of national vote-recapitulation procedures. The hearing and the statement (\"ujar Bagja\") are the reporting activity, not the anchor.",
+          "violation_screening": "\"Bawaslu menilai KPU terbukti melanggar administrasi pemilu karena tidak menjalankan ketentuan pasal 91 ayat 3 PKPU Nomor 5 Tahun 2024 tentang Rekapitulasi Hasil Penghitungan Perolehan Suara dan Penetapan Hasil Pemilihan Umum.\" A violation type is worth screening (POSSIBLE) as an officially reported BAWASLU administrative finding under the cited PKPU provision, kept exactly as the post cites it.",
+          "dates": "\"pada Rabu, 20 Maret 2024\" is the KPU's determination of the 2024 election results (EVENT_DATE), not the incident date; \"Jakarta, Selasa\" gives the hearing weekday (HEARING_DATE) as the post states it, with no calendar date, so none is invented. No INCIDENT_DATE appears anywhere in the post.",
+          "unresolved_ambiguity": "The post leaves the four kabupaten/kota unnamed and gives no date or place for the underlying recapitulation conduct. It reports Bawaslu's administrative finding and refers the result dispute onward - \"harus diselesaikan di Mahkamah Konstitusi (MK)\" - so the alleged vote inflation is not established here."
+        },
+        "ambiguity": "The four kabupaten/kota are counted, never named, so their individual identity and the conduct's own date and place stay UNKNOWN. \"Selasa\" gives the hearing weekday without its calendar date, and 20 Maret 2024 is the KPU's national result determination, not the incident date. The post reports Bawaslu's administrative finding and refers the result dispute to the MK, so the alleged vote inflation itself is not established here.",
+        "agent_proposal_seen": true,
+        "labels_fingerprint": "c52fca58847d363ee132fbbe15cdb1b97ca1d236f02681a34415bc75279287ae",
+        "supersedes": null
+      }
+    },
+    "scored_expectations": {
+      "provinces": [
+        "31",
+        "35"
+      ],
+      "provinces_basis": {
+        "31": "EXPLICIT",
+        "35": "EXPLICIT"
+      },
+      "event_anchor_class": "REPORTED_ALLEGED_CONDUCT",
+      "event_anchor_value": "melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional",
+      "relevance": "RELEVANT",
+      "violation_screening": "POSSIBLE",
+      "unknown_outcome": {
+        "provinces": [],
+        "fields": [
+          "kabupaten_kota",
+          "incident_location",
+          "incident_date"
+        ]
+      },
+      "dates": [
+        {
+          "value": "Rabu, 20 Maret 2024",
+          "kind": "EVENT_DATE"
+        },
+        {
+          "value": "Selasa",
+          "kind": "HEARING_DATE"
+        }
+      ],
+      "explicit_geographic_mentions": [
+        "Jawa Timur VI",
+        "Jakarta"
+      ],
+      "kabupaten_kota": {},
+      "geographic_roles": {
+        "Jawa Timur VI": "AFFECTED_LOCATION",
+        "Jakarta": "ACTIVITY_LOCATION"
+      },
+      "incident_vs_affected_geography": {
+        "incident": [],
+        "affected": [
+          "Jawa Timur VI"
+        ],
+        "named_only": [],
+        "institutional": []
+      }
+    },
+    "ground_truth": {
+      "status": "FROZEN",
+      "version": "AI_TEST_SET_V5_GROUND_TRUTH_20261225_1",
+      "frozen_at": "2026-12-24T07:53:40.368608+00:00",
+      "source": "SINGLE_DEVELOPER_CONFIRMATION",
+      "confirmation_workflow": "AI_TEST_SET_V5_DEVELOPER_CONFIRMATION_20261225_1",
+      "reviewer_basis": [
+        "HUMAN_DEVELOPER"
+      ],
+      "post_key": "V5-079",
+      "reviewers": [
+        "Bryan"
+      ],
+      "fields": [
+        "dates",
+        "event_anchor_class",
+        "event_anchor_value",
+        "explicit_geographic_mentions",
+        "geographic_roles",
+        "incident_vs_affected_geography",
+        "kabupaten_kota",
+        "registry_derived_province",
+        "relevance",
+        "unknown_outcome",
+        "unresolved_ambiguity",
+        "violation_screening"
+      ],
+      "adjudications": 0,
+      "material_ambiguity": {
+        "flagged": false,
+        "second_review": false,
+        "reasons": []
+      },
+      "evidence": {
+        "explicit_geographic_mentions": "Only two places are named: \"daerah pemilihan (dapil) Jawa Timur VI\" and, in \"ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa\", Jakarta.",
+        "registry_derived_province": "\"daerah pemilihan (dapil) Jawa Timur VI\" names Jawa Timur, so province 35 is EXPLICIT; \"Kantor Bawaslu RI, Jakarta\" names Jakarta, and the registry's own alias list for province 31 is [\"DKI Jakarta\", \"Jakarta\"] (BAWASLU_GEO_ALIASES_20261225_1), so 31 is EXPLICIT under the existing alias rules rather than a new mapping. No province is REGISTRY_DERIVED or UNKNOWN.",
+        "kabupaten_kota": "\"di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI\" counts four kabupaten/kota but names none of them, so no regency or city can be recorded and each stays UNKNOWN individually.",
+        "geographic_roles": "Jawa Timur VI is the dapil whose recapitulation result is affected, not a place the conduct is said to have happened: \"kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI\". Jakarta is where the majelis read its decision - \"ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa\" - an ACTIVITY_LOCATION of the Bawaslu RI hearing, never the location of the underlying misconduct.",
+        "incident_vs_affected_geography": "Affected: \"daerah pemilihan (dapil) Jawa Timur VI\". Incident: the post states no place for the recapitulation conduct itself, so `incident` stays empty. `institutional` stays empty as well: \"Kantor Bawaslu RI, Jakarta\" is the physical venue of the hearing, already recorded as Jakarta's ACTIVITY_LOCATION in `geographic_roles`, and Bawaslu RI is a national institution, so the post establishes no place as its jurisdiction.",
+        "unknown_outcome": "The four regencies are only counted - \"di empat kabupaten/kota\" - and never named, so `kabupaten_kota` stays empty and each is UNKNOWN individually. The post gives no location and no date for the underlying conduct. No province is unknown: \"Jawa Timur VI\" and \"Jakarta\" are both named.",
+        "relevance": "\"Majelis Sidang sekaligus Ketua Bawaslu RI Rahmat Bagja memutuskan KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI.\" - a Bawaslu adjudication on an electoral violation, so the post is about an electoral matter.",
+        "event_anchor_class": "The post reports conduct: \"menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional\" and \"Bawaslu menilai KPU terbukti melanggar administrasi pemilu\". Reported conduct, so REPORTED_ALLEGED_CONDUCT - reported, never proven by this answer.",
+        "event_anchor_value": "Copied verbatim from the majelis ruling: \"menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional\" - the reported violation of national vote-recapitulation procedures. The hearing and the statement (\"ujar Bagja\") are the reporting activity, not the anchor.",
+        "violation_screening": "\"Bawaslu menilai KPU terbukti melanggar administrasi pemilu karena tidak menjalankan ketentuan pasal 91 ayat 3 PKPU Nomor 5 Tahun 2024 tentang Rekapitulasi Hasil Penghitungan Perolehan Suara dan Penetapan Hasil Pemilihan Umum.\" A violation type is worth screening (POSSIBLE) as an officially reported BAWASLU administrative finding under the cited PKPU provision, kept exactly as the post cites it.",
+        "dates": "\"pada Rabu, 20 Maret 2024\" is the KPU's determination of the 2024 election results (EVENT_DATE), not the incident date; \"Jakarta, Selasa\" gives the hearing weekday (HEARING_DATE) as the post states it, with no calendar date, so none is invented. No INCIDENT_DATE appears anywhere in the post.",
+        "unresolved_ambiguity": "The post leaves the four kabupaten/kota unnamed and gives no date or place for the underlying recapitulation conduct. It reports Bawaslu's administrative finding and refers the result dispute onward - \"harus diselesaikan di Mahkamah Konstitusi (MK)\" - so the alleged vote inflation is not established here."
+      },
+      "grounding": {
+        "checked": [
+          "dates",
+          "event_anchor_value",
+          "explicit_geographic_mentions",
+          "geographic_roles",
+          "incident_vs_affected_geography",
+          "kabupaten_kota",
+          "registry_derived_province"
+        ],
+        "problems": []
+      },
+      "note": "Confirmed by an authorised developer, or by two independent reviewers where the post was flagged materially ambiguous, and frozen before any paid evaluation. A model proposal is never a confirmation."
+    }
+  }
+}

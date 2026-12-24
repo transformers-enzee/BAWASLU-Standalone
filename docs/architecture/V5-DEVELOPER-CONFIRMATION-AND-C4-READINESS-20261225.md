@@ -142,6 +142,36 @@ writes the committed dataset, and an untouched sheet is refused as `CONFIRMATION
 5. With the frozen record in place the canary preflight prints `READY_NOT_SENT`. The single
 paid request still needs `--authorize-paid-request` **and** your separate authorisation.
 
+### Durable record and the uploads guard
+
+The freeze output lives outside the repository, so V5-079's confirmed post is also committed:
+
+```
+docs/review/ground_truth/V5-079_durable_ground_truth.json   frozen record + confirmation record
+backend/scripts/restore_v5_ground_truth.py                  rebuilds a frozen dataset from it
+```
+
+The artifact holds the frozen post object and the confirmation record it was frozen from,
+verbatim - labels, evidence, reviewer, timestamp, source, label fingerprint and the
+append-only confirmation history. `restore_v5_ground_truth.py` verifies that the record still
+belongs to the post's content fingerprint, that the frozen block is `FROZEN` under
+`AI_TEST_SET_V5_GROUND_TRUTH_20261225_1`, that the label fingerprint recomputes, and that both
+records agree on provenance; it then freezes exactly that one post in a copy of the committed
+dataset and refuses a holdout post. Restoring V5-079 from the committed artifact reproduces
+`v5_frozen_V5-079.json` exactly, and the canary then reports `READY_NOT_SENT`:
+
+```
+python scripts/restore_v5_ground_truth.py --out /tmp/v5_frozen_V5-079.json
+python scripts/c4_canary.py --key V5-079 --dataset /tmp/v5_frozen_V5-079.json
+```
+
+Review and benchmark artefacts share `UPLOAD_DIR` with the Human Review uploads, so the
+`/uploads` static mount refuses the `history` and `v5-review` trees (`PRIVATE_UPLOAD_TREES` in
+`app/main.py`): review sheets, frozen labels, post contents and the paid-call history are not
+reachable on a public route, while ordinary uploads still are. The frozen labels are never
+part of the C4 request - `build_messages` takes the post text only, and the expected answer is
+read solely to score the answer that comes back.
+
 ## 3. Gate and compatibility
 
 * `record_developer_confirmation` requires every one of the twelve fields to be answered and

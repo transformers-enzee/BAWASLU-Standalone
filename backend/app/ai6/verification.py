@@ -15,6 +15,91 @@ from app.ai5 import engine
 MAX_CLAIMS = 22
 MAX_SOURCES = 20
 
+# The inherited AI5 sanitizer deliberately emits this visible token when
+# a model invents a citation identifier. AI6 must treat that as evidence
+# needing a fresh correction, NOT as acceptable finished answer content.
+INVALID_CITATION_MARKER = "[unverified citation removed]"
+
+
+def has_invalid_citation_marker(answer):
+    """Check all visible response fields, including tables and drafts."""
+    if not isinstance(answer, dict):
+        return False
+    fields = [answer.get("title"), answer.get("body"), answer.get("draft")]
+    fields.extend(answer.get("open_questions") or [])
+    table = answer.get("table") or {}
+    fields.append(table.get("title"))
+    fields.extend(table.get("columns") or [])
+    fields.extend(cell for row in (table.get("rows") or [])
+                  if isinstance(row, list) for cell in row)
+    return any(INVALID_CITATION_MARKER in str(value or "")
+               for value in fields)
+
+
+def invalid_citation_report(answer):
+    """Unsafe citation is not a claim-to-source audit pass."""
+    if not has_invalid_citation_marker(answer):
+        return None
+    return {
+        "status": "INVALID_CITATION_REFERENCE",
+        "issues": [],
+        "invalid_citation_marker_detected": True,
+        "reason": "Model used one or more citation IDs absent from READ sources",
+    }
+
+
+def prune_invalid_citation_lines(answer):
+    """Fail closed on lines whose claims carry invented source markers.
+
+    Never strip only the marker, which would leave the legal claim
+    unsourced. All surviving cited lines MUST pass a new independent
+    source-content audit before this partial answer can be returned.
+    """
+    if not has_invalid_citation_marker(answer):
+        return None
+    if not isinstance(answer, dict):
+        return None
+    result = dict(answer)
+    removed = 0
+    for field in ("body", "draft"):
+        lines = str(answer.get(field) or "").splitlines()
+        keep = [line for line in lines if INVALID_CITATION_MARKER not in line]
+        removed += len(lines) - len(keep)
+        result[field] = "\n".join(keep).strip()
+    table = answer.get("table") or {}
+    if not isinstance(table, dict):
+        return None
+    if (INVALID_CITATION_MARKER in str(answer.get("title") or "")
+            or INVALID_CITATION_MARKER in str(table.get("title") or "")
+            or any(INVALID_CITATION_MARKER in str(col)
+                   for col in (table.get("columns") or []))):
+        return None
+    table_rows = table.get("rows") or []
+    safe_rows = [row for row in table_rows
+                 if isinstance(row, list) and not any(
+                     INVALID_CITATION_MARKER in str(cell) for cell in row)]
+    removed += len(table_rows) - len(safe_rows)
+    result["table"] = {**table, "rows": safe_rows}
+    questions = answer.get("open_questions") or []
+    safe_questions = [q for q in questions
+                      if INVALID_CITATION_MARKER not in str(q)]
+    removed += len(questions) - len(safe_questions)
+    result["open_questions"] = safe_questions
+    if removed <= 0 or len(str(result.get("body") or "").strip()) < 60:
+        return None
+    remaining = "\n".join(
+        [str(result.get("body") or ""), str(result.get("draft") or "")]
+        + [" | ".join(str(c) for c in row) for row in safe_rows]
+        + [str(q) for q in safe_questions])
+    ids = set(engine.SOURCE_TAG.findall(remaining))
+    if not ids:
+        return None
+    result["source_ids"] = [sid for sid in (answer.get("source_ids") or [])
+                            if sid in ids]
+    if has_invalid_citation_marker(result):
+        return None
+    return result, removed
+
 
 def claims_to_check(answer):
     """Find exact cited lines in prose, draft and tables, without new facts."""
@@ -148,6 +233,21 @@ def claim_aligned_excerpt(source, cited_lines, limit=3300):
     question-focused excerpt when auditing a more specific claim.
     """
     original = str(source.get("excerpt") or "")
+    # The verified later-plenary PDF carries four noncontiguous provisions.
+    # Truncating to 3,300 chars may deprive the independent audit of the
+    # precise article supporting a citation (especially Pasal 48 and 49).
+    # Expand only these READ official, allowlisted primary-PDF passages.
+    if (source.get("read_status") == "READ"
+            and source.get("type") == "PUBLIC_OFFICIAL"
+            and source.get("document_type") in (
+                "PDF_VERIFIED_PLENARY_ARTICLE_PAGES",
+                "PDF_VERIFIED_SELECTED_ARTICLE_PAGES")
+            and source.get("id") in (
+                "WEB-AI6-PERBAWASLU-7-2022-ARTICLES-15-17",
+                "WEB-AI6-PERBAWASLU-7-2022-ARTICLES-36-37-48-49")):
+        from .law_sources import PRIMARY_PDF_URLS
+        if (source.get("resolved_url") or source.get("url")) in PRIMARY_PDF_URLS:
+            return original[:12000]
     if len(original) <= limit:
         return original
     source_id = str(source.get("id") or "")

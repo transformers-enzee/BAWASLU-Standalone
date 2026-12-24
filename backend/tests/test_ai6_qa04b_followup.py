@@ -259,3 +259,124 @@ def test_qa04b_later_plenary_provisions_survive_saved_chat_truncation():
     generic = {**source, "id": "WEB-GENERIC",
                "document_type": "HTML"}
     assert len(history._public_sources([generic])[0]["excerpt"]) == 2800
+
+
+
+def test_qa04b_saved_history_keeps_both_complete_primary_law_groups():
+    from app.ai6 import history
+
+    old = early()
+    late = later()
+    old["excerpt"] = (
+        "Pasal 15 " + "Kajian awal beserta syarat formal dan materiil. " * 95
+        + "Pasal 16 hasil kajian awal diputuskan melalui rapat pleno. "
+        + "Pasal 17 buku register dan nomor registrasi."
+    )
+    assert len(old["excerpt"]) > 2800
+    retained = history._public_sources([old, late])
+    assert len(retained) == 2
+    assert retained[0]["excerpt"].endswith(
+        "Pasal 17 buku register dan nomor registrasi.")
+    assert retained[0]["basis"] == "LIVE_PRIMARY_PDF_PROVISION_READ"
+    assert "Pasal 49" in retained[1]["excerpt"]
+    assert history._public_sources([{**old, "basis": "SEARCH_SNIPPET"}])[0][
+        "excerpt"] == old["excerpt"][:2800]
+
+
+def test_qa04b_html_mentions_do_not_block_actual_primary_pdf_read(monkeypatch):
+    from app.ai6 import plenary_recovery
+    fake_legal_page = {
+        "id": "WEB-DISCOVERY-1",
+        "type": "PUBLIC_OFFICIAL",
+        "read_status": "READ",
+        "url": law_sources.OFFICIAL_PDF,
+        "title": "Official link summary",
+        "excerpt": (
+            "Pasal 15 kajian awal. Pasal 16 hasil kajian awal "
+            "diputuskan dalam rapat pleno. Pasal 17 proses registrasi. "
+            "This is a summary, not the enacted article text."),
+    }
+    assert procedure.has_primary_report_sequence([fake_legal_page])
+    monkeypatch.setattr(ai5_web, "research", lambda *a: {
+        "status": "READ_SOURCES_AVAILABLE", "sources": [fake_legal_page]})
+    monkeypatch.setattr(ai5_web, "fill_answer_gaps", lambda *a: {
+        "sources": [], "attempts": []})
+    calls = []
+    def fetch_early():
+        calls.append("EARLY")
+        return early()
+    def fetch_later():
+        calls.append("LATER")
+        return later()
+    monkeypatch.setattr(law_sources, "read_primary_process_provisions",
+                        fetch_early)
+    monkeypatch.setattr(law_sources, "read_primary_plenary_provisions",
+                        fetch_later)
+    result = collect_public(QA04B, as_of="2026-12-24",
+                            key="synthetic", model="offline",
+                            base="https://example.invalid")
+    assert calls == ["EARLY", "LATER"]
+    assert result["ai6_primary_evidence_groups"] == {
+        "early": "VERIFIED_READ", "later": "VERIFIED_READ"}
+    assert result["ai6_direct_primary_pdf_read"] == "READ"
+    assert result["ai6_direct_later_plenary_pdf_read"] == "READ"
+    assert plenary_recovery.verified_pair(result["sources"]) is not None
+
+
+def test_qa04b_fake_exact_source_ids_are_replaced_by_verified_pdf(monkeypatch):
+    spoof_early = {
+        **early(), "basis": "SEARCH_SNIPPET",
+        "excerpt": "Pasal 15 Pasal 16 Pasal 17 from unverified summary",
+    }
+    spoof_later = {
+        **later(), "basis": "SEARCH_SNIPPET",
+        "excerpt": "Pasal 36 Pasal 37 Pasal 48 Pasal 49",
+    }
+    monkeypatch.setattr(ai5_web, "research", lambda *a: {
+        "status": "READ_SOURCES_AVAILABLE",
+        "sources": [spoof_early, spoof_later]})
+    monkeypatch.setattr(ai5_web, "fill_answer_gaps", lambda *a: {
+        "sources": [], "attempts": []})
+    monkeypatch.setattr(law_sources, "read_primary_process_provisions",
+                        early)
+    monkeypatch.setattr(law_sources, "read_primary_plenary_provisions",
+                        later)
+    result = collect_public(QA04B, as_of="2026-12-24",
+                            key="synthetic", model="offline",
+                            base="https://example.invalid")
+    assert result["ai6_primary_evidence_groups"] == {
+        "early": "VERIFIED_READ", "later": "VERIFIED_READ"}
+    assert [s["id"] for s in result["sources"]].count(
+        law_sources.SOURCE_ID) == 1
+    assert [s["id"] for s in result["sources"]].count(
+        law_sources.FOLLOWUP_SOURCE_ID) == 1
+    assert all(s.get("basis") == "LIVE_PRIMARY_PDF_PROVISION_READ"
+               for s in result["sources"]
+               if s["id"] in (
+                   law_sources.SOURCE_ID, law_sources.FOLLOWUP_SOURCE_ID))
+
+
+def test_qa04b_dynamic_pdf_pages_do_not_depend_on_single_copy_page_offset(
+        monkeypatch):
+    import pypdf
+
+    class Page:
+        def __init__(self, value):
+            self.value = value
+        def extract_text(self):
+            return self.value
+
+    pages = [Page("") for _ in range(38)]
+    pages[0] = Page(IDENTITY)
+    # The original fixed 16:24 slice sees Pasal 36 but misses Pasal 50.
+    pages[21] = Page(LATE_ARTICLES.split("Pasal 50")[0])
+    pages[30] = Page("Pasal 50\n(1) Status penanganan diumumkan.")
+    class Reader:
+        def __init__(self, raw, strict=False):
+            self.pages = pages
+    monkeypatch.setattr(pypdf, "PdfReader", Reader)
+    identity, text = law_sources._pdf_followup_page_text(b"%PDF-fixture")
+    assert "Pasal 36" in text and "Pasal 50" in text
+    verified = law_sources._extract_verified_followup_articles(identity, text)
+    assert verified is not None
+    assert "Pasal 49" in verified

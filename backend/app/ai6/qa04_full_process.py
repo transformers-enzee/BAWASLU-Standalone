@@ -6,7 +6,7 @@ into proof; do not modify AI5, DANIA, or the QA04B two-plenary contract.
 """
 import re
 
-from . import law_sources, plenary_recovery
+from . import case_evidence, law_sources, plenary_recovery
 from .procedure import is_process_question
 
 HANDLING_ID = "WEB-AI6-PERBAWASLU-7-2022-ARTICLES-26-30"
@@ -102,6 +102,50 @@ def _source(source_url, sid, title, excerpt):
     }
 
 
+
+def _verified_workday_definition(raw):
+    """Optional independently READ Pasal 1 angka 42, never inferred from a URL.
+
+    The caller already verifies the exact regulation identity and all three
+    enacted post-registration law groups. This checks definition within the
+    same signed PDF bytes; an incomplete extraction simply omits the claim.
+    """
+    try:
+        import io
+        from pypdf import PdfReader
+        pdf = PdfReader(io.BytesIO(raw), strict=False)
+        if not 18 <= len(pdf.pages) <= 220:
+            return None
+        pages = "\n".join(
+            pdf.pages[i].extract_text() or ""
+            for i in range(min(13, len(pdf.pages))))
+        heading = re.search(r"(?im)^[ \t]*Pasal[ \t]+1[ \t]*$", pages)
+        ending = re.search(r"(?im)^[ \t]*Pasal[ \t]+2[ \t]*$", pages)
+        if not (heading and ending and heading.end() < ending.start()):
+            return None
+        definition = " ".join(
+            pages[heading.end():ending.start()].split())
+        if re.search(r"\bHari\s+adalah\s+hari\s+kerja\b", definition, re.I):
+            return "Pasal 1 angka 42\nHari adalah hari kerja."
+    except (ValueError, TypeError, IndexError, OSError, ImportError):
+        return None
+    except Exception:
+        # A malformed PDF must never produce a confident legal definition.
+        return None
+    return None
+
+
+def workday_definition_verified(sources):
+    """Check the exact definition excerpt within the validated law packet."""
+    selected = verified_full_sources(sources)
+    if selected is None:
+        return False
+    passage = str(selected[HANDLING_ID].get("excerpt") or "")
+    return bool(re.search(
+        r"(?im)^Pasal\s+1\s+angka\s+42\s*$\s*Hari\s+adalah\s+hari\s+kerja\b",
+        passage))
+
+
 def read_extended_report_law():
     """Return all three later-law sources or nothing; use one guarded PDF fetch.
 
@@ -119,6 +163,9 @@ def read_extended_report_law():
         later = law_sources._extract_verified_followup_articles(*pages)
         if groups is None or later is None:
             continue
+        verified_day = _verified_workday_definition(raw)
+        if verified_day is not None:
+            groups[HANDLING_ID] = verified_day + "\n\n" + groups[HANDLING_ID]
         late = {
             "id": law_sources.FOLLOWUP_SOURCE_ID,
             "url": url, "resolved_url": url,
@@ -208,31 +255,54 @@ def missing_coverage(answer, sources, question):
         if "[[" + sid + "]]" not in text:
             missing.append("missing_citation_" + sid)
     if re.search(r"\bTegal\b", text, re.I):
-        # The reported Tegal record number includes /TM/ and is a Temuan
-        # rather than a citizen's Laporan. Do not describe it as both.
+        # Preserve existing specific regression protection.
         case = text[re.search(r"\bTegal\b", text, re.I).start():]
         if not re.search(r"\btemuan\b", case, re.I):
             missing.append("tegal_is_temuan_not_public_laporan")
+
+    if workday_definition_verified(sources):
+        if not re.search(r"\bhari\s+kerja\b", main, re.I):
+            missing.append("missing_verified_workday_definition")
+
+    # Generalized rule: a READ, real Bawaslu case cannot disappear behind a
+    # hypothetical vignette if the question asks for an actual case example.
+    if re.search(r"\b(?:contoh\s+kasus|contoh\s+nyata|kasus\s+nyata|"
+                 r"studi\s+kasus|real\s+case|case\s+example)\b",
+                 question, re.I):
+        cases = case_evidence.examples_from_sources(sources)
+        if cases:
+            example_match = re.search(
+                r"(?im)^#{1,6}\s+(?:contoh|ilustrasi|example|case study)\b",
+                text)
+            example_part = text[example_match.start():] if example_match else ""
+            supported = [
+                case for case in cases
+                if ("[[" + case["source_id"] + "]]") in example_part
+                and (not case["case_no"]
+                     or case["case_no"] in example_part)
+                and (not case["kind"]
+                     or re.search(r"\b" + case["kind"] + r"\b",
+                                  example_part, re.I))
+            ]
+            if not supported:
+                missing.append("verified_real_case_evidence_not_preserved")
     return missing
 
 
 def case_entry_hint(sources):
-    """A real official Tegal case with a /TM/ identifier is a Temuan."""
-    for s in sources:
-        if not isinstance(s, dict):
-            continue
-        excerpt = str(s.get("excerpt") or "")
-        if (s.get("type") == "PUBLIC_OFFICIAL"
-                and s.get("read_status") == "READ"
-                and "tegalkab.bawaslu.go.id" in str(s.get("url") or "")
-                and re.search(r"\bTegal\b", excerpt, re.I)
-                and re.search(r"002/Reg/TM/PP/", excerpt, re.I)):
-            return ("The verified Tegal example has registration /TM/ "
-                    "(Temuan found by election supervisors), not a public "
-                    "Laporan. Label the example Temuan explicitly and "
-                    "do not generalize its outcome to all complaints.")
-    return None
-
+    """Source-backed, reusable case-category hint, never a fixed Tegal rule."""
+    examples = case_evidence.examples_from_sources(sources)
+    if not examples:
+        return None
+    case = examples[0]
+    return (
+        "A verified official Bawaslu case is present. Cite source ID "
+        + case["source_id"] + ". Entry category: "
+        + (case["kind"] or "UNDETERMINED")
+        + ". Registry: " + (case["case_no"] or "NOT_EXTRACTED")
+        + ". Preserve only the action/outcome explicitly described in "
+        "the READ passage; do not equate a Temuan with a public Laporan."
+    )
 
 def source_bounded_full_answer(sources, language, question):
     """Construct only enacted-law facts from the complete independently READ set.
@@ -310,44 +380,22 @@ def source_bounded_full_answer(sources, language, question):
     ]
     used = [law_sources.SOURCE_ID, HANDLING_ID,
             law_sources.FOLLOWUP_SOURCE_ID, DISPOSITION_ID]
-    for s in sources:
-        if not isinstance(s, dict):
-            continue
-        text = str(s.get("excerpt") or "")
-        sid = s.get("id")
-        if not (isinstance(sid, str)
-                and s.get("type") == "PUBLIC_OFFICIAL"
-                and s.get("read_status") == "READ"
-                and "tegalkab.bawaslu.go.id" in str(s.get("url") or "")
-                and re.search(r"002/Reg/TM/PP/", text, re.I)
-                and re.search(r"\bTegal\b", text, re.I)
-                and re.search(r"10\s*\(sepuluh\)\s*bulan", text, re.I)
-                and re.search(r"Rp\s*10\.000\.000", text, re.I)):
-            continue
-        parts.extend([
-            "## Contoh kasus nyata: Temuan Bawaslu Kabupaten Tegal",
-            "Dalam perkara Pemilu 2024, Bawaslu Kabupaten Tegal "
-            "mencatat **Temuan** bernomor 002/Reg/TM/PP/Kab/14.32/II/2024. "
-            "Ini adalah *Temuan* pengawas, bukan *Laporan* warga, "
-            "sehingga tidak boleh dijadikan contoh identik tahap "
-            "penerimaan laporan masyarakat. Setelah penanganan bersama "
-            "Gakkumdu, perkara berlanjut ke persidangan; sumber Bawaslu "
-            "mencatat vonis pidana 10 bulan dan denda Rp10.000.000. "
-            "[[" + sid + "]]",
-        ])
-        used.append(sid)
-        break
+    if workday_definition_verified(sources):
+        parts[6] = (parts[6] + " **Dalam peraturan ini, 'Hari' "
+                    "berarti hari kerja menurut Pasal 1 angka 42.** " + h)
+    examples = case_evidence.examples_from_sources(sources)
+    if examples:
+        parts.append(case_evidence.cited_case_example(examples[0]))
+        used.append(examples[0]["source_id"])
     else:
         parts.extend([
             "## Contoh hipotetis (bukan perkara nyata)",
-            "Misalnya, seorang pemilih menyampaikan laporan dugaan "
-            "politik uang beserta uraian kejadian dan bukti. Laporan "
-            "dinilai dalam kajian awal dan pleno; jika memenuhi "
-            "persyaratan lalu diregistrasi, petugas melakukan kajian "
-            "serta klarifikasi. Hasil kajian dibahas dalam pleno dan "
-            "ditindaklanjuti menurut klasifikasi serta kewenangan "
-            "yang diatur, bukan otomatis menetapkan pelanggaran. "
-            + e + h + l,
+            "Belum ada kasus nyata yang didukung bukti sumber resmi terbaca "
+            "di paket riset ini. Sebagai ilustrasi saja: seorang pemilih "
+            "menyampaikan dugaan politik uang dengan bukti; pengawas "
+            "memeriksa syarat, mengadakan pleno kajian awal, kemudian "
+            "mengkaji dan mengklarifikasi laporan terdaftar sebelum "
+            "menentukan tindak lanjut menurut jenisnya. " + e + h + l,
         ])
     return {
         "title": "Alur lengkap penanganan Temuan dan Laporan Pemilu",

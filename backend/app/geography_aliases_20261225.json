@@ -1,0 +1,12 @@
+{
+  "version": "BAWASLU_GEO_ALIASES_20261225_1",
+  "note": "Curated, hand-checked aliases only. The registry itself stays unmodified: this file adds names a source actually writes that the registry does not carry. Every entry names its target and why it is unambiguous. A name that can mean a city or a province (for example Jogja/Yogya) is deliberately absent: it is resolved by the registry only when the source spells the administrative name.",
+  "places": [
+    {
+      "alias": "Solo",
+      "regency_city_code": "33.72",
+      "reason": "Colloquial name of Kota Surakarta, Jawa Tengah; the only city the name denotes."
+    }
+  ],
+  "provinces": []
+}

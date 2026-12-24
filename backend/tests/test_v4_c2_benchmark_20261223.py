@@ -59,13 +59,51 @@ def test_the_harness_selects_the_frozen_mode_before_the_layer_is_imported():
             "spec.loader.exec_module(mod)\n"
             "mod._select_mode()\n"
             "from app import assessment_layer1_20261209 as layer1\n"
-            "print(json.dumps(mod._mode_constants(layer1)))\n") % str(SCRIPT)
+            "print(json.dumps(mod._loaded_mode(layer1)))\n"
+            "print(json.dumps(mod._mode_problems(layer1)))\n") % str(SCRIPT)
     out = subprocess.run([sys.executable, "-c", code], cwd=str(SCRIPT.parents[1]),
                          capture_output=True, text=True, timeout=180)
     assert out.returncode == 0, out.stderr
-    assert json.loads(out.stdout) == {"contract": "LAYER1_20261223_COMPACT_3",
-                                      "prompt_version": "LAYER1_PROMPT_20261223_6",
-                                      "context": "C2", "compact": True}
+    loaded, problems = [json.loads(line) for line in out.stdout.strip().splitlines()]
+    assert loaded["contract"] == "LAYER1_20261223_COMPACT_3"
+    assert loaded["prompt_version"] == "LAYER1_PROMPT_20261223_6"
+    assert loaded["context"] == "C2" and loaded["compact"] is True
+    assert loaded["schema_contract"] == ["PHASE1_CONTEXT_20261223_C2"]
+    assert loaded["prompt_contract_line"] is True
+    assert loaded["prompt_has_date_note"] is True
+    assert problems == []
+
+
+def test_an_import_order_mismatch_aborts_before_any_paid_request():
+    """Freeze the C1 mode first, then ask for a paid Group A round: it must refuse.
+
+    This is the failure that produced the first Group A round: the flags were set after the
+    layer had already read them. The stub proves the abort happens before the paid path -
+    if the guard ever regresses, the stub raises instead of a request being sent.
+    """
+    code = ("import importlib.util, os, sys\n"
+            "os.environ['BAWASLU_LAYER1_COMPACT_CONTRACT'] = '1'\n"
+            "os.environ.pop('BAWASLU_LAYER1_CONTEXT_CONTRACT', None)\n"
+            "os.environ.pop('BAWASLU_LAYER1_STRICT_SCHEMA', None)\n"
+            "import app.ai_test_set_v1 as testset\n"
+            "def boom(*args, **kwargs):\n"
+            "    raise RuntimeError('PAID PATH REACHED')\n"
+            "testset.run_test_set = boom\n"
+            "spec = importlib.util.spec_from_file_location('v4_c2_benchmark', %r)\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            "sys.argv = ['v4_c2_benchmark', '--group', 'A', '--authorize-paid-requests']\n"
+            "try:\n"
+            "    mod.main()\n"
+            "except SystemExit as exc:\n"
+            "    print('SYSTEM_EXIT:', exc.code)\n") % str(SCRIPT)
+    out = subprocess.run([sys.executable, "-c", code], cwd=str(SCRIPT.parents[1]),
+                         capture_output=True, text=True, timeout=180)
+    combined = out.stdout + out.stderr
+    assert "SYSTEM_EXIT:" in out.stdout, combined
+    assert "did not load the frozen mode" in out.stdout, combined
+    assert "context C1" in out.stdout, combined
+    assert "PAID PATH REACHED" not in combined
 
 
 def test_the_gate_reads_stored_confirmations_not_the_dataset_file():

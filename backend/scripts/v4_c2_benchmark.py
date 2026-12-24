@@ -59,10 +59,41 @@ def _select_mode():
     os.environ.update(MODE_ENV)
 
 
-def _mode_constants(layer1):
-    """The mode the layer itself froze, which is what a request actually uses."""
+def _loaded_mode(layer1):
+    """What the layer would actually send: its identifiers, its schema and its prompt.
+
+    The constants alone are not enough. A process can freeze the right contract id and
+    still build the wrong schema or the wrong prompt block, so the schema's contract enum
+    and the two prompt markers are read from the objects a request would use.
+    """
+    schema = layer1.layer1_schema()
+    contract_enum = ((schema.get("properties") or {}).get("contract") or {}).get("enum") or []
+    messages = layer1.build_messages("probe")
+    user = messages[1]["content"] if len(messages) > 1 else ""
     return {"contract": layer1.CONTRACT, "prompt_version": layer1.PROMPT_VERSION,
-            "context": "C2" if layer1.C2 else "C1", "compact": layer1.COMPACT}
+            "context": "C2" if layer1.C2 else "C1", "compact": bool(layer1.COMPACT),
+            "schema_contract": list(contract_enum),
+            "prompt_contract_line": ("contract: " + FROZEN["context"]) in user,
+            "prompt_has_date_note": layer1.C2_DATE_NOTE.splitlines()[0] in user}
+
+
+def _mode_problems(layer1, loaded=None):
+    """Every reason the loaded mode is not the frozen pair. Empty means it matches."""
+    loaded = loaded or _loaded_mode(layer1)
+    problems = []
+    if loaded["contract"] != FROZEN["contract"]:
+        problems.append("contract %s" % loaded["contract"])
+    if loaded["prompt_version"] != FROZEN["prompt_version"]:
+        problems.append("prompt %s" % loaded["prompt_version"])
+    if loaded["context"] != "C2":
+        problems.append("context %s" % loaded["context"])
+    if loaded["schema_contract"] != [FROZEN["context"]]:
+        problems.append("schema %s" % ",".join(loaded["schema_contract"]))
+    if not loaded["prompt_contract_line"]:
+        problems.append("prompt contract line missing")
+    if not loaded["prompt_has_date_note"]:
+        problems.append("prompt date note missing")
+    return problems
 
 
 def _prepare(group, confirmed):
@@ -88,13 +119,12 @@ def _prepare(group, confirmed):
     contract, prompt_version = layer1.identifiers(compact, c2)
     running = {"contract": contract, "context": c2_contract.WIRE_CONTRACT,
                "prompt_version": prompt_version, "scorer": testset.SCORER_VERSION}
-    # ``identifiers`` reads the flags at call time; the request and the validator use the
-    # constants the layer froze at import. A process that imported the layer earlier has
-    # the two disagree, so the constants are checked apart and the paid path refuses.
-    layer_mode = _mode_constants(layer1)
-    layer_matches = (layer_mode["contract"] == FROZEN["contract"]
-                     and layer_mode["prompt_version"] == FROZEN["prompt_version"]
-                     and layer_mode["context"] == "C2")
+    # ``identifiers`` reads the flags at call time; the request, the schema and the
+    # validator use what the layer froze at import. A process that imported the layer
+    # earlier has the two disagree, so the loaded mode is checked apart.
+    layer_mode = _loaded_mode(layer1)
+    layer_problems = _mode_problems(layer1, layer_mode)
+    layer_matches = not layer_problems
     drift = {name: (FROZEN[name], running[name]) for name in FROZEN
              if FROZEN[name] != running[name]}
     if drift:
@@ -120,7 +150,8 @@ def _prepare(group, confirmed):
             "plan": {"dataset": DATASET, "group": group, "posts": chosen,
                      "unconfirmed": [p["key"] for p in posts if not p["confirmed"]],
                      "versions": running, "strict_schema_problems": problems,
-                     "layer_constants": layer_mode, "layer_matches_frozen": layer_matches,
+                     "layer_constants": layer_mode, "layer_problems": layer_problems,
+                     "layer_matches_frozen": layer_matches,
                      "max_provider_requests": MAX_REQUESTS, "retries": False,
                      "fallback": False, "phase2_enabled": False}}
 
@@ -151,8 +182,15 @@ def main():
 
     # Before any app import: the layer reads its mode once, at import.
     _select_mode()
+    from app import assessment_layer1_20261209 as layer1
     from app import ai_test_set_v1 as testset
     from app.db import SessionLocal
+    # A process that imported the layer before this call froze the wrong mode. Stop before
+    # the database, the plan and every paid path, naming what did not match.
+    problems = _mode_problems(layer1)
+    if problems:
+        raise SystemExit("The layer did not load the frozen mode (" + "; ".join(problems)
+                         + "); run the harness in a fresh process")
     db = SessionLocal()
     try:
         prepared = _prepare(args.group.strip().upper(),

@@ -424,6 +424,70 @@ scan and its false positives; the four role experiments on V4-01's own answer; t
 replay results; the container's frozen mode constants; the harness dry plan after the fix;
 25 passing tests.
 
-Projected, not measured: every number in section 8's V4-01 table and the accuracy range for
-the province target. They depend on a resolver and a prompt that do not exist yet, and on
-an independent dataset that has not been built.
+Projected, not measured: the accuracy range for the province target, and anything that
+depends on a dataset with province expectations. The resolver and the C3 contract now exist
+(section 12), but no post has been scored against a geographic ground truth, and the
+independent dataset has not been built.
+
+---
+
+## 12. C3 offline baseline — what is implemented
+
+A separate development baseline. C1 and C2 are untouched, and nothing below is wired into
+`assessment_layer1_20261209`: a run has to select the pair explicitly.
+
+| Artefact | Identifier | Module |
+|---|---|---|
+| Wire contract | `PHASE1_CONTEXT_20261225_C3` | `assessment_context_c3_20261225.py` |
+| Contract | `LAYER1_20261225_COMPACT_4` | same |
+| Prompt | `LAYER1_PROMPT_20261225_7` | same (`system_prompt()`) |
+| Resolver | `BAWASLU_GEO_RESOLVER_20261225_1` | `geography_resolution_20261225.py` |
+| Aliases | `BAWASLU_GEO_ALIASES_20261225_1` | `geography_aliases_20261225.json` |
+| Geography metric | `AI_TEST_SET_GEOGRAPHY_20261225_1` | `ai_test_set_geography_20261225.py` |
+| Candidate metric | `AI_TEST_SET_CANDIDATES_20261225_1` | same |
+
+Schema changes: the location role enum becomes the six C3 roles; `context.incident_date` is
+replaced by `context.dates[]` of `{value, quote, kind}` with kinds INCIDENT_DATE,
+EVENT_DATE, PUBLICATION_DATE, HEARING_DATE and OTHER_DATE; the result carries a derived
+`context.geography` block (per-place attribution and role buckets) that no C1 or C2 record
+has. Numeric dates are read day-first, so `29/9/2026` is 29 September 2026.
+
+Implemented rules: province-first resolution; longest-match place recognition with
+short aliases accepted only when the reported mention *is* that alias; full administrative
+names (`Kabupaten X`, `Kota X`, `Kota Administrasi X`) allowed inside a longer venue string;
+curated aliases; ambiguous-name detection; every relevant province preserved; `UNKNOWN`
+when evidence is insufficient; a post-level scan that may supply a province but never a
+regency and never an incident location; C2 parity for out-of-scope posts; Phase 2 disabled
+(no plan, no permission).
+
+Deferred: the actor/candidate block (the `MENTIONED / EVENT_PARTICIPANT / ALLEGED_CONDUCT`
+vocabulary is fixed but deliberately absent from the C3 schema until it is built); wiring C3
+into the layer's prompt assembly and cache key; a dataset with geographic expectations.
+
+Verified offline: 33 tests in `backend/tests/test_geography_c3_20261225.py`, including the
+V4-01 fixture `backend/tests/fixtures/v4_01_c3_answer_20261225.json` (a development
+regression, not independent validation).
+
+---
+
+## 13. Proposed V5 validation dataset (not built, not run)
+
+A new, previously unseen set — no post from V1–V4 may be reused, and the set must be frozen
+before the C3 answer is produced.
+
+* **Size and strata.** ≥150 posts, stratified by whether the source names an administrative
+  unit (province, Kabupaten/Kota, or neither), and by role mix (incident, affected,
+  activity, jurisdiction-only, mention-only). The 80–90 % province target is measured on the
+  identifiable stratum, with the identifiable rate reported separately.
+* **Annotation fields.** Expected provinces and regencies; expected role per reported place;
+  whether a province is stated explicitly or only derivable; whether the post is a correct
+  UNKNOWN; whether several provinces are genuinely involved; plus the existing extraction
+  and legal-reference expectations.
+* **Provenance.** Each post keeps its source id, snapshot, collection date and the
+  annotator's basis. Two annotators on the geography fields, disagreements recorded rather
+  than averaged.
+* **Reporting.** Province precision/recall, regency precision/recall, role accuracy,
+  correct-UNKNOWN rate, explicit-versus-derived split, multi-province preservation — all
+  under the versioned metric, apart from the seven dimensions.
+* **Gate.** No paid run without explicit authorisation; the set is scored once per contract
+  version; V4 results stay frozen and are never merged into the V5 numbers.

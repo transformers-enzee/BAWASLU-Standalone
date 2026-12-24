@@ -1,0 +1,153 @@
+{
+  "contract": "PHASE1_CONTEXT_20261225_C3",
+  "states": {
+    "ER01": "Y",
+    "ER02": "Y",
+    "ER03": "Y",
+    "ER04": "N",
+    "ER05": "N",
+    "ER06": "Y",
+    "BR01": "Y",
+    "BR02": "N",
+    "BR03": "N",
+    "BR04": "N",
+    "BR05": "Y",
+    "BR06": "Y",
+    "V01": "NNNN",
+    "V02": "NNNN",
+    "V03": "NNNN",
+    "V04": "NNNN",
+    "V05": "NNNN",
+    "V06": "NNNN",
+    "V07": "NNNN",
+    "V08": "NNNN",
+    "V09": "NNNN",
+    "V10": "NNNN",
+    "V11": "NNNN",
+    "V12": "NNNN",
+    "V13": "NNNN",
+    "V14": "NNNN",
+    "V15": "NNNN",
+    "V16": "NNNN",
+    "V17": "NNNN",
+    "V18": "NNNN",
+    "V19": "NNNN",
+    "V20": "NNNN",
+    "V21": "NNNN",
+    "V22": "NNNN",
+    "V23": "NNNN",
+    "V24": "NNNN"
+  },
+  "others": "NNN",
+  "support": [
+    {
+      "ref": "ER01",
+      "reason_en": "The post reports recommendations for potential repeated voting at three polling stations.",
+      "reason_id": "Postingan melaporkan saran untuk pemungutan suara ulang di tiga tempat pemungutan suara.",
+      "quote": "potensi untuk di lakukan Pemungutan Suara Ulang (PSU)"
+    },
+    {
+      "ref": "ER02",
+      "reason_en": "The post describes potential repeated voting at named polling stations.",
+      "reason_id": "Postingan menjelaskan potensi pemungutan suara ulang di TPS yang disebutkan.",
+      "quote": "3 potensi PSU yang PTPS kita saran perbaikan kepada KPPS yang ada di TPS."
+    },
+    {
+      "ref": "ER03",
+      "reason_en": "The post describes Bawaslu recommendations to KPPS concerning the electoral process.",
+      "reason_id": "Postingan menjelaskan saran perbaikan Bawaslu kepada KPPS terkait proses pemilu.",
+      "quote": "PTPS saran perbaikan 3 Tempat Pemungutan Suara(TPS) potensi untuk di lakukan Pemungutan Suara Ulang (PSU)"
+    },
+    {
+      "ref": "ER06",
+      "reason_en": "The post provides information about potential repeated voting and the affected polling stations.",
+      "reason_id": "Postingan memberikan informasi tentang potensi pemungutan suara ulang dan TPS yang terdampak.",
+      "quote": "adapun TPS yang disarankan untuk PSU, yaitu di TPS 02 Nagari Pauh Kambar Kecamatan Nan Sabaris, TPS 05 Nagari Manggopoh Palak Gadang Kecamatan Ulakan dan TPS 05 Padang Toboh Ulakan Kecamatan Ulakan."
+    },
+    {
+      "ref": "BR01",
+      "reason_en": "The post reports Bawaslu supervision through PTPS and recommendations for improvement.",
+      "reason_id": "Postingan melaporkan pengawasan Bawaslu melalui PTPS dan saran perbaikan.",
+      "quote": "Badan Pengawas Pemilu (Bawaslu) Kabupaten Padang Pariaman melalui Pengawas Tempat Pemungutan Suara (PTPS) saran perbaikan"
+    },
+    {
+      "ref": "BR05",
+      "reason_en": "The post identifies the Bawaslu chair speaking in an official capacity.",
+      "reason_id": "Postingan menyebut ketua Bawaslu berbicara dalam kapasitas resmi.",
+      "quote": "Ketua Bawaslu Kabupaten Padang Pariaman,Azwar Mardin"
+    },
+    {
+      "ref": "BR06",
+      "reason_en": "The post describes an official press meeting with media.",
+      "reason_id": "Postingan menjelaskan jumpa pers resmi bersama media.",
+      "quote": "saat jumpa pers bersama awak media"
+    }
+  ],
+  "context": {
+    "locations": [
+      {
+        "mention": "Padang Pariaman",
+        "quote": "Padang Pariaman",
+        "role": "AFFECTED_LOCATION",
+        "province": ""
+      },
+      {
+        "mention": "Kantor Bawaslu Kabupaten Padang Pariaman",
+        "quote": "Kantor Bawaslu Kabupaten Padang Pariaman",
+        "role": "INSTITUTIONAL_JURISDICTION",
+        "province": ""
+      },
+      {
+        "mention": "TPS 02 Nagari Pauh Kambar Kecamatan Nan Sabaris",
+        "quote": "TPS 02 Nagari Pauh Kambar Kecamatan Nan Sabaris",
+        "role": "AFFECTED_LOCATION",
+        "province": ""
+      },
+      {
+        "mention": "TPS 05 Nagari Manggopoh Palak Gadang Kecamatan Ulakan",
+        "quote": "TPS 05 Nagari Manggopoh Palak Gadang Kecamatan Ulakan",
+        "role": "AFFECTED_LOCATION",
+        "province": ""
+      },
+      {
+        "mention": "TPS 05 Padang Toboh Ulakan Kecamatan Ulakan",
+        "quote": "TPS 05 Padang Toboh Ulakan Kecamatan Ulakan",
+        "role": "AFFECTED_LOCATION",
+        "province": ""
+      }
+    ],
+    "activities": [
+      {
+        "mention": "jumpa pers bersama awak media",
+        "quote": "saat jumpa pers bersama awak media",
+        "activity_type": "PUBLIC_STATEMENT",
+        "activity_quote": "jumpa pers bersama awak media"
+      }
+    ],
+    "dates": [
+      {
+        "value": "20/2/2024",
+        "quote": "Selasa(20/2/2024)",
+        "kind": "EVENT_DATE"
+      }
+    ],
+    "event_anchor": {
+      "value": "potensi untuk di lakukan Pemungutan Suara Ulang (PSU)",
+      "quote": "potensi untuk di lakukan Pemungutan Suara Ulang (PSU)"
+    },
+    "summary_en": "The post reports that Padang Pariaman Bawaslu, through PTPS, recommended improvements concerning potential repeated voting at three polling stations and discussed this at a press meeting.",
+    "summary_id": "Postingan melaporkan bahwa Bawaslu Padang Pariaman melalui PTPS menyarankan perbaikan terkait potensi pemungutan suara ulang di tiga TPS dan membahasnya dalam jumpa pers.",
+    "clues": [
+      {
+        "kind": "RELEVANCE",
+        "quote": "Badan Pengawas Pemilu (Bawaslu) Kabupaten Padang Pariaman",
+        "question": "Does the post concern Bawaslu operations?"
+      },
+      {
+        "kind": "ELECTION_PERIOD",
+        "quote": "Selasa(20/2/2024)",
+        "question": "What date is associated with the reported electoral information?"
+      }
+    ]
+  }
+}

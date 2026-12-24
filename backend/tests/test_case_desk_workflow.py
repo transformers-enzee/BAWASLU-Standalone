@@ -114,7 +114,7 @@ def test_priority_current_signature_and_review_gate(db,monkeypatch):
         officer_ids=[c["id"] for c in desk.board(user(db,4),db)["cases"]]
         assert (cid in officer_ids)==sent
         duplicate=prepare(db,origin=origin,evidence_keys=["90:11"])
-        assert duplicate=={"case_id":cid,"existing":True}
+        assert duplicate["case_id"]==cid and duplicate["existing"] is True and duplicate["created_at"]==result["created_at"]
     with pytest.raises(HTTPException) as exc:
         prepare(db,origin={"domain":"electoral","signature":"b"*64,"card_index":0},evidence_keys=["90:11"])
     assert exc.value.status_code==409

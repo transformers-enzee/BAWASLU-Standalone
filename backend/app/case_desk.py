@@ -439,12 +439,12 @@ def prepare(body: PrepareCase,user: User=Depends(current_user),db: Session=Depen
         cw._lock_assignment_source(db,src)
     duplicate=_visible_active_origin(db,p,user.id,origin_key)
     if duplicate:
-        return {"case_id":duplicate,"existing":True}
+        return {"case_id":duplicate,"existing":True,"created_at":db.get(cw.CaseAssignment,duplicate).created_at.isoformat()}
     if not origin:
         existing=cw._authorized_cases_query(db,p,user.id).filter(
             cw.CaseAssignment.source_type==primary["source_type"],cw.CaseAssignment.source_id==primary["source_id"],
             cw.CaseAssignment.campaign_id==primary["campaign_id"],cw.CaseAssignment.status!="CLOSED").first()
-        if existing: return {"case_id":existing.id,"existing":True}
+        if existing: return {"case_id":existing.id,"existing":True,"created_at":existing.created_at.isoformat()}
     origin_scope,origin_province=cw._team(p)
     c=cw.CaseAssignment(title=cw._clean(body.title,240),source_type=primary["source_type"],source_id=primary["source_id"],
         campaign_id=primary["campaign_id"],source_url=primary["source_url"],source_excerpt=primary["excerpt"],
@@ -463,7 +463,7 @@ def prepare(body: PrepareCase,user: User=Depends(current_user),db: Session=Depen
           "report_floor":0,"assigned_by":user.id if body.send else None}
     db.add(c);db.flush()
     _event(db,c,p,user.id,"SEND" if body.send else "CREATED",meta)
-    return {"case_id":c.id,"existing":False}
+    return {"case_id":c.id,"existing":False,"created_at":c.created_at.isoformat()}
 
 
 def _permissions(c,p,uid,m,report):

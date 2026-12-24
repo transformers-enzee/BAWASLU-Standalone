@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {useOutletContext,Link} from 'react-router-dom';
 import IntelligenceAssignmentPanel from './IntelligenceAssignmentPanel';
-import {caseDeskRequest,canCoordinate,DESK_LINKS_CHANGED} from '@/lib/caseDesk.mjs';
+import {caseDeskRequest,canCoordinate,DESK_LINKS_CHANGED,priorityReference} from '@/lib/caseDesk.mjs';
 
 import {ArrowRight,ExternalLink,FileSearch,Search,X} from 'lucide-react';
 import {registry} from '@/components/intel/useIntel';
@@ -254,7 +254,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  const openAssignment=(item,evidenceKeys=[])=>{
   if(!cc||!item||!result?.generated_at)return;
   closeDrawer();setDetailId(null);
-  setAssignment({scopeKey:assignmentScope,origin:{domain:'candidate',signature:result.generated_at,priority_id:item.id,...scope},title:field(item,'title'),actions:[field(item,'action'),...(item['supporting_steps_'+(language==='id'?'id':'en')]||[])].filter(Boolean),citedCount:(item.evidence_ids||[]).length,priorityId:item.id,domainLabel:language==='id'?'Intelijen Kandidat':'Candidate Intelligence',evidenceKeys});
+  setAssignment({scopeKey:assignmentScope,origin:{domain:'candidate',signature:result.generated_at,priority_id:item.id,...scope},title:field(item,'title'),actions:[field(item,'action'),...(item['supporting_steps_'+(language==='id'?'id':'en')]||[])].filter(Boolean),citedCount:(item.evidence_ids||[]).length,priorityId:priorityReference('candidate',priorities.indexOf(item),item.id),domainLabel:language==='id'?'Intelijen Kandidat':'Candidate Intelligence',evidenceKeys});
  };
  const prepareDraft=()=>{
   if(!selected.length||!cc||!currentPriority)return;

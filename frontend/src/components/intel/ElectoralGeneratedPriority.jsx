@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {Link,useOutletContext} from 'react-router-dom';
 import IntelligenceAssignmentPanel from './IntelligenceAssignmentPanel';
-import {CASE_STAGES,caseDeskRequest,exactOriginMatch,priorityOrigin,DESK_LINKS_CHANGED} from '@/lib/caseDesk.mjs';
+import {CASE_STAGES,caseDeskRequest,exactOriginMatch,priorityOrigin,priorityReference,DESK_LINKS_CHANGED} from '@/lib/caseDesk.mjs';
 import {FileSearch,ChevronRight,MapPin,ClipboardList,ChevronDown,X} from 'lucide-react';
 import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
 import {groupTitle} from './CommandCentreLive';
@@ -106,7 +106,7 @@ export default function ElectoralGeneratedPriority({generated,language,onEvidenc
  const [linkState,setLinkState]=useState({accessId:null,links:[]}),[assignment,setAssignment]=useState(null);
  const scopeKey=JSON.stringify([access?.id,signature,selection]);
  const activeAssignment=assignment?.scopeKey===scopeKey&&canPrepareAssignment?assignment:null;
- const onRelated=card=>{const index=(generated?.output?.priorities||[]).indexOf(card);if(canPrepareAssignment&&signature&&index>=0)setAssignment({scopeKey,origin:priorityOrigin(perspective,signature,index,selection),title:card.title[lang],actions:(card.actions||[]).map(a=>a[lang]).filter(Boolean),citedCount:(card.evidence_ids||[]).length,priorityId:card.priority_action_id||'',domainLabel:perspective==='reputation'?T('Reputation Intelligence','Intelijen Reputasi'):T('Electoral Intelligence','Intelijen Pemilu')})};
+ const onRelated=card=>{const index=(generated?.output?.priorities||[]).indexOf(card);const rows=(card.evidence_ids||[]).map(k=>generated?.evidence?.[k]).filter(Boolean),verified=[...new Set(rows.filter(r=>r.source_stage==='OFFICER_REVIEWED'&&r.province).map(r=>r.province))];if(canPrepareAssignment&&signature&&index>=0)setAssignment({scopeKey,origin:priorityOrigin(perspective,signature,index,selection),title:card.title[lang],actions:(card.actions||[]).map(a=>a[lang]).filter(Boolean),citedCount:(card.evidence_ids||[]).length,priorityId:priorityReference(perspective,index,card.priority_action_id),location:verified.join(' · '),domainLabel:perspective==='reputation'?T('Reputation Intelligence','Intelijen Reputasi'):T('Electoral Intelligence','Intelijen Pemilu')})};
  const assignmentPanel=activeAssignment&&<IntelligenceAssignmentPanel target={activeAssignment} language={lang} onClose={()=>setAssignment(null)}/>;
  useEffect(()=>{
   if(!generated||!access?.permissions?.view_intelligence)return;

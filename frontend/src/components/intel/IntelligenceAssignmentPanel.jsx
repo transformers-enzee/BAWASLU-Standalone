@@ -1,8 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router-dom';
-import {CheckCircle2,ArrowRight,FileText,Loader2,ChevronLeft,ChevronRight,MapPin,ExternalLink} from 'lucide-react';
+import {CheckCircle2,ArrowRight,FileText,Loader2,ChevronLeft,ChevronRight,ExternalLink} from 'lucide-react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import {assignmentOfficers,assignmentPayload,caseDeskRequest,DESK_LINKS_CHANGED,wibDay} from '@/lib/caseDesk.mjs';
+import {assignmentOfficers,assignmentPayload,caseDeskRequest,DESK_LINKS_CHANGED,wibDay,caseReference} from '@/lib/caseDesk.mjs';
+import {DraftReference,DraftSourceCard} from './AssignmentDraftHeader';
 import './intelligence-assignment-panel.css';
 
 function Field({label,required,children}){
@@ -39,7 +40,7 @@ export default function IntelligenceAssignmentPanel({target,language='en',onClos
    const res=await caseDeskRequest('/desk/cases','POST',assignmentPayload(target.origin,preview,v,send));
    if(!Number.isInteger(res.case_id)||res.case_id<=0)throw Error('Case Management did not confirm the assignment.');
    window.dispatchEvent(new Event(DESK_LINKS_CHANGED));
-   if(mounted.current)setSuccess({caseId:res.case_id,existing:res.existing===true,send});
+   if(mounted.current)setSuccess({caseId:res.case_id,reference:caseReference({id:res.case_id,created_at:res.created_at}),existing:res.existing===true,send});
   }catch(e){if(mounted.current)setError(e.message)}
   finally{pending.current=false;if(mounted.current)setBusy(false)}
  }
@@ -50,21 +51,14 @@ export default function IntelligenceAssignmentPanel({target,language='en',onClos
    <DialogPrimitive.Content className="ia-drawer" onEscapeKeyDown={e=>{if(pending.current)e.preventDefault()}} onPointerDownOutside={e=>e.preventDefault()} onOpenAutoFocus={e=>e.preventDefault()}>
     <div className="ia-top"><button type="button" onClick={close} disabled={busy}><ChevronLeft size={16}/>{T('Back to Intelligence','Kembali ke Intelijen')}</button></div>
     <div className="ia-scroll">
-     <div className="ia-ref-row">
-      <div className="ia-ref"><span className="ia-domain">{target.domainLabel}</span>{!success&&<span className="ia-badge"><i/>{T('Incomplete','Belum lengkap')}</span>}</div>
-      {!success&&<button type="button" className="ia-discard" disabled={busy} onClick={close}>{T('Discard draft','Buang draf')}</button>}
-     </div>
+     <DraftReference reference={success?success.reference:T('New draft','Draf baru')} domain={target.domainLabel} badge={!success?{label:T('Incomplete','Belum lengkap'),tone:'gray'}:null} onDiscard={!success?close:undefined} busy={busy} discardLabel={T('Discard draft','Buang draf')}/>
      <DialogPrimitive.Title className="ia-title">{heading}</DialogPrimitive.Title>
      <DialogPrimitive.Description className="sr-only">{target.title}</DialogPrimitive.Description>
      {success?<div className="ia-success" role="status">
       <CheckCircle2 size={24}/>
       <div><strong>{heading}</strong><p>{success.existing?T('This priority is already linked to Case Management.','Prioritas ini sudah terhubung dengan Manajemen Kasus.'):success.send?T('The case is awaiting acceptance in Case Management.','Kasus menunggu penerimaan di Manajemen Kasus.'):T('Your assignment is saved in Case Management and has not been sent.','Penugasan tersimpan di Manajemen Kasus dan belum dikirim.')}</p></div>
      </div>:<>
-      <section className="ia-source">
-       <div className="ia-source-label">{T('Priority Action','Tindakan Prioritas')}{target.priorityId?' · '+target.priorityId:''}</div>
-       <strong>{target.title}</strong>
-       {places.length>0&&<small><MapPin size={13}/>{places.join(' · ')}</small>}
-      </section>
+      <DraftSourceCard priorityId={target.priorityId} title={target.title} location={places.join(' · ')||target.location||''} sourceLabel={T('Priority Action','Tindakan Prioritas')} unknownLocation={T('Location not established','Lokasi belum ditetapkan')}/>
       <fieldset disabled={busy} className="ia-fields">
        <Field label={T('Assignment title','Judul penugasan')} required><input maxLength={240} value={v.title} onChange={e=>set('title',e.target.value)} placeholder={T('Enter assignment title','Masukkan judul penugasan')}/></Field>
        <div className="ia-grid">

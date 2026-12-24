@@ -33,3 +33,20 @@
 .ia-drawer button:disabled,.ia-drawer fieldset:disabled{cursor:not-allowed;opacity:.55}.ia-drawer button:focus-visible,.ia-drawer a:focus-visible{outline:2px solid #a52a2f;outline-offset:2px}
 .ia-success{border:1px solid #b7d9c8;background:#f0f8f3;padding:14px;border-radius:7px;display:flex;align-items:flex-start;gap:9px;color:#28684e}.ia-success svg{flex:none}.ia-success p{margin:5px 0 0}
 @media(max-width:480px){.ia-grid{gap:8px}.ia-scroll,.ia-footer,.ia-top{padding-left:12px;padding-right:12px}.ia-title{font-size:20px}.ia-ref-row{gap:5px}}
+/* Shared compact reference strip and source card, matching the draft prototype. */
+.ia-ref{gap:5px;font-size:11px;line-height:1.25}
+.ia-case-reference{color:#801b24;font-weight:750;white-space:nowrap}
+.ia-ref-dot{color:#9ca3a7}
+.ia-domain{font-weight:400}
+.ia-badge{padding:4px 7px;border-radius:4px;font-size:11px}
+.ia-badge-returned{background:#fbedd2;color:#89611d}
+.ia-badge-returned i{background:#bc862b}
+.ia-discard{background:#eef0f1;border:1px solid #d7dbde;padding:6px 9px;font-size:11px;line-height:1.35}
+.ia-title{font-size:22px;font-weight:750;margin:7px 0 9px;line-height:1.25}
+.ia-source{background:#f7f7f6;border:1px solid #d1d4d6;border-radius:7px;padding:10px 11px;gap:4px}
+.ia-source-label{font-size:10px;font-weight:700}
+.ia-source strong{font-size:13px;font-weight:750;line-height:1.35}
+.ia-source small{font-size:11px;line-height:1.4}
+.cm-draft-header .ia-title{margin:7px 0 9px}
+.cm-draft-header .ia-source{margin-bottom:0}
+.ia-drawer button:focus-visible,.cm-draft-header button:focus-visible{outline:2px solid #a52a2f;outline-offset:2px}

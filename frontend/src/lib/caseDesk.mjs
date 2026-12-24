@@ -30,6 +30,23 @@ export function wibDay(now=new Date()){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
  return ['year','month','day'].map(k=>parts.find(p=>p.type===k)?.value).join('-');
 }
+// Display references use actual database IDs and the case creation year (WIB).
+// The source priority number is the ordinal within its saved intelligence result;
+// origin signature and evidence IDs remain the actual link identity.
+export function caseReference(c){
+ if(!Number.isSafeInteger(c?.id)||c.id<=0)return '';
+ const stamp=c.created_at;
+ const d=stamp?new Date(/[zZ]$|[+-]\d\d:\d\d$/.test(stamp)?stamp:stamp+'Z'):null;
+ return d&&Number.isFinite(+d)?'CM-'+wibDay(d).slice(0,4)+'-'+String(c.id).padStart(3,'0'):'CM-'+String(c.id).padStart(5,'0');
+}
+export function priorityReference(domain,index,id){
+ const prefix={electoral:'EI',reputation:'BI',candidate:'CI'}[domain];
+ if(!prefix)return '';
+ if(typeof id==='string'&&new RegExp('^'+prefix+'-\\d+$').test(id))return id;
+ const candidate=typeof id==='string'?/^priority-(\d+)$/.exec(id):null;
+ const n=domain==='candidate'&&candidate?Number(candidate[1]):Number.isInteger(index)&&index>=0?index+1:null;
+ return n>0?prefix+'-'+String(n).padStart(3,'0'):'';
+}
 export function displayDate(value,language='en'){
  if(!value)return '—';
  const d=new Date(value.length===10?value+'T00:00:00+07:00':/Z$|[+-]\d\d:\d\d$/.test(value)?value:value+'Z');

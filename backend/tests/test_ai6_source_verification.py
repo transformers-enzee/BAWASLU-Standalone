@@ -534,6 +534,7 @@ def test_qa04b_source_anchored_repair_before_partial_warning(monkeypatch):
         "Hasil kajian dapat mencakup penghentian karena tidak terbukti, "
         "yang diputuskan melalui rapat pleno yang berwenang. "
         "[[" + late["id"] + "]]")
+    assert presentation.plenary_comparison_missing_parts(good) == []
     posts = fake_client(monkeypatch, [bad, bad, good])
     audits = []
 

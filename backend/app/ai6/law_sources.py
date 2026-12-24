@@ -197,6 +197,9 @@ def read_primary_process_provisions():
             "updated_at": "",
             "section": "Pasal 15–17: kajian awal, pleno awal, registrasi",
             "reason": "Validated article passages directly extracted from official PDF",
+            # Internal same-request flag. Consumed by the AI6 research boundary;
+            # never exposed to the model as an assurance of legal validity.
+            "_ai6_verified_direct_reader": True,
         }
     return None
 

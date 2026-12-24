@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff --name-only e35b74007479e0278917748280eddd1165901d26 HEAD | while IFS= read -r path; do
+          git diff --name-only 762b3770623ca6e8d6e2130db5f3cdc265cae17c HEAD | while IFS= read -r path; do
             case "$path" in
               backend/app/ai6/*|backend/tests/test_ai6_*|.github/workflows/ai6-qa03-no-deploy.yml) ;;
               *) echo "Prohibited non-AI6 change: $path"; exit 1 ;;

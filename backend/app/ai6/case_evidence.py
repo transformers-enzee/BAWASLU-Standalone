@@ -96,8 +96,17 @@ def recognized_case(row):
     # Require an observed case result, not generic "Bawaslu may forward".
     # Case-number-free results additionally require a specific news headline
     # with past-tense case action; a regulation explainer cannot qualify.
-    trial = bool(_TRIAL.search(body))
-    handoff = bool(_HANDOFF.search(body))
+    # Negative or prospective actions are not verified completed outcomes.
+    # A legal explainer discussing what "will" happen cannot become a case
+    # result by the presence of a positive keyword alone.
+    denied_trial = bool(re.search(
+        r"\b(?:tidak|belum|akan)\s+(?:di)?lanjutkan\b"
+        r".{0,45}\bpersidangan\b", body, re.I))
+    denied_handoff = bool(re.search(
+        r"\b(?:tidak|belum|akan)\s+diteruskan\b"
+        r".{0,105}\b(?:penyidik|kepolisian|Gakkumdu)\b", body, re.I))
+    trial = bool(_TRIAL.search(body)) and not denied_trial
+    handoff = bool(_HANDOFF.search(body)) and not denied_handoff
     # Mentioning the *absence* of a judgment is not a proven conviction.
     denied_verdict = bool(re.search(
         r"\b(?:tidak|belum)\s+(?:ada|terdapat|diketahui|ditemukan|tersedia)\b"

@@ -98,7 +98,12 @@ def recognized_case(row):
     # with past-tense case action; a regulation explainer cannot qualify.
     trial = bool(_TRIAL.search(body))
     handoff = bool(_HANDOFF.search(body))
-    has_verdict = bool(_VERDICT.search(body))
+    # Mentioning the *absence* of a judgment is not a proven conviction.
+    denied_verdict = bool(re.search(
+        r"\b(?:tidak|belum)\s+(?:ada|terdapat|diketahui|ditemukan|tersedia)\b"
+        r".{0,100}\bputusan\b|\bbelum\s+(?:memiliki|memperoleh)\s+putusan\b",
+        body, re.I))
+    has_verdict = bool(_VERDICT.search(body)) and not denied_verdict
     if not (trial or handoff or has_verdict):
         return None
     if not case_no and not (

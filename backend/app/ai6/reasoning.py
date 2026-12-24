@@ -6,7 +6,7 @@ the BAWASLU topic. Retry once on a strongly detected wrong-language draft.
 import json
 
 from .language import preferred_language, strongly_mismatched
-from . import law_sources, legal, presentation, procedure, recovery, verification
+from . import law_sources, legal, plenary_recovery, presentation, procedure, recovery, verification
 
 
 def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
@@ -169,9 +169,32 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         return raw, "COMPLETE"
 
     def legal_source_recovery(report):
-        # Last resort after two failed source checks. Recover only concrete
-        # duties or procedural stages actually evidenced by READ official
-        # Bawaslu passages. Never treat this as model-verified legal advice.
+        # QA04B must not lose TWO verified plenary stages merely because
+        # successive free-form model drafts omit the later-stage timing.
+        # Build a strictly source-bound alternative only from BOTH authentic
+        # READ official PDF provision groups, then independently audit its
+        # exact claims. Never bypass verification or accept a source title.
+        if both_primary_sections:
+            grounded = plenary_recovery.source_bounded_comparison(
+                sources, language)
+            if grounded is not None and not (
+                    verification.has_invalid_citation_marker(grounded)
+                    or presentation.plenary_comparison_missing_parts(
+                        grounded)):
+                grounded_audit = verification.review(
+                    grounded, sources, cfg["question"], key, model, base)
+                if grounded_audit["status"] == "MODEL_REVIEW_NO_ISSUES":
+                    cfg["source_verification"] = {
+                        **grounded_audit,
+                        "status": "MODEL_REVIEW_NO_ISSUES",
+                        "correction_attempted": True,
+                        "source_bound_primary_recovery": True,
+                        "primary_evidence_coverage": "BOTH_VERIFIED_GROUPS",
+                        "prior_failure_status": report.get("status"),
+                    }
+                    return grounded
+        # Other questions retain the existing fail-closed read-only
+        # recovery. No model-generated claim is converted to evidence.
         overview = legal.read_source_outline(cfg["question"], sources, language)
         status = "SOURCE_BOUNDED_OFFICIAL_OVERVIEW"
         basis = "literal_duty_signals_in_read_official_passages"
@@ -411,8 +434,15 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                                     "source_anchored_rewrite": True}
                                 return legal_clean, "COMPLETE"
                 if checked["status"] == "INCOMPLETE_PLENARY_COMPARISON":
-                    # Do not return a single-stage response as a complete
-                    # comparison, nor manufacture an unsourced missing stage.
+                    # A rigorously verified, full two-stage source-grounded
+                    # comparison is preferable to the generic "unavailable"
+                    # message. If its independent audit fails, retain the
+                    # existing fail-closed limited answer.
+                    recovered = legal_source_recovery(checked)
+                    if (recovered is not None
+                            and cfg.get("source_verification", {}).get(
+                                "source_bound_primary_recovery")):
+                        return recovered, "COMPLETE"
                     cfg["source_verification"] = {
                         **checked, "status": "EVIDENCE_LIMITED",
                         "correction_attempted": True,
@@ -472,6 +502,13 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         if both_primary_sections:
             missing = presentation.plenary_comparison_missing_parts(clean)
             if missing:
+                recovered = legal_source_recovery({
+                    "status": "INCOMPLETE_PLENARY_COMPARISON",
+                    "missing_parts": missing})
+                if (recovered is not None
+                        and cfg.get("source_verification", {}).get(
+                            "source_bound_primary_recovery")):
+                    return recovered, "COMPLETE"
                 cfg["source_verification"] = {
                     "status": "EVIDENCE_LIMITED",
                     "reason": "Two-plenary coverage not established",

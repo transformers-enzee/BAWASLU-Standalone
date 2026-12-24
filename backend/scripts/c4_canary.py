@@ -67,12 +67,27 @@ def _load(path=None):
     return json.loads(Path(path or DATASET_PATH).read_text(encoding="utf-8"))
 
 
-def _ground_truth(dataset):
+def _ground_truth(dataset, key=None):
+    """The frozen ground truth a paid call may be scored against, and where it came from.
+
+    A single post can be frozen on its own - the rest of the calibration subset stays pending -
+    so the post's own record is read when the dataset-level block is not frozen. Nothing else
+    is treated as a confirmation.
+    """
     block = dataset.get("ground_truth") or {}
+    record = block
     frozen = str(block.get("status") or "") == "FROZEN"
-    return {"status": block.get("status") or "NOT_FROZEN", "version": block.get("version"),
-            "frozen_at": block.get("frozen_at"), "source": block.get("source"),
-            "frozen": frozen, "calibration": list(block.get("calibration") or [])}
+    scope = "DATASET" if frozen else "NONE"
+    if not frozen and key is not None:
+        test = next((row for row in dataset.get("tests") or []
+                     if str(row.get("key")) == str(key)), {}) or {}
+        own = test.get("ground_truth") or {}
+        if str(own.get("status") or "") == "FROZEN":
+            record, frozen, scope = own, True, "POST"
+    return {"status": record.get("status") or "NOT_FROZEN", "version": record.get("version"),
+            "frozen_at": record.get("frozen_at"), "source": record.get("source"),
+            "frozen": frozen, "scope": scope,
+            "calibration": list(block.get("calibration") or [])}
 
 
 def _prepare(key, dataset):
@@ -85,7 +100,7 @@ def _prepare(key, dataset):
     drift = {name: {"expected": want, "loaded": loaded.get(name)}
              for name, want in EXPECTED.items() if loaded.get(name) != want}
     split = v5.split(dataset)
-    ground_truth = _ground_truth(dataset)
+    ground_truth = _ground_truth(dataset, key)
     cases = {str(test.get("key")): test for test in dataset.get("tests") or []}
     plan = {"dataset": DATASET, "test_key": key, "calibration_size": split["calibration_size"],
             "holdout_size": split["holdout_size"], "split_preserved": split["preserved"],
@@ -114,7 +129,7 @@ def _prepare(key, dataset):
         prepared["plan"]["refusal"] = "HOLDOUT_POST"
         return prepared
     prepared.update(case=case, text=(case.get("snapshot") or {}).get("text_content"),
-                    expected=case.get("expected") or {})
+                    expected=(case.get("scored_expectations") or case.get("expected") or {}))
     prepared["plan"]["stratum"] = case.get("stratum")
     prepared["plan"]["post_chars"] = len(prepared["text"] or "")
     prepared["plan"]["ground_truth_fields"] = sorted(prepared["expected"])
@@ -172,7 +187,8 @@ def _log_durable(record, reserved):
                       "provider_status": record.get("provider_status"),
                       "ok": record.get("ok"), "error": record.get("error"),
                       "anchor_vocabulary": EXPECTED["anchor_vocabulary"],
-                      "diagnostics": record.get("diagnostics") or []}}
+                      "diagnostics": record.get("diagnostics") or [],
+                      "quality": record.get("report") or {}}}
     merged = {"%s/%06d" % (item.get("dataset_id"), int(item.get("run_version") or 0)): item
               for item in rows}
     merged["%s/%06d" % (CANARY_DATASET, version)] = row
@@ -190,6 +206,15 @@ def _actual(result):
     context = result.get("context") or {}
     geography = context.get("geography") or {}
     anchor = context.get("event_anchor") or {}
+    assessment = result.get("assessment") or {}
+    screening = assessment.get("screening") or {}
+    possible = assessment.get("possible_types") or []
+    if possible:
+        violation = "POSSIBLE"
+    elif any(value == "NEEDS_CONTEXT" for value in screening.values()):
+        violation = "NEEDS_CONTEXT"
+    else:
+        violation = "NONE"
     return {"provinces": [row.get("province_code") for row in geography.get("provinces") or []],
             "basis": {row.get("province_code"): row.get("basis")
                       for row in geography.get("provinces") or []},
@@ -199,6 +224,10 @@ def _actual(result):
             "anchor_status": context.get("anchor_status"),
             "anchor_value": anchor.get("value"),
             "unknown": not (geography.get("provinces") or []),
+            "relevance": (assessment.get("relevance") or {}).get("relevance"),
+            "violation": violation,
+            "dates": [{"value": row.get("value"), "kind": row.get("kind")}
+                      for row in context.get("dates") or []],
             "incident_dates": [row.get("iso") for row in context.get("incident_dates") or []],
             "event_provinces": geography.get("event_provinces") or [],
             "affected_provinces": geography.get("affected_provinces") or []}
@@ -217,12 +246,91 @@ def _compare(expected, actual):
         checks.append({"field": field, "status": "MATCH" if same else "MISMATCH",
                        "expected": want, "actual": got})
 
-    check("provinces", actual["provinces"])
-    check("geographic_roles", actual["roles"])
-    check("event_anchor_class", actual["anchor_class"] or actual["anchor_status"])
-    check("unknown_outcome", actual["unknown"])
-    check("relevance", None)
+    check("provinces", actual.get("provinces"))
+    check("provinces_basis", actual.get("basis"))
+    check("geographic_roles", actual.get("roles"))
+    check("event_anchor_class", actual.get("anchor_class") or actual.get("anchor_status"))
+    check("unknown_outcome", actual.get("unknown"))
+    check("relevance", actual.get("relevance"))
+    check("violation_screening", actual.get("violation"))
+    check("dates", actual.get("dates"))
     return checks
+
+
+def _norm(value):
+    return " ".join(str(value or "").casefold().split())
+
+
+def _unsupported_quotes(result, text):
+    context = result.get("context") or {}
+    quotes = []
+    for row in context.get("locations") or []:
+        quotes.append(row.get("quote"))
+    for row in context.get("activities") or []:
+        quotes += [row.get("quote"), row.get("activity_quote")]
+    for row in context.get("dates") or []:
+        quotes.append(row.get("quote"))
+    if isinstance(context.get("event_anchor"), dict):
+        quotes.append(context["event_anchor"].get("quote"))
+    return [quote for quote in quotes
+            if isinstance(quote, str) and quote and quote not in text]
+
+
+def _report(expected, out, actual):
+    """What the model said, what survived, what was refused, and what it cost.
+
+    The refusals are split against the frozen labels: an anchor the ground truth also rejects
+    is a correct rejection, an anchor the ground truth wanted is an incorrect one. Nothing is
+    counted as either without a label, so an unlabelled field stays ``NO_GROUND_TRUTH``.
+    """
+    result = out.get("result") or {}
+    raw = out.get("raw") or {}
+    context = result.get("context") or {}
+    raw_context = raw.get("context") if isinstance(raw.get("context"), dict) else {}
+    raw_anchor = raw_context.get("event_anchor")
+    raw_anchor = raw_anchor if isinstance(raw_anchor, dict) else None
+    anchor = context.get("event_anchor") if isinstance(context.get("event_anchor"), dict) else None
+    rejected = [row for row in context.get("rejected_unsupported") or []
+                if row.get("field") == "event_anchor"]
+    want_value = str(expected.get("event_anchor_value") or "")
+    want_class = expected.get("event_anchor_class")
+    correctly, incorrectly = [], []
+    for row in rejected:
+        same_value = bool(want_value) and _norm(row.get("value")) == _norm(want_value)
+        same_class = bool(want_class) and row.get("anchor_class") == want_class
+        (incorrectly if (same_value or (same_class and not want_value)) else correctly).append(row)
+    warnings = [row for row in context.get("anchor_checks") or [] if row.get("result") == "WARN"]
+    usage = out.get("usage") or {}
+    return {
+        "raw_interpretation": {
+            "anchor_class": (raw_anchor or {}).get("anchor_class"),
+            "anchor_status": raw_context.get("anchor_status"),
+            "anchor_value": (raw_anchor or {}).get("value"),
+            "locations": [(row.get("mention"), row.get("role"))
+                          for row in raw_context.get("locations") or []],
+            "dates": [(row.get("value"), row.get("kind"))
+                      for row in raw_context.get("dates") or []]},
+        "validated_interpretation": {
+            "anchor_class": (anchor or {}).get("anchor_class"),
+            "anchor_status": context.get("anchor_status"),
+            "anchor_value": (anchor or {}).get("value"),
+            "provinces": actual.get("provinces"),
+            "roles": actual.get("roles"),
+            "dates": actual.get("dates"),
+            "incident_dates": actual.get("incident_dates")},
+        "correctly_rejected": correctly,
+        "incorrectly_rejected": incorrectly,
+        "ambiguous_retained": warnings,
+        "evidence": {"unsupported_quotes": _unsupported_quotes(
+            result, out.get("source_text") or ""),
+            "diagnostics": sorted({str(row.get("code")) for row in out.get("diagnostics") or []})},
+        "cost": {"provider_requests": 1,
+                 "input_tokens": usage.get("input_tokens"),
+                 "output_tokens": usage.get("output_tokens"),
+                 "cost_usd": usage.get("cost_usd"),
+                 "cost_status": usage.get("cost_status"),
+                 "duration_ms": out.get("duration_ms")},
+    }
 
 
 def _run(prepared, db):
@@ -248,6 +356,9 @@ def _run(prepared, db):
         record["actual"] = _actual(result)
         record["anchor_checks"] = (result.get("context") or {}).get("anchor_checks") or []
         record["comparison"] = _compare(prepared["expected"], record["actual"])
+        record["report"] = _report(prepared["expected"],
+                                   dict(out, source_text=prepared["text"]),
+                                   record["actual"])
     record["status"] = ("C4_CANARY_CONFIRMED" if record["ok"]
                         else "C4_CANARY_REJECTED" if record["provider_status"] else
                         "PROVIDER_FAILURE")

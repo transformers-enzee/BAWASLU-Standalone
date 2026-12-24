@@ -105,6 +105,38 @@ def _packet_row(test, agent, review_fields=()):
             "review": json.loads(json.dumps(test.get("human_review")))}
 
 
+def _markdown_sheet(sheet):
+    """The same blind sheet as a sheet a reviewer can read and fill in by hand."""
+    lines = ["# V5 review sheet: %s, reviewer %s" % (sheet["post_key"], sheet["reviewer_slot"]),
+             "",
+             "Sheet version: `%s`" % sheet["sheet_version"],
+             "",
+             "## Post",
+             "",
+             "> " + (sheet["text"] or "").replace("\n", "\n> "),
+             "",
+             "Source: %s, published %s" % (sheet["source"].get("canonical_url"),
+                                           sheet["source"].get("published_at")),
+             "",
+             "## What to label",
+             ""]
+    for row in sheet["questions"]:
+        lines += ["### %d. %s" % (row["area"], ", ".join("`%s`" % field
+                                                        for field in row["fields"])),
+                  "",
+                  row["question"],
+                  ""]
+    lines += ["## Label shapes", ""]
+    for field, shape in sheet["label_shapes"].items():
+        lines += ["- `%s`: %s" % (field, shape)]
+    lines += ["", "## Your labels", "",
+              "Fill only your own slot. Do not read the other reviewer's sheet.", ""]
+    for field in sheet["labels"]:
+        lines += ["- `%s`:" % field]
+    lines += ["", "## Attestation", "", sheet["attestation"], ""]
+    return "\n".join(lines)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -114,6 +146,9 @@ def main(argv=None):
     parser.add_argument("--key", default=None,
                         help="one calibration post to packet on its own (a holdout key is "
                              "refused)")
+    parser.add_argument("--reviewer", default=None, choices=("A", "B"),
+                        help="write the blind sheet for one reviewer slot of --key (no agent "
+                             "proposal, no other reviewer's labels)")
     parser.add_argument("--output-dir", default=os.environ.get("BAWASLU_V5_REVIEW_DIR")
                         or DEFAULT_DIR, help="directory outside the repository")
     args = parser.parse_args(argv)
@@ -135,6 +170,24 @@ def main(argv=None):
         if args.key not in by_key:
             raise SystemExit("Unknown post key %s" % args.key)
         chosen = [args.key]
+    if args.reviewer:
+        if not args.key:
+            raise SystemExit("--reviewer needs --key: a sheet is written for one post")
+        from app import ai_test_set_v5_review_20261225 as review
+        sheet = review.blind_sheet(by_key[args.key], args.reviewer)
+        output.mkdir(parents=True, exist_ok=True)
+        stem = "%s_reviewer_%s" % (args.key, args.reviewer)
+        json_path = output / (stem + ".json")
+        json_path.write_text(json.dumps(sheet, ensure_ascii=False, indent=2), encoding="utf-8")
+        markdown_path = output / (stem + ".md")
+        markdown_path.write_text(_markdown_sheet(sheet), encoding="utf-8")
+        print(json.dumps({"status": "SHEET_READY", "files": [str(json_path),
+                                                             str(markdown_path)],
+                          "post_key": args.key, "reviewer_slot": args.reviewer,
+                          "agent_proposal_included": False,
+                          "other_reviewer_included": False,
+                          "paid_request_sent": False, "assessment_run": False}, indent=2))
+        return 0
     rows = []
     for key in chosen:
         test = by_key[key]

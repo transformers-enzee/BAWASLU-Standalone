@@ -132,6 +132,31 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                "input": [{"role": "system", "content": system},
                          {"role": "user", "content": json.dumps(context, ensure_ascii=False)}]}
 
+    # Completeness is separate from factual support. Even a fully
+    # supported one-stage response is incomplete for this TWO-stage QA04B
+    # question. Apply only when both independently READ primary article
+    # groups are eligible; never create evidence by checking coverage.
+    both_primary_sections = bool(
+        cfg.get("qa04_plenary_comparison")
+        and context["priority_evidence"]["primary_law_source_ids"]
+        and context["priority_evidence"]["later_plenary_source_ids"])
+
+    def audit_candidate(candidate):
+        report = (verification.invalid_citation_report(candidate)
+                  or verification.review(
+                      candidate, sources, cfg["question"], key, model, base))
+        if (both_primary_sections
+                and report["status"] == "MODEL_REVIEW_NO_ISSUES"):
+            gaps = presentation.plenary_comparison_missing_parts(candidate)
+            if gaps:
+                return {
+                    **report,
+                    "status": "INCOMPLETE_PLENARY_COMPARISON",
+                    "missing_parts": gaps,
+                    "reason": "Both sourced plenary stages must be explained",
+                }
+        return report
+
     def parse_response(response):
         if response.status_code >= 400:
             return None, "MODEL_HTTP_" + str(response.status_code)
@@ -263,14 +288,13 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             # BEFORE independent review. Otherwise the cited-claim scanner
             # may ignore that uncited sentence and incorrectly pass the
             # rest while leaving a visible placeholder in the answer.
-            report = (verification.invalid_citation_report(clean)
-                      or verification.review(
-                          clean, sources, cfg["question"], key, model, base))
+            report = audit_candidate(clean)
             cfg["source_verification"] = report
             if report["status"] in ("UNSUPPORTED_CLAIMS",
                                     "NO_CITED_CLAIMS",
                                     "NO_READABLE_CITED_SOURCE",
-                                    "INVALID_CITATION_REFERENCE"):
+                                    "INVALID_CITATION_REFERENCE",
+                                    "INCOMPLETE_PLENARY_COMPARISON"):
                 # One evidence-grounded correction attempt, not a new search.
                 # Never use the earlier answer as independent evidence.
                 correction = {
@@ -329,9 +353,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         cfg["question"], language, "correction_failed"), "COMPLETE"
                 clean = presentation.remove_adjacent_exact_duplicate_prose(
                     engine.sanitize(revised_raw, sources, cfg, web_status))
-                checked = (verification.invalid_citation_report(clean)
-                           or verification.review(
-                               clean, sources, cfg["question"], key, model, base))
+                checked = audit_candidate(clean)
                 cfg["source_verification"] = {
                     **checked, "correction_attempted": True}
 
@@ -340,11 +362,9 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 # additional narrow legal-source rewrite BEFORE deletion.
                 # Never run this for unsupported topics, absent primary law,
                 # audit outages, or unrelated AI6/AI5 response paths.
-                both_primary_sections = bool(
-                    cfg.get("qa04_plenary_comparison")
-                    and context["priority_evidence"]["primary_law_source_ids"]
-                    and context["priority_evidence"]["later_plenary_source_ids"])
-                if checked["status"] == "UNSUPPORTED_CLAIMS" and both_primary_sections:
+                if (checked["status"] in (
+                        "UNSUPPORTED_CLAIMS", "INCOMPLETE_PLENARY_COMPARISON")
+                        and both_primary_sections):
                     focused = {
                         **context,
                         "draft_to_correct_not_evidence": clean,
@@ -384,14 +404,22 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         legal_clean = presentation.remove_adjacent_exact_duplicate_prose(
                             engine.sanitize(legal_raw, sources, cfg, web_status))
                         if not verification.has_invalid_citation_marker(legal_clean):
-                            legal_checked = verification.review(
-                                legal_clean, sources, cfg["question"],
-                                key, model, base)
+                            legal_checked = audit_candidate(legal_clean)
                             if legal_checked["status"] == "MODEL_REVIEW_NO_ISSUES":
                                 cfg["source_verification"] = {
                                     **legal_checked, "correction_attempted": True,
                                     "source_anchored_rewrite": True}
                                 return legal_clean, "COMPLETE"
+                if checked["status"] == "INCOMPLETE_PLENARY_COMPARISON":
+                    # Do not return a single-stage response as a complete
+                    # comparison, nor manufacture an unsourced missing stage.
+                    cfg["source_verification"] = {
+                        **checked, "status": "EVIDENCE_LIMITED",
+                        "correction_attempted": True,
+                        "reason": "Both plenary stages remained incomplete"}
+                    return recovery.limited_answer(
+                        cfg["question"], language,
+                        "incomplete_plenary_comparison"), "COMPLETE"
                 if checked["status"] in (
                         "UNSUPPORTED_CLAIMS", "NO_CITED_CLAIMS",
                         "NO_READABLE_CITED_SOURCE", "AUDIT_UNAVAILABLE",
@@ -410,8 +438,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                             # Re-audit the exact surviving cited lines before
                             # returning the repaired answer. A partial,
                             # unavailable, or adverse audit is not a pass.
-                            final_review = verification.review(
-                                partial, sources, cfg["question"], key, model, base)
+                            final_review = audit_candidate(partial)
                             if final_review["status"] == "MODEL_REVIEW_NO_ISSUES":
                                 partial["body"] = (
                                     recovery.support_note(language, removed)
@@ -442,6 +469,16 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 verification.invalid_citation_report(clean))
             return recovery.limited_answer(
                 cfg["question"], language, "invalid_citation"), "COMPLETE"
+        if both_primary_sections:
+            missing = presentation.plenary_comparison_missing_parts(clean)
+            if missing:
+                cfg["source_verification"] = {
+                    "status": "EVIDENCE_LIMITED",
+                    "reason": "Two-plenary coverage not established",
+                    "missing_parts": missing}
+                return recovery.limited_answer(
+                    cfg["question"], language,
+                    "incomplete_plenary_comparison"), "COMPLETE"
         return clean, "COMPLETE"
     except httpx.TimeoutException:
         return None, "MODEL_TIMEOUT"

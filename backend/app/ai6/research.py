@@ -198,6 +198,7 @@ def collect_public(
     # bounded, public-IP-pinned AI6-only PDF reader. Never treat a general
     # JDIH listing or law TITLE as the text of those provisions.
     primary_pdf_read = "NOT_NEEDED"
+    primary_direct_read = False
     from .context import is_plenary_followup
     qa04_plenary_followup = bool(
         use_builtin_provider and is_plenary_followup(query))
@@ -218,9 +219,15 @@ def collect_public(
         # official HTML excerpt naming Pasal 15/16/17. That is not enough
         # for the TWO-stage comparison; require the complete verified
         # legal PDF excerpt with its original provenance and exact ID.
+        from .qa04_full_process import wants_full_report_process
+        qa04_complete_requested = bool(
+            not qa04_plenary_followup and wants_full_report_process(query))
+        # QA04 full-process questions must fetch actual enacted law even if
+        # an HTML excerpt already mentions early articles by number.
         early_needed = bool(national_process and (
             existing_early is None if qa04_plenary_followup
-            else not has_primary_report_sequence(eligible)))
+            else (qa04_complete_requested
+                  or not has_primary_report_sequence(eligible))))
         if existing_early is not None:
             eligible.remove(existing_early)
             eligible.insert(0, existing_early)
@@ -235,6 +242,8 @@ def collect_public(
                     if qa04_plenary_followup
                     else bool(page and has_primary_report_sequence([page])))
                 if valid and page.get("id") == SOURCE_ID:
+                    primary_direct_read = (
+                        page.pop("_ai6_verified_direct_reader", False) is True)
                     # A discovery source may have accidentally used this ID
                     # without primary-PDF provenance. Replace that untrusted
                     # candidate with the independently validated actual PDF.
@@ -277,6 +286,32 @@ def collect_public(
             except Exception:
                 later_plenary_read = "UNAVAILABLE"
     result["ai6_direct_later_plenary_pdf_read"] = later_plenary_read
+
+    # QA04 requested the COMPLETE public-report procedure, not only its
+    # registration phase. The standard reader captures only Pasal 15-17;
+    # independently extract 26-30, 36-37, 43-49 when this SAME request
+    # actually validated the early primary PDF. The extra read never runs
+    # in injected/offline test providers or in the QA04B-only path.
+    full_procedure_read = "NOT_NEEDED"
+    if (use_builtin_provider and national_process
+            and not qa04_plenary_followup and qa04_complete_requested):
+        full_procedure_read = "UNAVAILABLE"
+        if primary_direct_read:
+            try:
+                from .qa04_full_process import (
+                    read_extended_report_law, verified_full_sources)
+                added = read_extended_report_law()
+                if len(added) == 3:
+                    candidate = [s for s in eligible
+                                 if s.get("id") not in {v["id"] for v in added}]
+                    candidate = candidate[:1] + added + candidate[1:]
+                    if verified_full_sources(candidate):
+                        eligible = candidate[:34]
+                        seen.update(s["id"] for s in added)
+                        full_procedure_read = "READ"
+            except Exception:
+                full_procedure_read = "UNAVAILABLE"
+    result["ai6_direct_full_procedure_read"] = full_procedure_read
     if qa04_plenary_followup:
         # A non-empty search result is not proof the TWO articles needed
         # for this legal comparison were actually read. Expose both checks

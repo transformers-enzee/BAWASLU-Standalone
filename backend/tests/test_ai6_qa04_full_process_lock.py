@@ -142,10 +142,18 @@ def test_read_only_primary_bundle_must_include_verified_later_pleno(monkeypatch)
     monkeypatch.setattr(law_sources, "_fetch_pdf_bytes", lambda url: b"%PDF-mock")
     monkeypatch.setattr(law_sources, "_pdf_followup_page_text",
                         lambda _: (IDENTITY, pages))
-    # The extractor can reject incomplete legal provisions; no metadata-only
-    # PDF is admitted, even when other sections look valid.
-    assert full.read_extended_report_law() == []
+    # Complete enacted sections are admitted only after primary extraction.
+    records = full.read_extended_report_law()
+    assert len(records) == 3
+    assert [r["id"] for r in records] == [
+        full.HANDLING_ID, law_sources.FOLLOWUP_SOURCE_ID,
+        full.DISPOSITION_ID,
+    ]
     assert full._extract_groups(IDENTITY, pages) is not None
+    monkeypatch.setattr(law_sources, "_pdf_followup_page_text",
+                        lambda _: (IDENTITY, pages.replace(
+                            "Rekomendasi diputuskan", "Recommendation cannot be checked")))
+    assert full.read_extended_report_law() == []
 
 
 def test_spoofed_source_marker_or_unread_group_never_unlocks_full_qa():

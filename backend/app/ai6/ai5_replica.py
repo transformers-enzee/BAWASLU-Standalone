@@ -42,11 +42,22 @@ def _evidence_packet(cfg, sources):
             and verified):
         # Full enacted primary paragraphs, not an AI-generated law summary:
         # generic passage scoring otherwise hides Pasal 26/47/49.
+        from .case_evidence import examples_from_sources
+        observed = {c["source_id"] for c in examples_from_sources(sources)}
+        source_by_id = {s.get("id"): s for s in sources
+                        if isinstance(s, dict)}
         for item in packet:
             row = verified.get(item.get("id"))
             if row is not None and item.get("eligible"):
                 item["excerpt"] = str(row["excerpt"])[:17500]
                 item["source_role"] = "READ_PRIMARY_LEGAL_PROVISION"
+            elif item.get("id") in observed and item.get("eligible"):
+                # Keep real case/outcome text when the generic AI5 packet
+                # would otherwise truncate it. Never treat a headline as
+                # verified and never alter cases for unrelated questions.
+                item["excerpt"] = str(
+                    source_by_id[item["id"]]["excerpt"])[:6500]
+                item["source_role"] = "READ_OFFICIAL_REAL_CASE"
     return packet
 
 
@@ -198,7 +209,13 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 "Pasal 36-37, and type-specific decisions Pasal 43-49. "
                 "Cite the relevant verified enacted article source for EACH "
                 "part and give a verifiable case example. Never infer a "
-                "second independent seven-day deadline for the pleno."
+                "second independent seven-day deadline for the pleno. "
+                "When a READ primary-law passage contains Pasal 1 angka 42 "
+                "defining Hari, explain that the statutory deadlines are "
+                "working days and cite that passage. "
+                "When a real official case is READ, preserve its cited "
+                "entry category and documented outcome, not an invented "
+                "hypothetical case."
             ),
             "citation_ids": list(full_pair.keys()),
             "report_vs_finding": qa04_full_process.case_entry_hint(sources),
@@ -270,8 +287,12 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             "If verified primary procedure groups are present, retain "
             "correct Pasal 15-17 intake, add Pasal 26-30 handling, "
             "Pasal 36-37 case findings, and separate Pasal 43-49 outcomes "
-            "with direct citations. For Tegal, label /TM/ as Temuan, "
-            "not a public Laporan. Avoid unsupported limitations."
+            "with direct citations. If a READ official case is present, "
+            "preserve its verified registration kind (Temuan or Laporan) "
+            "and the outcome it actually documents. Explain 'Hari' as "
+            "working days only when the actual Pasal 1 definition was "
+            "READ and is in the cited legal passage. Avoid unsupported "
+            "limitations."
             if full_pair else ""),
     }
     revised, revised_status = _generate_request(

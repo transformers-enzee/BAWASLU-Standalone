@@ -284,7 +284,17 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             "Do not invent laws, dates or case outcomes. Answer the original "
             "question completely, in its language. Keep verified reasoning, "
             "important examples and source references; remove unsupported "
-            "claims, not whole explanatory sections. Return the schema."),
+            "claims, not whole explanatory sections. Rebuild each factual "
+            "sentence from one specific eligible READ passage, using its exact "
+            "citation ID at the end. Use short atomic claims rather than "
+            "combining unrelated numbers, dates, agencies and interpretations "
+            "under one citation. Prefer a few substantive, well-evidenced "
+            "findings and practical explanations over mentioning every source "
+            "or repeating caveats. Explain what the evidence shows and does "
+            "not show; clearly label proposals versus proven operations. "
+            "If this is a follow-up, answer the new aspect of the already "
+            "established topic without inventing new context. Never fill "
+            "an evidence gap with uncited factual sentences. Return the schema."),
         "previous_draft_not_independent_evidence": answer,
         "source_support_audit": verdict,
         "missing_qa04_sections": verdict.get("missing_parts", []),

@@ -2,71 +2,67 @@
   "dataset_id": "BAWASLU_AI_TEST_SET_V5",
   "version": 5,
   "created_at": "2026-12-25",
-  "status": "SPECIFICATION_ONLY_NOT_POPULATED",
+  "status": "PROPOSED_AWAITING_TWO_HUMAN_REVIEWERS",
   "contract": "LAYER1_20261225_COMPACT_4",
   "context": "PHASE1_CONTEXT_20261225_C3",
   "prompt_version": "LAYER1_PROMPT_20261225_7",
   "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
   "scorer": "AI_TEST_SET_SCORER_20261223_2",
   "geography_metric": "AI_TEST_SET_GEOGRAPHY_20261225_1",
-  "candidate_metric": "AI_TEST_SET_CANDIDATES_20261225_1",
   "target_size": 150,
-  "ground_truth_status": "AWAITING_HUMAN_REVIEW",
-  "purpose": "Independent province and geographic-role validation on unseen posts. Every post carries a human-confirmed geographic expectation and its source evidence; disagreements between the agent proposal and the human reviewer are recorded, never silently resolved.",
-  "selection": "Stratified by administrative mention: a post is assigned to the first stratum its own text supports, so each stratum holds enough posts to measure that case on its own. Posts are drawn from the collection corpus, not from V1-V4, and no post may repeat a V1-V4 content fingerprint.",
+  "ground_truth_status": "AWAITING_TWO_HUMAN_REVIEWERS",
+  "review_rule": "Two independent human reviewers label every post. Each reviewer works from the post text and its source evidence only, never from the other reviewer's labels and never from the agent proposal. A disagreement is recorded with both values and the agent's proposal; it is never resolved by the pipeline.",
+  "purpose": "Independent geographic-reference validation on posts the engine has never been scored on. Each post carries its source evidence, an agent geography proposal that stays a proposal until both reviewers confirm it, and a disagreement record that keeps every reviewer and agent value.",
+  "selection": "Drawn from the existing development corpus (Social Listening and Candidate Listening results), never from V1-V4. A post whose content fingerprint matches a V1-V4 post is refused, and so is a near-duplicate: text normalised to lower-case words with URLs, mentions and hashtags removed, compared at 0.90 similarity against every V1-V4 post and against every post already selected. Strata are disjoint and assigned by the post's own text, in the order listed below, so a post that qualifies for several is counted once under the case it tests most specifically.",
   "strata": [
     {
-      "id": "PROVINCE_NAMED",
-      "title": "Province named explicitly",
-      "description": "The post's own text names a province (or a recognised province alias). The answer must report it as EXPLICIT and never downgrade it to a derived attribution.",
-      "target_posts": 40,
-      "selection_criteria": "A province name or alias appears in the text."
-    },
-    {
-      "id": "REGENCY_NAMED",
-      "title": "Kabupaten/Kota named, province not",
-      "description": "The post names a Kabupaten/Kota but no province. The registry must derive the province and report it as REGISTRY_DERIVED, never as explicit.",
+      "id": "PROVINCE_EXPLICIT",
+      "title": "Explicit province reference",
+      "description": "The post's own text names exactly one province. The answer must report it and must record the attribution as EXPLICIT, never as a derived one.",
       "target_posts": 35,
-      "selection_criteria": "A Kabupaten/Kota name appears and no province name does."
+      "selection_criteria": "Exactly one registry province is named and no second province is implied by a regency.",
+      "metrics": ["province_precision", "province_recall", "registry_derived_attribution"]
     },
     {
-      "id": "SUBDISTRICT_OR_VILLAGE_ONLY",
-      "title": "Sub-district or village only",
-      "description": "Only a kecamatan, nagari, desa or a venue is named. The province may come from a post-level scan or stay UNKNOWN; an unresolved place must not invalidate any province the post does support.",
+      "id": "REGENCY_RESOLUTION",
+      "title": "Kabupaten/Kota requiring resolution",
+      "description": "The post names a Kabupaten/Kota and no province. The registry must derive the province and report the attribution as REGISTRY_DERIVED, never as explicit, and never guess a province the registry does not support.",
+      "target_posts": 40,
+      "selection_criteria": "At least one registry regency is named and no province is named.",
+      "metrics": ["province_precision", "province_recall", "registry_derived_attribution"]
+    },
+    {
+      "id": "MULTI_OR_AMBIGUOUS",
+      "title": "Multiple or ambiguous geographic references",
+      "description": "The post names places in more than one province, or names an alias that could be read as more than one place. Every supported province must be preserved; the answer must not pick one, and an ambiguous mention must not be silently resolved to one place.",
       "target_posts": 25,
-      "selection_criteria": "Only a sub-district, village, TPS or venue is named."
+      "selection_criteria": "Registry matches span two or more provinces.",
+      "metrics": ["province_precision", "province_recall", "geographic_role_accuracy"]
     },
     {
-      "id": "MULTI_PROVINCE",
-      "title": "Several provinces",
-      "description": "The post genuinely concerns more than one province. Every province must be preserved; the answer must not pick one.",
-      "target_posts": 15,
-      "selection_criteria": "Places in two or more provinces appear with an electoral role."
+      "id": "ROLE_COVERAGE",
+      "title": "Incident, affected, activity and institutional geography",
+      "description": "The post carries places in more than one geographic role: where something happened, where an electoral action would apply, where an institutional activity took place, and the jurisdiction of an institution. Incident geography must stay separate from affected geography, and an institutional jurisdiction must never become the incident location.",
+      "target_posts": 30,
+      "selection_criteria": "A registry place is named and the text carries two or more distinct role signals (incident, affected, activity, institutional).",
+      "metrics": ["geographic_role_accuracy", "province_precision"]
     },
     {
-      "id": "NO_IDENTIFIABLE_GEOGRAPHY",
-      "title": "No identifiable geography",
-      "description": "The post names no place at all. Correct UNKNOWN handling: the answer reports no province. This is never counted as a province-extraction failure.",
-      "target_posts": 25,
-      "selection_criteria": "No administrative place name appears in the text."
-    },
-    {
-      "id": "ROLE_AMBIGUOUS",
-      "title": "Ambiguous geographic role",
-      "description": "The place's role is genuinely ambiguous (affected versus incident versus activity). The human reviewer records the intended role and the disagreement with the agent proposal.",
-      "target_posts": 10,
-      "selection_criteria": "A place is named but its role between affected, incident and activity is unclear from the text."
+      "id": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+      "title": "No identifiable geography and out-of-scope cases",
+      "description": "Either an electoral post with no identifiable place, or a post outside electoral scope. The correct answer reports no province; a guessed province is a false positive and is reported under UNKNOWN handling, never as a province-extraction failure.",
+      "target_posts": 20,
+      "selection_criteria": "No registry province and no registry regency are named. Twelve posts keep electoral vocabulary, eight carry none (out of scope).",
+      "metrics": ["unknown_handling", "province_precision"]
     }
   ],
   "metrics": [
-    {"id": "province_precision", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
-    {"id": "province_recall", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
-    {"id": "province_identification_coverage", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
-    {"id": "unknown_handling", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
-    {"id": "regency_accuracy", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
-    {"id": "geographic_role_accuracy", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
-    {"id": "explicit_vs_registry_derived", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
-    {"id": "multi_province_handling", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"}
+    {"id": "geographic_identification_coverage", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1", "note": "Reported over the whole set, apart from precision and recall."},
+    {"id": "province_precision", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1", "note": "A province the post does not support counts as a false positive."},
+    {"id": "province_recall", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1", "note": "A supported province the answer omits counts as a false negative."},
+    {"id": "unknown_handling", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1", "note": "Correct only when a post with no supportable province reports none, and a post that supports one reports it."},
+    {"id": "geographic_role_accuracy", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1", "note": "Per-place role, matched on the reported mention."},
+    {"id": "registry_derived_attribution", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1", "note": "EXPLICIT and REGISTRY_DERIVED are counted apart and never summed."}
   ],
   "safeguards": {
     "paid_calls_planned": 150,
@@ -75,8 +71,9 @@
     "automatic_runs": false,
     "paid_ai_evaluator": false,
     "phase2": "disabled",
-    "deployment": "none"
+    "deployment": "none",
+    "authorization": "No paid assessment may run until both reviewers have labelled every post and every disagreement carries a recorded resolution."
   },
-  "note": "Not populated. The 150 unseen posts must be curated and human-labelled from the collection corpus before any run. A synthetic or reused post would not be independent validation and is refused by validate_dataset.",
+  "note": "Prepared, not reviewed and not run. The dataset file holds the 150 selected posts with their source evidence and an offline agent geography proposal; both human review slots are empty. A run is refused while any post is unreviewed or any disagreement is open.",
   "tests": []
 }

@@ -151,31 +151,81 @@ docker compose ... exec -T api python scripts/c3_canary.py --authorize-paid-requ
 - Preserves the restricted diagnostic record and reports tokens, duration, provider status and
   the geography summary.
 
-**Expected usage:** one request on the V4-01 post (913 characters) with a compact C3 prompt
-and schema; the token count depends on the provider and model, and the canary reports the
-actual figures. No prior canary has been executed.
+**Recorded run (2026-12-24, one authorized request on V4-01, 913 characters).** Preflight
+reported the loaded pair `PHASE1_CONTEXT_20261225_C3` / `LAYER1_20261225_COMPACT_4` /
+`LAYER1_PROMPT_20261225_7` / `BAWASLU_GEO_RESOLVER_20261225_1`, the strict schema enum
+`[PHASE1_CONTEXT_20261225_C3]`, no identifier drift and no preflight problem; the outgoing body
+advertised `json_schema` with `strict: true`, `seed: 7` and `max_completion_tokens: 16000`.
+
+Provider status 200 on the first attempt, 20.8 s, 5 691 input / 2 361 output tokens, schema
+mode `STRICT_JSON_SCHEMA`. Geography: province 13 Sumatera Barat, basis `REGISTRY_DERIVED`
+(the `#sumbar` hashtag did **not** upgrade it to `EXPLICIT`), `affected_provinces ["13"]`,
+`event_provinces []`, no unknown locations. The three TPS came back as `AFFECTED_LOCATION`,
+the Bawaslu jurisdiction as `INSTITUTIONAL_JURISDICTION`, the press-conference venue as
+`ACTIVITY_LOCATION`. The date `20/2/2024` was typed `EVENT_DATE` (`2024-02-20`, precision
+`DAY`), so `incident_dates` stayed empty.
+
+Two fields were discarded by validation: the `BR05` support quote was not verbatim (it
+inserted "Kabupaten") and was downgraded to `UNDETERMINED`, and the model's `event_anchor`
+("jumpa pers") was rejected as too short to name an event. With no anchor, no incident date
+and no possible violation, the comparison records `incident: NOT_ASSERTED` against the
+expected `ASSERTED` - the one mismatch of the seven dimensions. The anchor choice itself was
+the semantic miss the V4-01 review note warned about: the event is the PSU recommendation, not
+the press conference that reported it.
 
 ## 8. V5 evaluation preparation (Task 6)
 
-`ai_test_set_v5_spec_20261225.json` defines a 150-post stratified dataset
-(`SPECIFICATION_ONLY_NOT_POPULATED`) and `ai_test_set_v5_20261225.py` provides deterministic
-stratified sampling, dataset validation (source evidence and human-review required, expected
-values kept empty until confirmed) and append-only disagreement recording. Strata:
-`PROVINCE_NAMED` (40), `REGENCY_NAMED` (35), `SUBDISTRICT_OR_VILLAGE_ONLY` (25),
-`MULTI_PROVINCE` (15), `NO_IDENTIFIABLE_GEOGRAPHY` (25), `ROLE_AMBIGUOUS` (10).
+`ai_test_set_v5_spec_20261225.json` defines the approved 150-post dataset
+(`PROPOSED_AWAITING_TWO_HUMAN_REVIEWERS`) and `scripts/build_v5_dataset.py` populates it from
+the development corpus. Strata, assigned by the post's own text and disjoint:
 
-The report separates province precision and recall, identification coverage, correct UNKNOWN
-handling, Kabupaten/Kota accuracy, geographic-role accuracy, explicit vs registry-derived
-attribution and multi-province handling. A post with no identifiable geography is counted
-under UNKNOWN handling and is **not** a province-extraction failure. The 150-post benchmark
-is not run.
+| Stratum | Target | Case it tests |
+| --- | --- | --- |
+| `PROVINCE_EXPLICIT` | 35 | A province named outright: attribution must stay `EXPLICIT` |
+| `REGENCY_RESOLUTION` | 40 | Kabupaten/Kota only: province must be `REGISTRY_DERIVED` |
+| `MULTI_OR_AMBIGUOUS` | 25 | Two or more provinces: every one preserved, none picked |
+| `ROLE_COVERAGE` | 30 | Places in two or more roles (incident / affected / activity / institutional) |
+| `NO_GEOGRAPHY_OR_OUT_OF_SCOPE` | 20 | 12 electoral with no place, 8 outside electoral scope |
 
-## 9. Open design decisions requiring approval
+Selection is deterministic (stable hash of seed and post). A post is refused when its content
+fingerprint matches a V1-V4 post, and when it is a near-duplicate: text normalised to
+lower-case words with URLs, mentions and hashtags removed, compared at 0.90 similarity against
+every V1-V4 post and every post already selected. The build records its own exclusion counts.
 
-1. **Operational switch.** Should C3 replace C1/C2 on the operational assessment path
-   (`assessment_layer1_20261209`) in a later milestone, or stay confined to the test-set /
-   canary surfaces until V5 validates it?
-2. **V5 corpus source.** Which collection corpus and sampling window should supply the 150
-   unseen posts, and who performs the human labelling?
-3. **Canary post.** V4-01 is a regression fixture, not an unseen post. Confirm V4-01 is
-   acceptable for the one-request canary, or nominate an unseen post.
+Review is two independent people, not one. `blank_review()` creates slots A and B;
+`record_review()` fills one slot at a time and refuses the same person twice;
+`_refresh_status()` compares the two label sets only after both are recorded and turns every
+difference into a disagreement row keeping both values and the agent proposal;
+`record_adjudication()` closes a disagreement with an attributed, separate record and never
+rewrites the row. `validate_dataset()` checks structure, `review_problems()` is the paid-run
+gate, and `ready_to_run()` requires both.
+
+The report separates geographic identification coverage, province precision, province recall,
+correct UNKNOWN handling, geographic-role accuracy and registry-derived attribution. A post
+with no identifiable geography is counted under UNKNOWN handling and is **not** a
+province-extraction failure. No V5 assessment has been run.
+
+## 9. Decisions taken and what is still open
+
+Settled by the owner (2026-12-24):
+
+1. **Operational switch: not approved.** C3 does not replace C1/C2 on
+   `assessment_layer1_20261209`, which stays untouched. C3 must first demonstrate strict-schema
+   provider compatibility, correct parsing and normalisation, geographic attribution and
+   province resolution, reliable evidence validation, and acceptable performance on
+   independently labelled unseen posts.
+2. **Canary: V4-01, one request, executed.** Strict schema, no retry, no fallback, Phase 2
+   disabled; result recorded in section 7. A previously seen post does not count toward V5
+   accuracy.
+3. **V5 corpus and review.** The existing development corpus supplies the posts; two
+   independent reviewers label them and every disagreement is kept.
+
+Still open:
+
+1. **Who reviews.** Two named reviewers must fill slots A and B; the module refuses the same
+   person twice, and no run is possible until every post has both.
+2. **V5 authorization.** The 150 paid assessments remain unapproved. A run needs the dataset
+   gate (`ready_to_run`) to pass first.
+3. **Next C3 step.** Whether to re-run a canary on an unseen post, or go straight to V5, is
+   undecided - the recorded canary lost the incident assertion, so a second canary would test
+   the anchor rule before any V5 spend.

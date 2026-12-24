@@ -1,14 +1,21 @@
-"""V5 evaluation preparation: stratified sampling, evidence checks and disagreement records.
+"""V5 evaluation preparation: stratified sampling, two-reviewer labelling and reporting.
 
-This module prepares the V5 unseen-post dataset and its reporting. It never invents a
-post, never calls a provider and never runs the benchmark: it samples a human-supplied
-pool, refuses a dataset that is not fully evidenced or human-reviewed, and keeps every
-agent/human disagreement instead of resolving it silently.
+This module prepares the V5 unseen-post dataset and its review workflow. It never invents a
+post, never calls a provider and never runs the benchmark: it samples a human-supplied pool,
+refuses a dataset that is not fully evidenced or not reviewed by two independent people, and
+keeps every disagreement - between the two reviewers and against the agent proposal -
+instead of resolving it silently.
 
-The metrics themselves live in :mod:`ai_test_set_geography_20261225` and are versioned
-apart from the seven general assessment dimensions, so province performance is never
-folded into them. A post with no identifiable geography is reported under UNKNOWN
-handling and is never counted as a province-extraction failure.
+Two independent reviewers are required, not one. Each slot is filled on its own, from the
+post text and its source evidence; the module compares the two label sets only after both
+are recorded, and turns every difference into a disagreement row that keeps both values and
+the agent's proposal. A disagreement is never resolved by the pipeline: an adjudication is a
+separate, attributed record.
+
+The metrics themselves live in :mod:`ai_test_set_geography_20261225` and are versioned apart
+from the seven general assessment dimensions, so province performance is never folded into
+them. A post with no identifiable geography is reported under UNKNOWN handling and is never
+counted as a province-extraction failure.
 """
 import copy
 import hashlib
@@ -16,9 +23,10 @@ import json
 from pathlib import Path
 
 DATASET_ID = "BAWASLU_AI_TEST_SET_V5"
-SPEC_VERSION = "AI_TEST_SET_V5_SPEC_20261225_1"
+SPEC_VERSION = "AI_TEST_SET_V5_SPEC_20261225_2"
 TARGET_SIZE = 150
-REVIEW_STATUSES = ("PENDING", "CONFIRMED", "DISAGREEMENT")
+REVIEW_STATUSES = ("PENDING", "AGREED", "DISAGREEMENT")
+REVIEWER_SLOTS = ("A", "B")
 
 
 def load_spec(path=None):
@@ -29,6 +37,11 @@ def load_spec(path=None):
 
 def strata(spec=None):
     return [row["id"] for row in (spec or load_spec())["strata"]]
+
+
+def targets(spec=None):
+    """Stratum -> target post count, straight from the specification."""
+    return {row["id"]: int(row["target_posts"]) for row in (spec or load_spec())["strata"]}
 
 
 def _fingerprint(test):
@@ -80,12 +93,153 @@ def _geography_proposal(test):
     return isinstance(proposed, dict) and ("provinces" in proposed or "unknown" in proposed)
 
 
+# --- review ------------------------------------------------------------------------------
+
+def blank_review():
+    """An unfilled two-reviewer record: two independent slots, nothing recorded yet."""
+    return {"status": "PENDING",
+            "reviewers": [{"slot": slot, "reviewer": "", "status": "PENDING",
+                           "labels": {}, "reviewed_at": None} for slot in REVIEWER_SLOTS],
+            "disagreements": [], "adjudications": []}
+
+
+def _slots(review):
+    """The two reviewer slots of a record, created in place if a record predates them."""
+    rows = review.get("reviewers")
+    if not isinstance(rows, list):
+        rows = []
+    by_slot = {str(row.get("slot")): row for row in rows if isinstance(row, dict)}
+    ordered = []
+    for slot in REVIEWER_SLOTS:
+        row = by_slot.get(slot) or {"slot": slot, "reviewer": "", "status": "PENDING",
+                                    "labels": {}, "reviewed_at": None}
+        ordered.append(row)
+    review["reviewers"] = ordered
+    return ordered
+
+
+def _normalised(value):
+    """A label value in a comparable form: order-insensitive for lists, exact otherwise."""
+    if isinstance(value, list):
+        return sorted(json.dumps(_normalised(item), sort_keys=True, ensure_ascii=False)
+                      for item in value)
+    if isinstance(value, dict):
+        return {str(key): _normalised(value[key]) for key in sorted(value)}
+    return value
+
+
+def _recorded(row):
+    return bool(str(row.get("reviewer") or "").strip()) and row.get("labels") is not None
+
+
+def _disagreement_key(field, left, right):
+    """A hashable identity for one disagreement, so a re-record cannot duplicate it."""
+    return (str(field), json.dumps(_normalised(left), sort_keys=True, ensure_ascii=False),
+            json.dumps(_normalised(right), sort_keys=True, ensure_ascii=False))
+
+
+def _refresh_status(review, agent_labels=None):
+    """Recompute the record's status from the two slots. Never merges their labels."""
+    first, second = _slots(review)
+    if not (_recorded(first) and _recorded(second)):
+        review["status"] = "PENDING"
+        return review
+    left, right = first.get("labels") or {}, second.get("labels") or {}
+    differing = sorted({key for key in set(left) | set(right)
+                        if _normalised(left.get(key)) != _normalised(right.get(key))})
+    existing = {_disagreement_key(row.get("field"), row.get("reviewer_a_value"),
+                                  row.get("reviewer_b_value"))
+                for row in review.get("disagreements") or []}
+    for field in differing:
+        key = _disagreement_key(field, left.get(field), right.get(field))
+        if key in existing:
+            continue
+        review.setdefault("disagreements", []).append(
+            {"field": field,
+             "reviewer": "%s/%s" % (first.get("reviewer"), second.get("reviewer")),
+             "reviewer_a": first.get("reviewer"), "reviewer_a_value": left.get(field),
+             "reviewer_b": second.get("reviewer"), "reviewer_b_value": right.get(field),
+             "agent_value": (agent_labels or {}).get(field),
+             "note": "Reviewers recorded different values for this field."})
+    review["status"] = "DISAGREEMENT" if review.get("disagreements") else "AGREED"
+    return review
+
+
+def record_review(test, slot, reviewer, labels, reviewed_at=None):
+    """Record one reviewer's labels in its own slot. Append only; the input is not mutated.
+
+    The status is recomputed only once both slots hold a reviewer and a label set, so a
+    second reviewer can never be shown the first reviewer's answer by this module.
+    """
+    if str(slot) not in REVIEWER_SLOTS:
+        raise ValueError("reviewer slot must be one of %s" % ", ".join(REVIEWER_SLOTS))
+    if not str(reviewer or "").strip():
+        raise ValueError("a review needs a reviewer")
+    if not isinstance(labels, dict) or not labels:
+        raise ValueError("a review needs at least one labelled field")
+    updated = copy.deepcopy(test)
+    review = updated.setdefault("human_review", blank_review())
+    rows = _slots(review)
+    for row in rows:
+        if str(row.get("slot")) == str(slot):
+            row.update(reviewer=str(reviewer).strip(), status="RECORDED",
+                       labels=copy.deepcopy(labels), reviewed_at=reviewed_at)
+    first, second = rows
+    if (str(first.get("reviewer") or "").strip() and str(second.get("reviewer") or "").strip()
+            and first["reviewer"].strip().lower() == second["reviewer"].strip().lower()):
+        raise ValueError("the two reviewers must be different people")
+    agent = ((updated.get("proposed_expected") or {}).get("geography")
+             if isinstance((updated.get("proposed_expected") or {}).get("geography"), dict)
+             else None)
+    _refresh_status(review, agent)
+    return updated
+
+
+def record_disagreement(test, field, reviewer_a_value, reviewer_b_value,
+                        agent_value=None, note=""):
+    """Append a disagreement between the two reviewers. Append only.
+
+    Both reviewers' values and the agent's proposal are kept, so a later reader sees the
+    disagreement itself rather than one side of it. The review status becomes DISAGREEMENT.
+    """
+    if not str(field or "").strip():
+        raise ValueError("A disagreement needs a field")
+    updated = copy.deepcopy(test)
+    review = updated.setdefault("human_review", blank_review())
+    _slots(review)
+    review["status"] = "DISAGREEMENT"
+    review.setdefault("disagreements", []).append(
+        {"field": field, "reviewer_a_value": reviewer_a_value,
+         "reviewer_b_value": reviewer_b_value, "agent_value": agent_value, "note": note})
+    return updated
+
+
+def record_adjudication(test, field, resolved_value, adjudicator, note=""):
+    """Record who settled an open disagreement and on what value. Append only.
+
+    The disagreement row itself is never rewritten: the adjudication is a separate record
+    naming its adjudicator, so the disagreement stays visible beside its resolution.
+    """
+    if not str(field or "").strip() or not str(adjudicator or "").strip():
+        raise ValueError("An adjudication needs a field and an adjudicator")
+    updated = copy.deepcopy(test)
+    review = updated.setdefault("human_review", blank_review())
+    _slots(review)
+    review.setdefault("adjudications", []).append(
+        {"field": field, "resolved_value": resolved_value, "adjudicator": adjudicator,
+         "note": note})
+    return updated
+
+
+# --- gates -------------------------------------------------------------------------------
+
 def validate_dataset(dataset, spec=None, exclude_fingerprints=()):
-    """Every reason a V5 dataset is not ready for an independent province benchmark.
+    """Every reason a V5 dataset is not structurally ready. No review judgement here.
 
     An empty list means the dataset is populated, every post carries source evidence and a
-    human-review record, expectations are proposals only, and the strata are covered. It
-    says nothing about model accuracy.
+    geography proposal, expectations are proposals only, no post repeats a V1-V4 post, and
+    every stratum is represented. It says nothing about model accuracy, and nothing about
+    whether the human review is complete - :func:`review_problems` answers that.
     """
     spec = spec or load_spec()
     known = set(strata(spec))
@@ -127,16 +281,18 @@ def validate_dataset(dataset, spec=None, exclude_fingerprints=()):
         elif fingerprint in excluded:
             bad(path, "post repeats a V1-V4 fingerprint")
         if test.get("expected"):
-            bad(path, "expected must stay empty until a human confirms it")
+            bad(path, "expected must stay empty until both reviewers confirm it")
         if not _geography_proposal(test):
             bad(path, "proposed_expected.geography is required")
         review = test.get("human_review") or {}
         if review.get("status") not in REVIEW_STATUSES:
             bad(path, "human_review.status must be one of %s" % ", ".join(REVIEW_STATUSES))
-        if not str(review.get("reviewer") or "").strip():
-            bad(path, "human_review.reviewer is required")
+        slots = [str(row.get("slot")) for row in review.get("reviewers") or []
+                 if isinstance(row, dict)]
+        if slots != list(REVIEWER_SLOTS):
+            bad(path, "human_review needs the two independent reviewer slots A and B")
         for row in review.get("disagreements") or []:
-            for field in ("reviewer", "field", "agent_value", "reviewer_value"):
+            for field in ("field", "reviewer_a_value", "reviewer_b_value"):
                 if field not in row:
                     bad(path, "disagreement row missing %s" % field)
     for name, count in per_stratum.items():
@@ -145,39 +301,68 @@ def validate_dataset(dataset, spec=None, exclude_fingerprints=()):
     return problems
 
 
-def record_disagreement(test, reviewer, field, agent_value, reviewer_value, note=""):
-    """Append a human/agent disagreement to a test's review record. Append only.
+def review_problems(dataset):
+    """What still blocks a paid V5 run: the two-reviewer gate.
 
-    The agent's proposal is kept beside the human value, so a later reader sees both the
-    disagreement and who recorded it. The review status becomes DISAGREEMENT.
+    Both reviewers must have labelled every post, and every disagreement must carry an
+    adjudication. The pipeline never fills either on its own.
     """
-    if not str(reviewer or "").strip() or not str(field or "").strip():
-        raise ValueError("A disagreement needs a reviewer and a field")
-    updated = copy.deepcopy(test)
-    review = updated.setdefault("human_review", {})
-    review["status"] = "DISAGREEMENT"
-    review["reviewer"] = reviewer
-    review.setdefault("disagreements", []).append(
-        {"reviewer": reviewer, "field": field, "agent_value": agent_value,
-         "reviewer_value": reviewer_value, "note": note})
-    return updated
+    problems = []
+    for index, test in enumerate(dataset.get("tests") or []):
+        path = "tests[%d]" % index
+        review = test.get("human_review") or {}
+        rows = [row for row in review.get("reviewers") or [] if isinstance(row, dict)]
+        filled = [row for row in rows
+                  if str(row.get("reviewer") or "").strip() and row.get("labels")]
+        if len(filled) < len(REVIEWER_SLOTS):
+            missing = [slot for slot in REVIEWER_SLOTS
+                       if slot not in {str(row.get("slot")) for row in filled}]
+            problems.append({"path": path,
+                             "problem": "awaiting reviewer %s" % ", ".join(missing)})
+        names = {str(row.get("reviewer") or "").strip().lower() for row in filled}
+        if len(filled) == len(REVIEWER_SLOTS) and len(names) < len(REVIEWER_SLOTS):
+            problems.append({"path": path, "problem": "the two reviewers are the same person"})
+        settled = {str(row.get("field")) for row in review.get("adjudications") or []}
+        for row in review.get("disagreements") or []:
+            if str(row.get("field")) not in settled:
+                problems.append({"path": path,
+                                 "problem": "open disagreement on %s" % row.get("field")})
+    return problems
+
+
+def ready_to_run(dataset, spec=None, exclude_fingerprints=()):
+    """Both gates at once: structurally sound and fully reviewed."""
+    problems = validate_dataset(dataset, spec, exclude_fingerprints)
+    problems += review_problems(dataset)
+    return {"ready": not problems, "problems": problems}
 
 
 def summary(dataset):
-    """Coverage of a V5 dataset: posts, strata and review state. No scoring."""
+    """Coverage of a V5 dataset: posts, strata, review progress and disagreements."""
     tests = dataset.get("tests") or []
     per_stratum = {name: 0 for name in strata()}
     statuses = {name: 0 for name in REVIEW_STATUSES}
-    disagreements = 0
+    slots = {slot: 0 for slot in REVIEWER_SLOTS}
+    disagreements, adjudications, open_disagreements = 0, 0, 0
     for test in tests:
         name = str(test.get("stratum") or "")
         if name in per_stratum:
             per_stratum[name] += 1
-        status = str((test.get("human_review") or {}).get("status") or "")
+        review = test.get("human_review") or {}
+        status = str(review.get("status") or "")
         if status in statuses:
             statuses[status] += 1
-        disagreements += len((test.get("human_review") or {}).get("disagreements") or [])
+        for row in review.get("reviewers") or []:
+            slot = str(row.get("slot"))
+            if slot in slots and str(row.get("reviewer") or "").strip() and row.get("labels"):
+                slots[slot] += 1
+        rows = review.get("disagreements") or []
+        disagreements += len(rows)
+        adjudications += len(review.get("adjudications") or [])
+        settled = {str(row.get("field")) for row in review.get("adjudications") or []}
+        open_disagreements += sum(1 for row in rows if str(row.get("field")) not in settled)
     return {"dataset_id": dataset.get("dataset_id"), "spec_version": SPEC_VERSION,
             "posts": len(tests), "target_size": TARGET_SIZE,
             "per_stratum": per_stratum, "review_status": statuses,
-            "disagreements": disagreements}
+            "reviewers_recorded": slots, "disagreements": disagreements,
+            "open_disagreements": open_disagreements, "adjudications": adjudications}

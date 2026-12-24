@@ -52,6 +52,11 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     stable_law = followup.is_stable_plenary_law_followup(cfg["question"])
     if stable_law:
         cfg["recent"] = False
+    # Evaluate freshness BEFORE old READ sources may be appended. Previously
+    # stale history could enter synthesis before the recency gate ran.
+    fresh_request = bool(
+        cfg["recent"] or (not stable_law
+                          and ai5_web.needs_recent(cfg["question"])))
     cfg["evidence_intent"] = ai5_web.evidence_intent(cfg["question"])
     previous = prior[-1] if prior else None
     public_query, antecedent = followup.research_query(cfg["question"], prior)
@@ -76,7 +81,7 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
                and str(s.get("type", "")).startswith("PUBLIC_")
                and s.get("read_status") == "READ" and s.get("excerpt")]
     sources = followup.append_prior_public_sources(
-        sources[:34], antecedent if not cfg["recent"] else None)
+        sources[:34], antecedent if not fresh_request else None)
     cfg["research_dimensions"] = public.get("dimensions", [])
     cfg["research_coverage"] = public.get("coverage", [])
     cfg["comparative_coverage"] = public.get("comparative_coverage")
@@ -126,9 +131,7 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
             for status in qa04_retrieval["plenary_source_groups"].values())
     cfg["ai6_qa04_retrieval"] = qa04_retrieval
     cfg["source_support_audit_required"] = synthesizer is None and search and bool(sources)
-    cfg["recent"] = bool(
-        cfg["recent"] or (not stable_law
-                          and ai5_web.needs_recent(cfg["question"])))
+    cfg["recent"] = fresh_request
     status = "CURRENT_EVIDENCE_UNAVAILABLE" if cfg["recent"] and not sources else ""
     answer = None
     if not status:

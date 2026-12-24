@@ -331,7 +331,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                                     "INVALID_CITATION_REFERENCE",
                                     "INCOMPLETE_PLENARY_COMPARISON",
                                     "INCOMPLETE_CASE_OUTCOME",
-                                    "AUDIT_LIMIT_EXCEEDED")
+                                    "AUDIT_LIMIT_EXCEEDED"):
                 # One evidence-grounded correction attempt, not a new search.
                 # Never use the earlier answer as independent evidence.
                 correction = {

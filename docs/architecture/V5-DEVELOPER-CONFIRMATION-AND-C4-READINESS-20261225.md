@@ -57,8 +57,9 @@ docs/review/V5-079_developer_review.json    the sheet the confirm command reads
 
 It is a copy of generated output, not a second workflow. Regenerating with
 `prepare_v5_review.py --developer --key V5-079 --overwrite` refreshes the container copy, so
-re-copy it after a regeneration. Neither copy is written by the pipeline, and neither carries a
-filled label.
+re-copy it after a regeneration. Neither copy is written by the pipeline. The committed copy now
+carries a **prepared, unattested** answer (see below); `reviewer` stays `""` and `confirmed`
+stays `false` until an authorised developer records the confirmation in their own name.
 
 The sheet carries the **complete original post** (1,896 characters), its canonical URL,
 platform, publication time, author and content fingerprint, plus the nine review areas:
@@ -75,11 +76,39 @@ platform, publication time, author and content fingerprint, plus the nine review
 | 8 | Event and incident dates | `dates` |
 | 9 | Supporting evidence and unknown fields | `unknown_outcome`, `unresolved_ambiguity`, plus the separate `evidence` block |
 
-Observed in the generated sheet: `mode: SINGLE_DEVELOPER_CONFIRMATION`, `reviewer: ""`,
-`confirmed: false`, every `expected_labels` value empty, every `evidence` value empty,
+As generated: `mode: SINGLE_DEVELOPER_CONFIRMATION`, `reviewer: ""`, `confirmed: false`, every
+`expected_labels` value empty, every `evidence` value empty,
 `material_ambiguity: {flagged: false, reason: ""}`, and
 `reference_proposal_is_confirmation: false`. The agent proposal is present only under the
 separated reference block.
+
+### Prepared answer (unattested)
+
+The reviewer has read the post and stated their reading; it is written up in
+`docs/review/V5-079_developer_review.json` under `expected_labels`, with the supporting words
+from the post under `evidence`:
+
+| Field | Prepared value |
+| --- | --- |
+| `relevance` | `RELEVANT` |
+| `violation_screening` | `POSSIBLE` - an officially reported BAWASLU administrative finding |
+| `event_anchor_class` | `REPORTED_ALLEGED_CONDUCT` |
+| `event_anchor_value` | the ruling's own words: `melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional` |
+| `registry_derived_province` | `Jawa Timur VI` → `35` `EXPLICIT`; `Jakarta` → `31` `EXPLICIT` (DKI Jakarta resolved as the hearing venue) |
+| `kabupaten_kota` | `{}` - the four kabupaten/kota are never named |
+| `explicit_geographic_mentions` | `Jawa Timur VI`, `Jakarta` |
+| `geographic_roles` | `Jawa Timur VI` → `AFFECTED_LOCATION`; `Jakarta` → `ACTIVITY_LOCATION` |
+| `incident_vs_affected_geography` | `incident: []`, `affected: [Jawa Timur VI]`, `named_only: []`, `institutional: [Jakarta]` |
+| `dates` | `Rabu, 20 Maret 2024` → `EVENT_DATE` (KPU result determination, not the incident); `Selasa` → `HEARING_DATE` |
+| `unknown_outcome` | `provinces: []`; `fields: kabupaten_kota`, `incident_location`, `incident_date` |
+| `unresolved_ambiguity` | the four regencies unnamed, no incident date or place, the result dispute referred to the MK |
+
+Checked offline against the module's own gates on a throwaway in-memory copy - not recorded,
+not frozen, no provider call: `validate_labels` passes, `post_confirmation_problems` and
+`grounding_problems` both return no problems, and the scored view resolves provinces `31` and
+`35`, both `EXPLICIT`. `material_ambiguity.flagged` stays `false`. This is **not** a human
+confirmation: a model-drafted answer, however close, never freezes ground truth, and only the
+developer's own attested `--confirmed-by` recording can.
 
 ### Steps to complete V5-079's reference answers
 

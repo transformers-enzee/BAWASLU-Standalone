@@ -1,0 +1,156 @@
+{
+  "sheet_version": "AI_TEST_SET_V5_DEVELOPER_REVIEW_20261225_1",
+  "mode": "SINGLE_DEVELOPER_CONFIRMATION",
+  "confirmation_workflow": "AI_TEST_SET_V5_DEVELOPER_CONFIRMATION_20261225_1",
+  "post_key": "V5-079",
+  "stratum": "MULTI_OR_AMBIGUOUS",
+  "source": {
+    "platform": "instagram",
+    "canonical_url": "https://www.instagram.com/reel/C4_Fb1RK1Fo/",
+    "published_at": "2024-03-26T17:23:34.000Z",
+    "author_name": "officialinewstv",
+    "content_fingerprint": "1adcf378c1bb338605d21d6b797f2e7dd048bf0169fbb5960d26fe4ec1d00595"
+  },
+  "text": "Majelis Sidang sekaligus Ketua Bawaslu RI Rahmat Bagja memutuskan KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI.\n\nAdapun perkara yang teregister dengan nomor 003/LP/ADM.PL/BWSL/00.00/III/2024 itu dilaporkan oleh saksi dari Partai Demokrat, Saman.\n\n\"Memutuskan, menyatakan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme pada pelaksanaan rekapitulasi hasil penghitungan perolehan suara tingkat nasional,\" ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa.\n\nSelain itu, Bawaslu memberikan sanksi teguran kepada KPU. Bagja meminta agar KPU tidak mengulangi perbuatan tersebut.\n\n\"Memberikan teguran kepada terlapor untuk tidak mengulangi atau melakukan perbuatan yang melanggar ketentuan peraturan perundang-perundangan,\" katanya.\n\nSementara itu, Anggota Majelis Sidang, Puadi mengungkapkan bahwa perselisihan perolehan suara hasil pemilu itu harus diselesaikan di Mahkamah Konstitusi (MK).\n\nPasalnya, KPU sudah menetapkan hasil Pemilu 2024 dalam Surat Keputusan KPU pada Rabu, 20 Maret 2024.\n\n\"Adanya penetapan hasil pemilu secara nasional, setiap perselisihan mengenai perolehan suara hasil pemilu diselesaikan oleh lembaga yang berwenang dalam hal ini MK. Sehingga dengan alasan hukum tersebut, majelis tidak memberikan sanksi berupa perbaikan administrasi pada pelaksanaan rekapitulasi hasil perolehan suara. Namun diperlukan sanksi administrasi lain kepada terlapor atas pelanggaran yang telah ditetapkan,\" jelas Puadi.\n\nBawaslu menilai KPU terbukti melanggar administrasi pemilu karena tidak menjalankan ketentuan pasal 91 ayat 3 PKPU Nomor 5 Tahun 2024 tentang Rekapitulasi Hasil Penghitungan Perolehan Suara dan Penetapan Hasil Pemilihan Umum.\n\n#iNews #KPU #Bawaslu #PelanggaranAdministrasi #TeguranBawaslu",
+  "sheet_file": "/data/uploads/v5-review/V5-079_developer_review.json",
+  "reviewer": "",
+  "questions": [
+    {
+      "area": 1,
+      "fields": [
+        "relevance"
+      ],
+      "question": "Is the post about an electoral matter at all? RELEVANT, IRRELEVANT or UNDETERMINED, and quote the sentence that decides it."
+    },
+    {
+      "area": 2,
+      "fields": [
+        "violation_screening"
+      ],
+      "question": "Should a violation type be shortlisted for review (POSSIBLE), does it need more context (NEEDS_CONTEXT), or is there none (NONE)? An allegation stays an allegation."
+    },
+    {
+      "area": 3,
+      "fields": [
+        "event_anchor_class",
+        "event_anchor_value"
+      ],
+      "question": "Which substantive electoral matter is the post about, and which C4 class is it: PROPOSED_ELECTORAL_ACTION, FORMAL_ELECTORAL_ADMIN_EVENT, NAMED_ELECTORAL_EVENT_REFERENCE, REPORTED_ALLEGED_CONDUCT or NO_QUALIFYING_SUBSTANTIVE_EVENT? Copy the value from the post."
+    },
+    {
+      "area": 4,
+      "fields": [
+        "registry_derived_province",
+        "kabupaten_kota"
+      ],
+      "question": "Which province and which Kabupaten/Kota does each place belong to? UNKNOWN is a correct answer when the post and the registry do not support one."
+    },
+    {
+      "area": 5,
+      "fields": [
+        "explicit_geographic_mentions",
+        "geographic_roles"
+      ],
+      "question": "Every place the post names, quoted from the post, with its role: INCIDENT_LOCATION, AFFECTED_LOCATION, ACTIVITY_LOCATION, INSTITUTIONAL_JURISDICTION, MENTION_ONLY or PUBLISHER."
+    },
+    {
+      "area": 6,
+      "fields": [
+        "registry_derived_province"
+      ],
+      "question": "For each province: is it EXPLICIT (the post names it) or REGISTRY_DERIVED (a Kabupaten/Kota in the post supplies it)?"
+    },
+    {
+      "area": 7,
+      "fields": [
+        "incident_vs_affected_geography"
+      ],
+      "question": "Which places did the conduct happen at, and which are only affected, named or institutional? A proposed action affects a place; it does not happen there."
+    },
+    {
+      "area": 8,
+      "fields": [
+        "dates"
+      ],
+      "question": "Every date the post states with its role: INCIDENT_DATE only for the date of the conduct itself, otherwise STATEMENT_DATE, EVENT_DATE, HEARING_DATE, PUBLICATION_DATE or OTHER_DATE."
+    },
+    {
+      "area": 9,
+      "fields": [
+        "unknown_outcome",
+        "unresolved_ambiguity"
+      ],
+      "question": "Record the words from the post that support each answer in `evidence`. Which fields must stay empty or UNKNOWN, and what does the post leave genuinely open? An ambiguity is recorded, never guessed away."
+    }
+  ],
+  "label_shapes": {
+    "relevance": "one of \"RELEVANT\", \"IRRELEVANT\", \"UNDETERMINED\"",
+    "violation_screening": "one of \"POSSIBLE\", \"NEEDS_CONTEXT\", \"NONE\"",
+    "event_anchor_class": "one of the five C4 anchor classes",
+    "event_anchor_value": "the anchor text copied from the post, or \"\" when there is none",
+    "explicit_geographic_mentions": "[\"<place as the post writes it>\", ...]",
+    "registry_derived_province": "{\"<place>\": {\"province_code\": \"<code>\", \"basis\": \"EXPLICIT\" | \"REGISTRY_DERIVED\" | \"UNKNOWN\"}}",
+    "kabupaten_kota": "{\"<place>\": \"<regency or city>\", ...}",
+    "geographic_roles": "{\"<place>\": \"<role>\", ...}",
+    "incident_vs_affected_geography": "{\"incident\": [...], \"affected\": [...], \"named_only\": [...], \"institutional\": [...]}",
+    "dates": "[{\"value\": \"<date as the post writes it>\", \"kind\": \"<date kind>\"}, ...]",
+    "unknown_outcome": "{\"provinces\": [...], \"fields\": [...]} or true/false",
+    "unresolved_ambiguity": "\"<what the post leaves open>\", or \"\""
+  },
+  "expected_labels": {
+    "relevance": "",
+    "violation_screening": "",
+    "event_anchor_class": "",
+    "event_anchor_value": "",
+    "registry_derived_province": {},
+    "kabupaten_kota": {},
+    "explicit_geographic_mentions": [],
+    "geographic_roles": {},
+    "incident_vs_affected_geography": {},
+    "dates": [],
+    "unknown_outcome": {},
+    "unresolved_ambiguity": ""
+  },
+  "evidence": {
+    "explicit_geographic_mentions": "",
+    "registry_derived_province": "",
+    "kabupaten_kota": "",
+    "geographic_roles": "",
+    "incident_vs_affected_geography": "",
+    "unknown_outcome": "",
+    "relevance": "",
+    "event_anchor_class": "",
+    "event_anchor_value": "",
+    "violation_screening": "",
+    "dates": "",
+    "unresolved_ambiguity": ""
+  },
+  "material_ambiguity": {
+    "flagged": false,
+    "reason": ""
+  },
+  "reference_proposal": {
+    "geography": {
+      "provinces": [
+        "31",
+        "35"
+      ],
+      "regencies": [],
+      "roles": [],
+      "unknown": false,
+      "basis": {
+        "31": "EXPLICIT",
+        "35": "EXPLICIT"
+      },
+      "resolver_version": "BAWASLU_GEO_RESOLVER_20261225_1",
+      "proposed_by": "AGENT_OFFLINE_RESOLVER"
+    },
+    "role_signals": [
+      "INCIDENT",
+      "INSTITUTIONAL"
+    ]
+  },
+  "reference_proposal_is_confirmation": false,
+  "attestation": "Confirm with basis HUMAN_DEVELOPER only if you are an authorised developer, you read the whole post yourself, and these labels are your own reading - not the agent's proposal.",
+  "confirmed": false
+}

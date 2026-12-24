@@ -12,8 +12,9 @@ Prepares - and only with an explicit authorisation flag sends - exactly one C4 r
     requests           1  (max_attempts=1: no repair re-ask, no seed retry, no mode fallback)
     phase 2            disabled
 
-The post must come from the V5 calibration subset and must carry a **frozen** two-reviewer
-ground truth. Until that exists the script reports ``BLOCKED_GROUND_TRUTH_NOT_CONFIRMED``
+The post must come from the V5 calibration subset and must carry a **frozen** ground truth:
+one authorised developer's attested confirmation, or the older two independent reviewers.
+Until that exists the script reports ``BLOCKED_GROUND_TRUTH_NOT_CONFIRMED``
 and sends nothing: a paid evaluation is never scored against a proposal, and a holdout post
 is never used for a canary.
 
@@ -419,9 +420,9 @@ def main(argv=None):
         return 2
     if not prepared["ground_truth"]["frozen"] or not prepared["expected"]:
         print(json.dumps({"status": "BLOCKED_GROUND_TRUTH_NOT_CONFIRMED", **plan,
-                          "reason": ("the calibration post has no frozen two-reviewer ground "
-                                     "truth; a paid evaluation is never scored against a "
-                                     "proposal")}, indent=2))
+                          "reason": ("the calibration post has no frozen ground truth; a "
+                                     "paid evaluation is never scored against a proposal")},
+                         indent=2))
         return 2
     if not args.authorize_paid_request:
         print(json.dumps({"status": "READY_NOT_SENT", **plan}, indent=2))

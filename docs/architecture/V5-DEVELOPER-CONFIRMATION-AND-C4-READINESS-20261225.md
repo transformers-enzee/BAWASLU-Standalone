@@ -48,6 +48,18 @@ Generated outside the repository:
 /data/uploads/v5-review/V5-079_developer_review.md     readable companion
 ```
 
+A copy of the same sheet is committed so it can be opened directly in the editor:
+
+```
+docs/review/V5-079_developer_review.md      the sheet, readable
+docs/review/V5-079_developer_review.json    the sheet the confirm command reads
+```
+
+It is a copy of generated output, not a second workflow. Regenerating with
+`prepare_v5_review.py --developer --key V5-079 --overwrite` refreshes the container copy, so
+re-copy it after a regeneration. Neither copy is written by the pipeline, and neither carries a
+filled label.
+
 The sheet carries the **complete original post** (1,896 characters), its canonical URL,
 platform, publication time, author and content fingerprint, plus the nine review areas:
 
@@ -69,17 +81,37 @@ Observed in the generated sheet: `mode: SINGLE_DEVELOPER_CONFIRMATION`, `reviewe
 `reference_proposal_is_confirmation: false`. The agent proposal is present only under the
 separated reference block.
 
-To confirm and freeze:
+### Steps to complete V5-079's reference answers
+
+1. Open `docs/review/V5-079_developer_review.md` and read the complete post (1,896 characters).
+   The agent proposal sits in its own `reference_proposal` block and is never an answer.
+2. Fill all twelve fields of `expected_labels` in `docs/review/V5-079_developer_review.json`
+   with your own reading: `relevance`, `violation_screening`, `event_anchor_class`,
+   `event_anchor_value`, `registry_derived_province`, `kabupaten_kota`,
+   `explicit_geographic_mentions`, `geographic_roles`, `incident_vs_affected_geography`,
+   `dates`, `unknown_outcome`, `unresolved_ambiguity`. Use the closed vocabularies —
+   `RELEVANT`/`IRRELEVANT`/`UNDETERMINED`, `POSSIBLE`/`NEEDS_CONTEXT`/`NONE`, the five C4
+   anchor classes and the six geographic roles — and quote the post's own words in `evidence`
+   for each field you fill. `UNKNOWN` is a correct answer where the post and the registry do
+   not support a place.
+3. Leave `material_ambiguity.flagged` false unless the post genuinely leaves the expected
+   answer open. If you set it true, give a `reason`; a second attested reviewer with a
+   different name is then required before the post can freeze.
+4. Record the confirmation and try to freeze:
 
 ```
-python scripts/prepare_v5_review.py \
-  --confirm /data/uploads/v5-review/V5-079_developer_review.json \
-  --confirmed-by "<developer name>"
+docker compose -f docker-compose.base44.yml exec -T api \
+  sh -c 'cd /workspace/backend && python scripts/prepare_v5_review.py \
+    --confirm /workspace/docs/review/V5-079_developer_review.json \
+    --confirmed-by "<your name>"'
 ```
 
 The command writes `v5_recorded_V5-079.json` (the confirmation history) and, only if every gate
-and the grounding check pass, `v5_frozen_V5-079.json`. It never writes the committed dataset.
-An existing filled sheet is not overwritten unless `--overwrite` is passed.
+and the grounding check pass, `v5_frozen_V5-079.json`, both outside the repository. It never
+writes the committed dataset, and an untouched sheet is refused as `CONFIRMATION_REFUSED`. The
+`--confirmed-by` name is the attested identity; the basis is always `HUMAN_DEVELOPER`.
+5. With the frozen record in place the canary preflight prints `READY_NOT_SENT`. The single
+paid request still needs `--authorize-paid-request` **and** your separate authorisation.
 
 ## 3. Gate and compatibility
 
@@ -104,8 +136,16 @@ An existing filled sheet is not overwritten unless `--overwrite` is passed.
 tests/test_v5_developer_confirmation_20261225.py      22 passed (new)
 with test_v5_ground_truth_freeze, test_v5_review_workflow,
 test_v5_079_ground_truth_preparation, test_ai_test_set_v5,
-test_c4_canary, test_c4_contract, test_c4_integration  251 passed, 6 warnings
+test_c4_canary, test_c4_contract, test_c4_integration,
+test_event_anchor_regression, test_c3_integration      316 passed, 12 warnings
 ```
+
+Re-run after the wording correction in this milestone: `freeze_ground_truth` now states the
+single-developer rule explicitly, and the canary's blocked reason no longer says
+"two-reviewer". The single-reviewer behaviour itself is covered by
+`test_one_developer_confirmation_settles_a_post_without_a_second_reviewer`,
+`test_a_developer_confirmed_dataset_freezes_with_its_own_source` and
+`test_material_ambiguity_requires_a_second_independent_review`, all passing.
 
 The new checks cover: one developer settles a post; a proposal alone is never a confirmation;
 an unattested or incomplete answer is refused; identity, evidence and history survive a
@@ -183,7 +223,10 @@ Changed this milestone:
   and the 150 posts are unchanged.
 * `backend/scripts/prepare_v5_review.py` — developer sheets, batch preparation, confirm,
   second review, freeze.
-* `backend/scripts/c4_canary.py` — the `views` block only.
+* `backend/scripts/c4_canary.py` — the `views` block, and the blocked reason now names the
+  single-developer confirmation instead of a two-reviewer record.
+* `docs/review/V5-079_developer_review.md` / `.json` — new; a copy of the generated sheet so it
+  can be read and filled in the editor.
 * `backend/scripts/build_v5_dataset.py` — the status string it writes.
 * `backend/tests/test_v5_developer_confirmation_20261225.py` — new; and one status assertion in
   `test_ai_test_set_v5_20261225.py`.

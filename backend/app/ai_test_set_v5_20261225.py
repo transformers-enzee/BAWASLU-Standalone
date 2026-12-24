@@ -766,11 +766,13 @@ def _confirmation_bases(dataset):
 def freeze_ground_truth(dataset, frozen_at=None, spec=None, exclude_fingerprints=()):
     """Freeze the confirmed human ground truth. Refuses anything less.
 
-    Every post must be structurally sound and confirmed by an attested human: one developer
-    confirmation, or two independent reviewers where the post was flagged materially
-    ambiguous. Every disagreement must be adjudicated and no field may be left unconfirmed.
-    The frozen copy carries its own version, how it was confirmed, the 30/120 split and a
-    timestamp; the input dataset is not mutated.
+    Every post must be structurally sound and confirmed by an attested human. One authorised
+    developer reviewer can confirm an unambiguous calibration post on their own; an additional
+    independent reviewer is required only when the post is explicitly flagged as materially
+    ambiguous, and then the two reviewers must be different attested people. Every
+    disagreement must be adjudicated and no field may be left unconfirmed. The frozen copy
+    carries its own version, how it was confirmed, the 30/120 split and a timestamp; the input
+    dataset is not mutated.
     """
     problems = validate_dataset(dataset, spec, exclude_fingerprints)
     problems += confirmation_problems(dataset)

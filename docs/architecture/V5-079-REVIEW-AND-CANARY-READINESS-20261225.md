@@ -1,5 +1,11 @@
 # V5-079 review sheets, per-post ground truth and canary readiness
 
+> **Workflow updated.** The mandatory two-reviewer gate is now a single authorised developer
+> confirmation; a second independent review is required only for a post explicitly flagged as
+> materially ambiguous. The blind sheets, the per-post grounding check and the canary readiness
+> described here remain in use. Current state:
+> `V5-DEVELOPER-CONFIRMATION-AND-C4-READINESS-20261225.md`.
+
 Milestone: the two reviewers now have a blind sheet each, a single post can be frozen on its
 own only when both attested reviews agree on every required field and every value is supported
 by the post, and the canary reads that one frozen record. **No paid request was sent, no

@@ -1,18 +1,22 @@
-"""V5-079 review sheets, per-post ground truth and its grounding check.
+"""V5 review sheets, per-post ground truth and its grounding check.
 
-The two reviewers must work from a sheet that shows them the post and the questions, and
-nothing else: no agent proposal, no other reviewer's labels, no expectation. :func:`blind_sheet`
-builds exactly that, one slot at a time, and never fills a slot itself.
+A single authorised developer confirms a post's expected answer from a sheet that carries the
+complete original post, its source and the nine review areas. :func:`developer_sheet` builds
+that sheet with an empty editable answer and the agent proposal kept apart as a reference that
+is never a confirmation. An optional independent review uses :func:`blind_sheet`, which shows
+the post and the questions only: no agent proposal, no other reviewer's labels, no expectation.
 
-Once both slots are recorded, :func:`freeze_post` turns one post's confirmed labels into
-frozen ground truth - and only that post. The rest of the calibration subset stays pending and
-the 120-post holdout is never read. Before anything is frozen, every scored expectation is
-checked against the post itself (:func:`grounding_problems`): a province, a place, a date or an
-anchor value that the post does not support is refused rather than frozen.
+Once the post is confirmed, :func:`freeze_post` turns its labels into frozen ground truth -
+and only that post. The rest of the calibration subset stays pending and the 120-post holdout
+is never read. Before anything is frozen, every scored expectation is checked against the post
+itself (:func:`grounding_problems`): a province, a place, a date or an anchor value that the
+post does not support is refused rather than frozen. A post explicitly flagged as materially
+ambiguous still needs a second independent attested review before it can freeze.
 
 Nothing here calls a provider, and nothing here invents a reviewer.
 """
 import copy
+import json
 from datetime import datetime, timezone
 
 from . import ai_test_set_v5_20261225 as v5
@@ -20,9 +24,25 @@ from .assessment_context_c3_20261225 import ROLE_ORDER
 from .geography_resolution_20261225 import post_provinces, province_row, resolve_place
 
 SHEET_VERSION = "AI_TEST_SET_V5_REVIEW_SHEET_20261225_1"
+DEVELOPER_SHEET_VERSION = "AI_TEST_SET_V5_DEVELOPER_REVIEW_20261225_1"
 FREEZE_VERSION = v5.GROUND_TRUTH_VERSION
 REQUIRED_FIELDS = tuple(v5.ALL_REVIEW_FIELDS)
 ABSENT = ("UNKNOWN", "NONE", "NOT_ASSERTED", "UNDETERMINED", "NOT_APPLICABLE")
+
+# The editable answer template, in the order the nine review areas ask for it. Every field is
+# empty, so a sheet can never be mistaken for a proposed answer: the developer fills it, and
+# the module refuses an untouched template.
+LABEL_ORDER = ("relevance", "violation_screening", "event_anchor_class", "event_anchor_value",
+               "registry_derived_province", "kabupaten_kota",
+               "explicit_geographic_mentions", "geographic_roles",
+               "incident_vs_affected_geography", "dates", "unknown_outcome",
+               "unresolved_ambiguity")
+_STRING_FIELDS = ("relevance", "violation_screening", "event_anchor_class",
+                  "event_anchor_value", "unresolved_ambiguity")
+_LIST_FIELDS = ("explicit_geographic_mentions", "dates")
+EMPTY_LABELS = {field: ("" if field in _STRING_FIELDS
+                        else [] if field in _LIST_FIELDS else {})
+                for field in LABEL_ORDER}
 
 # The nine things a reviewer answers, each mapped to the fields it fills. The order is the
 # order the sheet asks them in: the post's relevance first, the geography last.
@@ -57,7 +77,8 @@ REVIEW_QUESTIONS = (
                  "the conduct itself, otherwise STATEMENT_DATE, EVENT_DATE, HEARING_DATE, "
                  "PUBLICATION_DATE or OTHER_DATE."},
     {"area": 9, "fields": ("unknown_outcome", "unresolved_ambiguity"),
-     "question": "Which fields must stay empty or UNKNOWN, and what does the post leave "
+     "question": "Record the words from the post that support each answer in `evidence`. "
+                 "Which fields must stay empty or UNKNOWN, and what does the post leave "
                  "genuinely open? An ambiguity is recorded, never guessed away."},
 )
 
@@ -100,7 +121,7 @@ def _strings(value):
 def _sheet_row(test):
     snapshot = test.get("snapshot") or {}
     return {"post_key": test.get("key"), "stratum": test.get("stratum"),
-            "source": {"platform": snapshot.get("platform"),
+            "source": {"platform": snapshot.get("platform") or test.get("platform"),
                        "canonical_url": snapshot.get("canonical_url"),
                        "published_at": snapshot.get("published_at"),
                        "author_name": snapshot.get("author_name"),
@@ -127,6 +148,162 @@ def blind_sheet(test, slot):
                             "yourself and did not see the other reviewer's labels or the "
                             "agent's proposal."),
             "agent_proposal_included": False, "other_reviewer_included": False}
+
+
+def developer_sheet(test):
+    """One authorised developer's editable confirmation sheet.
+
+    The complete original post and its source travel with the nine questions. The expected
+    answer is an empty template, so no label is filled or approved for the developer; the
+    agent proposal sits apart under ``reference_proposal`` and is explicitly not a
+    confirmation. ``material_ambiguity`` is the only place a second review can be demanded.
+    """
+    return {"sheet_version": DEVELOPER_SHEET_VERSION,
+            "mode": "SINGLE_DEVELOPER_CONFIRMATION",
+            "confirmation_workflow": v5.REVIEW_WORKFLOW_VERSION,
+            **_sheet_row(test),
+            "sheet_file": "",
+            "reviewer": "",
+            "questions": [{"area": row["area"], "fields": list(row["fields"]),
+                           "question": row["question"]} for row in REVIEW_QUESTIONS],
+            "label_shapes": dict(LABEL_SHAPES),
+            "expected_labels": copy.deepcopy(EMPTY_LABELS),
+            "evidence": {field: "" for field in REQUIRED_FIELDS},
+            "material_ambiguity": {"flagged": False, "reason": ""},
+            "reference_proposal": copy.deepcopy(test.get("proposed_expected") or {}),
+            "reference_proposal_is_confirmation": False,
+            "attestation": ("Confirm with basis HUMAN_DEVELOPER only if you are an authorised "
+                            "developer, you read the whole post yourself, and these labels are "
+                            "your own reading - not the agent's proposal."),
+            "confirmed": False}
+
+
+def developer_markdown(sheet):
+    """The same developer sheet as a readable, fillable document."""
+    source = sheet.get("source") or {}
+    lines = ["# V5 developer confirmation: %s" % sheet.get("post_key"),
+             "",
+             "Workflow: `%s`" % sheet.get("confirmation_workflow"),
+             "Sheet version: `%s`" % sheet.get("sheet_version"),
+             "Reviewer: %s" % (sheet.get("reviewer") or "________________"),
+             "",
+             "## Original post (complete)",
+             "",
+             "> " + (sheet.get("text") or "").replace("\n", "\n> "),
+             "",
+             "Source: %s" % source.get("canonical_url"),
+             "Platform: %s · Published: %s · Author: %s" % (
+                 source.get("platform"), source.get("published_at"),
+                 source.get("author_name")),
+             "Content fingerprint: `%s`" % source.get("content_fingerprint"),
+             "",
+             "## The nine review areas",
+             ""]
+    for row in sheet.get("questions") or []:
+        lines += ["### %d. %s" % (row["area"], ", ".join("`%s`" % field
+                                                        for field in row["fields"])),
+                  "",
+                  row["question"],
+                  ""]
+    lines += ["## Editable expected answer",
+              "",
+              "Fill `expected_labels` in `%s`. Every field must be answered; an empty list, "
+              "object or string is a considered answer, not a blank." % (
+                  sheet.get("sheet_file") or "the JSON sheet"),
+              "",
+              "```json",
+              json.dumps(sheet.get("expected_labels") or {}, ensure_ascii=False, indent=2),
+              "```",
+              ""]
+    lines += ["## Evidence",
+              "",
+              "Record the words from the post that support each field in `evidence` (JSON).",
+              ""]
+    lines += ["## Material ambiguity",
+              "",
+              "Leave `flagged` false when the post is unambiguous. Set it true and give a "
+              "reason when the expected answer depends on a reading the post does not settle; "
+              "a flagged post needs a second independent review before it can freeze.",
+              ""]
+    lines += ["## Agent proposal (reference only - never a confirmation)",
+              "",
+              "```json",
+              json.dumps(sheet.get("reference_proposal") or {}, ensure_ascii=False, indent=2),
+              "```",
+              ""]
+    lines += ["## Attestation", "", sheet.get("attestation") or "", ""]
+    lines += ["## Confirm and freeze",
+              "",
+              "```",
+              "python scripts/prepare_v5_review.py --confirm \"<this JSON file>\" "
+              "--confirmed-by \"<your name>\"",
+              "```",
+              ""]
+    return "\n".join(lines)
+
+
+def confirm_developer_review(test, sheet, reviewer=None, reviewed_at=None):
+    """Record one developer's confirmation from a filled sheet, and flag ambiguity if asked.
+
+    The sheet must be for this post, its answer must be filled and use the engine's
+    vocabulary, and a material-ambiguity flag must carry a reason. The confirmation is
+    recorded with the reviewer's name, their evidence and the append-only history; nothing is
+    approved on their behalf.
+    """
+    if not isinstance(sheet, dict):
+        raise ValueError("a developer review sheet is required")
+    if sheet.get("mode") != "SINGLE_DEVELOPER_CONFIRMATION":
+        raise ValueError("not a single-developer review sheet")
+    if str(sheet.get("post_key")) != str(test.get("key")):
+        raise ValueError("the sheet is for %s, not %s"
+                         % (sheet.get("post_key"), test.get("key")))
+    if sheet.get("reference_proposal_is_confirmation"):
+        raise ValueError("an agent proposal can never be a confirmation")
+    labels = sheet.get("expected_labels")
+    if not isinstance(labels, dict):
+        raise ValueError("the sheet has no expected_labels")
+    if all(not value for value in labels.values()):
+        raise ValueError("the expected answer is still empty; a developer must fill it")
+    v5.validate_labels(labels)
+    name = str(reviewer or sheet.get("reviewer") or "").strip()
+    if not name:
+        raise ValueError("a confirmation needs the developer's name")
+    ambiguity = sheet.get("material_ambiguity") or {}
+    flagged = bool(ambiguity.get("flagged"))
+    reason = str(ambiguity.get("reason") or "").strip()
+    if flagged and not reason:
+        raise ValueError("a material-ambiguity flag needs a reason")
+    updated = v5.record_developer_confirmation(
+        test, name, labels, reviewed_at=reviewed_at, basis="HUMAN_DEVELOPER",
+        evidence=sheet.get("evidence") or {},
+        ambiguity=labels.get("unresolved_ambiguity") or "",
+        agent_proposal_seen=bool(sheet.get("reference_proposal")))
+    if flagged:
+        updated = v5.flag_material_ambiguity(updated, name, reason, flagged_at=reviewed_at)
+    return updated
+
+
+def record_sheet_review(test, sheet, reviewer, slot, reviewed_at=None):
+    """Record an optional independent review from a filled blind sheet."""
+    if not isinstance(sheet, dict):
+        raise ValueError("a reviewer sheet is required")
+    if str(sheet.get("post_key")) != str(test.get("key")):
+        raise ValueError("the sheet is for %s, not %s"
+                         % (sheet.get("post_key"), test.get("key")))
+    if str(sheet.get("reviewer_slot") or slot) != str(slot):
+        raise ValueError("the sheet is for reviewer %s, not %s"
+                         % (sheet.get("reviewer_slot"), slot))
+    labels = sheet.get("labels")
+    if not isinstance(labels, dict):
+        raise ValueError("the sheet has no labels")
+    if all(not value for value in labels.values()):
+        raise ValueError("the reviewer's labels are still empty")
+    v5.validate_labels(labels)
+    name = str(reviewer or sheet.get("reviewer") or "").strip()
+    if not name:
+        raise ValueError("a review needs the reviewer's name")
+    return v5.record_review(test, slot, name, labels, reviewed_at=reviewed_at,
+                            basis="HUMAN_INDEPENDENT")
 
 
 def _province_claims(label, post):
@@ -201,24 +378,46 @@ def _post_index(dataset, key):
 
 
 def post_confirmation_problems(test):
-    """Every reason this one post cannot be frozen yet. Review state only, no grounding."""
+    """Every reason this one post cannot be frozen yet. Review state only, no grounding.
+
+    One attested developer confirmation is enough. A post explicitly flagged as materially
+    ambiguous still needs one independent attested reviewer in addition to the developer, and
+    any open disagreement on it must be adjudicated. Every required field must resolve to a
+    confirmed value.
+    """
     review = test.get("human_review") or {}
     problems = []
-    rows = {str(row.get("slot")): row for row in review.get("reviewers") or []
-            if isinstance(row, dict)}
-    for slot in v5.REVIEWER_SLOTS:
-        row = rows.get(slot) or {}
-        if not str(row.get("reviewer") or "").strip() or not row.get("labels"):
-            problems.append("reviewer %s has not recorded labels" % slot)
-        elif row.get("basis") not in v5.CONFIRMATION_BASES:
-            problems.append("reviewer %s is not an attested independent human review" % slot)
-    names = {str((rows.get(slot) or {}).get("reviewer") or "").strip().lower()
-             for slot in v5.REVIEWER_SLOTS}
-    if len(names) < len(v5.REVIEWER_SLOTS):
-        problems.append("the two reviewers must be different people")
+    developer = v5.developer_confirmation(review)
+    if developer is None and v5.latest_developer_confirmation(review) is not None:
+        problems.append("the developer confirmation is not an attested human confirmation")
+    if developer is not None:
+        missing = [field for field in REQUIRED_FIELDS
+                   if field not in (developer.get("labels") or {})]
+        if missing:
+            problems.append("developer confirmation is missing %s" % ", ".join(missing))
+    flags = v5.open_material_ambiguity(review)
+    if flags and not v5.second_review_satisfied(review):
+        problems.append("material ambiguity flagged by %s requires a second independent review"
+                        % (flags[0].get("flagged_by") or "a reviewer"))
+    if developer is None:
+        rows = {str(row.get("slot")): row for row in review.get("reviewers") or []
+                if isinstance(row, dict)}
+        for slot in v5.REVIEWER_SLOTS:
+            row = rows.get(slot) or {}
+            if not str(row.get("reviewer") or "").strip() or not row.get("labels"):
+                problems.append("reviewer %s has not recorded labels" % slot)
+            elif row.get("basis") not in v5.CONFIRMATION_BASES:
+                problems.append("reviewer %s is not an attested independent human review"
+                                % slot)
+        names = {str((rows.get(slot) or {}).get("reviewer") or "").strip().lower()
+                 for slot in v5.REVIEWER_SLOTS}
+        if all(names) and len(names) < len(v5.REVIEWER_SLOTS):
+            problems.append("the two reviewers must be different people")
     settled = {str(row.get("field")) for row in review.get("adjudications") or []}
     for row in review.get("disagreements") or []:
         if str(row.get("field")) not in settled:
+            if developer is not None and not flags:
+                continue
             problems.append("open disagreement on %s" % row.get("field"))
     for field in REQUIRED_FIELDS:
         if v5.confirmed_value(test, field) is None:
@@ -337,17 +536,45 @@ def freeze_post(dataset, key, frozen_at=None):
                         if value is not None}
     test["scored_expectations"] = scored_view(test)
     review = test.get("human_review") or {}
+    developer = v5.developer_confirmation(review)
+    second = v5.second_review_satisfied(review)
+    bases, reviewers = [], []
+    if developer is not None:
+        bases.append(developer.get("basis"))
+        reviewers.append(developer.get("reviewer"))
+        if second:
+            for slot in v5.REVIEWER_SLOTS:
+                row = next((item for item in review.get("reviewers") or []
+                            if str(item.get("slot")) == slot), {})
+                bases.append(row.get("basis"))
+                reviewers.append(row.get("reviewer"))
+        source = ("SINGLE_DEVELOPER_WITH_SECOND_REVIEW" if second
+                  else "SINGLE_DEVELOPER_CONFIRMATION")
+    else:
+        for slot in v5.REVIEWER_SLOTS:
+            row = next((item for item in review.get("reviewers") or []
+                        if str(item.get("slot")) == slot), {})
+            bases.append(row.get("basis"))
+            reviewers.append(row.get("reviewer"))
+        source = "TWO_INDEPENDENT_HUMAN_REVIEWERS"
+    flags = v5.material_ambiguity_flags(review)
     test["ground_truth"] = {
         "status": "FROZEN", "version": FREEZE_VERSION,
         "frozen_at": frozen_at or datetime.now(timezone.utc).isoformat(),
-        "source": "TWO_INDEPENDENT_HUMAN_REVIEWERS",
-        "reviewer_basis": list(v5.CONFIRMATION_BASES),
+        "source": source,
+        "confirmation_workflow": v5.REVIEW_WORKFLOW_VERSION,
+        "reviewer_basis": sorted({base for base in bases if base}),
         "post_key": str(key),
-        "reviewers": [row.get("reviewer") for row in review.get("reviewers") or []],
+        "reviewers": list(dict.fromkeys(name for name in reviewers
+                                        if str(name or "").strip())),
         "fields": sorted(confirmed),
         "adjudications": len(review.get("adjudications") or []),
+        "material_ambiguity": {"flagged": bool(flags), "second_review": second,
+                               "reasons": [row.get("reason") for row in flags]},
+        "evidence": copy.deepcopy((developer or {}).get("evidence") or {}),
         "grounding": {"checked": sorted(checks_for_grounding(confirmed)), "problems": []},
-        "note": ("Confirmed by two independent human reviewers and frozen before any paid "
+        "note": ("Confirmed by an authorised developer, or by two independent reviewers where "
+                 "the post was flagged materially ambiguous, and frozen before any paid "
                  "evaluation. A model proposal is never a confirmation."),
     }
     return out

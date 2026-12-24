@@ -2,7 +2,8 @@
   "dataset_id": "BAWASLU_AI_TEST_SET_V5",
   "version": 5,
   "created_at": "2026-12-25",
-  "status": "PROPOSED_AWAITING_TWO_HUMAN_REVIEWERS",
+  "status": "PROPOSED_AWAITING_DEVELOPER_CONFIRMATION",
+  "review_workflow_version": "AI_TEST_SET_V5_DEVELOPER_CONFIRMATION_20261225_1",
   "contract": "LAYER1_20261225_COMPACT_4",
   "context": "PHASE1_CONTEXT_20261225_C3",
   "prompt_version": "LAYER1_PROMPT_20261225_7",
@@ -10,8 +11,8 @@
   "scorer": "AI_TEST_SET_SCORER_20261223_2",
   "geography_metric": "AI_TEST_SET_GEOGRAPHY_20261225_1",
   "target_size": 150,
-  "ground_truth_status": "AWAITING_TWO_HUMAN_REVIEWERS",
-  "review_rule": "Two independent human reviewers label every post. Each reviewer works from the post text and its source evidence only, never from the other reviewer's labels and never from the agent proposal. A disagreement is recorded with both values and the agent's proposal; it is never resolved by the pipeline.",
+  "ground_truth_status": "AWAITING_DEVELOPER_CONFIRMATION",
+  "review_rule": "One authorised developer confirms each post's expected assessment from the complete original post and its source evidence. Additional independent review is optional, except for a post explicitly flagged as materially ambiguous. Two independent human reviewers label a flagged post, each from the post text and its source evidence only, never from the other reviewer's labels and never from the agent proposal. A disagreement is recorded with both values and the agent's proposal; it is never resolved by the pipeline. A model proposal is never a confirmation.",
   "purpose": "Independent geographic-reference validation on posts the engine has never been scored on. Each post carries its source evidence, an agent geography proposal that stays a proposal until both reviewers confirm it, and a disagreement record that keeps every reviewer and agent value.",
   "selection": "Drawn from the existing development corpus (Social Listening and Candidate Listening results), never from V1-V4. A post whose content fingerprint matches a V1-V4 post is refused, and so is a near-duplicate: text normalised to lower-case words with URLs, mentions and hashtags removed, compared at 0.90 similarity against every V1-V4 post and against every post already selected. Strata are disjoint and assigned by the post's own text, in the order listed below, so a post that qualifies for several is counted once under the case it tests most specifically.",
   "strata": [
@@ -72,8 +73,8 @@
     "paid_ai_evaluator": false,
     "phase2": "disabled",
     "deployment": "none",
-    "authorization": "No paid assessment may run until both reviewers have labelled every post and every disagreement carries a recorded resolution."
+    "authorization": "No paid assessment may run until every post has an attested developer confirmation, every materially ambiguous post has its second independent review, and every disagreement carries a recorded resolution."
   },
-  "note": "Prepared, not reviewed and not run. The dataset file holds the 150 selected posts with their source evidence and an offline agent geography proposal; both human review slots are empty. A run is refused while any post is unreviewed or any disagreement is open.",
+  "note": "Prepared, not reviewed and not run. The dataset file holds the 150 selected posts with their source evidence and an offline agent geography proposal; no developer confirmation or reviewer slot is filled. A run is refused while any post lacks an attested confirmation, a materially ambiguous post lacks its second review, or any disagreement is open.",
   "tests": []
 }

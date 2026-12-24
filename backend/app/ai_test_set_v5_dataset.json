@@ -5,7 +5,8 @@
  "seed": 5,
  "similarity_threshold": 0.9,
  "built_at": "2026-12-24",
- "status": "PROPOSED_AWAITING_TWO_HUMAN_REVIEWERS",
+ "status": "PROPOSED_AWAITING_DEVELOPER_CONFIRMATION",
+ "review_workflow_version": "AI_TEST_SET_V5_DEVELOPER_CONFIRMATION_20261225_1",
  "selection": {
   "corpus_posts": 7375,
   "excluded_seen_fingerprint": 26,

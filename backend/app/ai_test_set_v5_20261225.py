@@ -1,16 +1,22 @@
-"""V5 evaluation preparation: stratified sampling, two-reviewer labelling and reporting.
+"""V5 evaluation preparation: stratified sampling, human confirmation and reporting.
 
-This module prepares the V5 unseen-post dataset and its review workflow. It never invents a
-post, never calls a provider and never runs the benchmark: it samples a human-supplied pool,
-refuses a dataset that is not fully evidenced or not reviewed by two independent people, and
-keeps every disagreement - between the two reviewers and against the agent proposal -
+This module prepares the V5 unseen-post dataset and its confirmation workflow. It never
+invents a post, never calls a provider and never runs the benchmark: it samples a
+human-supplied pool, refuses a dataset that is not fully evidenced or not confirmed by a
+human, and keeps every disagreement - between reviewers and against the agent proposal -
 instead of resolving it silently.
 
-Two independent reviewers are required, not one. Each slot is filled on its own, from the
-post text and its source evidence; the module compares the two label sets only after both
-are recorded, and turns every difference into a disagreement row that keeps both values and
-the agent's proposal. A disagreement is never resolved by the pipeline: an adjudication is a
-separate, attributed record.
+One authorised developer confirms a post's expected answer. The confirmation keeps the
+reviewer's identity, the evidence they quoted, a fingerprint of the label set and its place
+in an append-only history, and it is only accepted with an explicit human attestation. An
+independent second review stays optional, except for a post explicitly flagged as materially
+ambiguous, which still needs two different attested people. A model proposal is never a
+confirmation.
+
+The older two-reviewer record is unchanged and still freezes: a post with two independent
+attested reviewers agrees exactly as before. Where both a developer confirmation and reviewer
+records exist, the developer's confirmation is the expected answer and the reviewer records
+remain as audit history.
 
 The metrics themselves live in :mod:`ai_test_set_geography_20261225` and are versioned apart
 from the seven general assessment dimensions, so province performance is never folded into
@@ -25,8 +31,12 @@ from pathlib import Path
 
 DATASET_ID = "BAWASLU_AI_TEST_SET_V5"
 SPEC_VERSION = "AI_TEST_SET_V5_SPEC_20261225_2"
+# The confirmation rule is versioned apart from the dataset selection, so a workflow change
+# never rewrites what the 150 posts were sampled under.
+REVIEW_WORKFLOW_VERSION = "AI_TEST_SET_V5_DEVELOPER_CONFIRMATION_20261225_1"
 TARGET_SIZE = 150
-REVIEW_STATUSES = ("PENDING", "AGREED", "DISAGREEMENT")
+REVIEW_STATUSES = ("PENDING", "AGREED", "DISAGREEMENT", "CONFIRMED",
+                   "SECOND_REVIEW_REQUIRED")
 REVIEWER_SLOTS = ("A", "B")
 
 # The 30/120 split: a calibration subset the reviewers work through, and an untouched
@@ -38,6 +48,17 @@ HOLDOUT_SIZE = 120
 # model proposal is never one of these bases: only an attested human review is.
 GROUND_TRUTH_VERSION = "AI_TEST_SET_V5_GROUND_TRUTH_20261225_1"
 CONFIRMATION_BASES = ("HUMAN_INDEPENDENT",)
+DEVELOPER_CONFIRMATION_BASES = ("HUMAN_DEVELOPER",)
+CONFIRMATION_SOURCES = ("SINGLE_DEVELOPER_CONFIRMATION", "MIXED_HUMAN_CONFIRMATION",
+                        "TWO_INDEPENDENT_HUMAN_REVIEWERS")
+
+# The closed vocabularies a confirmed label must use. They mirror the C4 engine's own lists
+# (asserted by test), so a confirmation cannot invent a class the engine can never return.
+RELEVANCE_VALUES = ("RELEVANT", "IRRELEVANT", "UNDETERMINED")
+VIOLATION_SCREENING_VALUES = ("POSSIBLE", "NEEDS_CONTEXT", "NONE")
+EVENT_ANCHOR_CLASSES = ("PROPOSED_ELECTORAL_ACTION", "FORMAL_ELECTORAL_ADMIN_EVENT",
+                        "NAMED_ELECTORAL_EVENT_REFERENCE", "REPORTED_ALLEGED_CONDUCT",
+                        "NO_QUALIFYING_SUBSTANTIVE_EVENT")
 
 
 def load_spec(path=None):
@@ -197,10 +218,11 @@ def _geography_proposal(test):
 # --- review ------------------------------------------------------------------------------
 
 def blank_review():
-    """An unfilled two-reviewer record: two independent slots, nothing recorded yet."""
+    """An unfilled record: two optional reviewer slots and an empty developer history."""
     return {"status": "PENDING",
             "reviewers": [{"slot": slot, "reviewer": "", "status": "PENDING",
                            "labels": {}, "reviewed_at": None} for slot in REVIEWER_SLOTS],
+            "developer_confirmations": [], "material_ambiguity_flags": [],
             "disagreements": [], "adjudications": []}
 
 
@@ -217,6 +239,97 @@ def _slots(review):
         ordered.append(row)
     review["reviewers"] = ordered
     return ordered
+
+
+def developer_confirmations(review):
+    """Every developer confirmation recorded on a post, oldest first. Append only."""
+    rows = (review or {}).get("developer_confirmations")
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def latest_developer_confirmation(review):
+    """The confirmation that currently stands, or ``None`` when nobody confirmed."""
+    rows = developer_confirmations(review)
+    return rows[-1] if rows else None
+
+
+def material_ambiguity_flags(review):
+    """Every material-ambiguity flag recorded on a post, oldest first."""
+    rows = (review or {}).get("material_ambiguity_flags")
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def open_material_ambiguity(review):
+    """Flags that have not been closed by an explicit resolution record."""
+    return [row for row in material_ambiguity_flags(review) if not row.get("resolved")]
+
+
+def _attested_reviewer(row):
+    return (bool(str(row.get("reviewer") or "").strip()) and bool(row.get("labels"))
+            and row.get("basis") in CONFIRMATION_BASES)
+
+
+def second_review_satisfied(review):
+    """An independent attested review exists, beyond the developer who confirmed the post.
+
+    Without a developer confirmation this is the old rule: two different attested reviewers.
+    With one, a single attested reviewer whose name differs from the developer's is enough,
+    so a materially ambiguous post gets one genuinely independent second reading rather than
+    a second signature from the same person.
+    """
+    rows = {str(row.get("slot")): row for row in (review or {}).get("reviewers") or []
+            if isinstance(row, dict)}
+    developer = developer_confirmation(review)
+    if developer is not None:
+        name = str(developer.get("reviewer") or "").strip().lower()
+        return any(_attested_reviewer(row)
+                   and str(row.get("reviewer") or "").strip().lower() != name
+                   for row in rows.values())
+    first, second = rows.get("A") or {}, rows.get("B") or {}
+    if not (_attested_reviewer(first) and _attested_reviewer(second)):
+        return False
+    return (str(first.get("reviewer")).strip().lower()
+            != str(second.get("reviewer")).strip().lower())
+
+
+def second_review_required(review):
+    """A material ambiguity still needs its second independent review."""
+    return bool(open_material_ambiguity(review)) and not second_review_satisfied(review)
+
+
+def validate_labels(labels):
+    """A complete, closed-vocabulary label set. Returns it unchanged; raises otherwise.
+
+    Every review field must be answered, even when the answer is empty (``[]``, ``{}`` or
+    ``""``), so a missing field is never mistaken for a considered "nothing here". Enum fields
+    must use the engine's own vocabulary.
+    """
+    if not isinstance(labels, dict) or not labels:
+        raise ValueError("a confirmation needs a label for every review field")
+    missing = [field for field in ALL_REVIEW_FIELDS if field not in labels]
+    if missing:
+        raise ValueError("the confirmation is incomplete: missing %s" % ", ".join(missing))
+    unknown = sorted(set(labels) - set(ALL_REVIEW_FIELDS))
+    if unknown:
+        raise ValueError("unknown review fields: %s" % ", ".join(unknown))
+    enums = {"relevance": RELEVANCE_VALUES,
+             "violation_screening": VIOLATION_SCREENING_VALUES,
+             "event_anchor_class": EVENT_ANCHOR_CLASSES}
+    for field, allowed in enums.items():
+        value = str(labels.get(field) or "").strip()
+        if value not in allowed:
+            raise ValueError("%s must be one of %s" % (field, ", ".join(allowed)))
+    for field in ("explicit_geographic_mentions", "dates"):
+        if not isinstance(labels.get(field), list):
+            raise ValueError("%s must be a list" % field)
+    for field in ("registry_derived_province", "kabupaten_kota", "geographic_roles",
+                  "incident_vs_affected_geography", "unknown_outcome"):
+        if not isinstance(labels.get(field), dict):
+            raise ValueError("%s must be an object" % field)
+    for field in ("event_anchor_value", "unresolved_ambiguity"):
+        if not isinstance(labels.get(field), str):
+            raise ValueError("%s must be a string" % field)
+    return labels
 
 
 def _normalised(value):
@@ -239,11 +352,28 @@ def _disagreement_key(field, left, right):
             json.dumps(_normalised(right), sort_keys=True, ensure_ascii=False))
 
 
+def _proposal_geography(test):
+    """The agent's geography proposal, when it has one. Never treated as a label."""
+    proposed = (test.get("proposed_expected") or {}).get("geography")
+    return proposed if isinstance(proposed, dict) else None
+
+
 def _refresh_status(review, agent_labels=None):
-    """Recompute the record's status from the two slots. Never merges their labels."""
+    """Recompute the record's status from the confirmation and the two slots.
+
+    A developer confirmation is the expected answer, so it sets ``CONFIRMED`` even while the
+    optional reviewer slots stay empty. It drops to ``SECOND_REVIEW_REQUIRED`` only while a
+    material ambiguity is open. The two-reviewer statuses are unchanged when no developer
+    confirmation exists.
+    """
     first, second = _slots(review)
+    confirmed = developer_confirmation(review)
     if not (_recorded(first) and _recorded(second)):
-        review["status"] = "PENDING"
+        if confirmed:
+            review["status"] = ("SECOND_REVIEW_REQUIRED" if second_review_required(review)
+                                else "CONFIRMED")
+        else:
+            review["status"] = "PENDING"
         return review
     left, right = first.get("labels") or {}, second.get("labels") or {}
     differing = sorted({key for key in set(left) | set(right)
@@ -262,7 +392,11 @@ def _refresh_status(review, agent_labels=None):
              "reviewer_b": second.get("reviewer"), "reviewer_b_value": right.get(field),
              "agent_value": (agent_labels or {}).get(field),
              "note": "Reviewers recorded different values for this field."})
-    review["status"] = "DISAGREEMENT" if review.get("disagreements") else "AGREED"
+    if confirmed:
+        review["status"] = ("SECOND_REVIEW_REQUIRED" if second_review_required(review)
+                            else "CONFIRMED")
+    else:
+        review["status"] = "DISAGREEMENT" if review.get("disagreements") else "AGREED"
     return review
 
 
@@ -295,10 +429,71 @@ def record_review(test, slot, reviewer, labels, reviewed_at=None, basis="UNATTES
     if (str(first.get("reviewer") or "").strip() and str(second.get("reviewer") or "").strip()
             and first["reviewer"].strip().lower() == second["reviewer"].strip().lower()):
         raise ValueError("the two reviewers must be different people")
-    agent = ((updated.get("proposed_expected") or {}).get("geography")
-             if isinstance((updated.get("proposed_expected") or {}).get("geography"), dict)
-             else None)
-    _refresh_status(review, agent)
+    _refresh_status(review, _proposal_geography(updated))
+    return updated
+
+
+def record_developer_confirmation(test, reviewer, labels, reviewed_at=None,
+                                  basis="HUMAN_DEVELOPER", evidence=None,
+                                  ambiguity="", agent_proposal_seen=False):
+    """Record one authorised developer's complete confirmation. Append only.
+
+    The confirmation is the post's expected answer. It keeps the reviewer's identity, the
+    evidence they recorded, a fingerprint of the label set and its sequence in an append-only
+    history, so a later revision supersedes an earlier one without erasing it.
+
+    Only an explicit human attestation (``HUMAN_DEVELOPER``) is accepted: the agent's
+    proposal is never a confirmation, and the module never fills a label itself. ``evidence``
+    is stored verbatim; ``ambiguity`` is the reviewer's own note about what the post leaves
+    open, and is not the same as a material-ambiguity flag (:func:`flag_material_ambiguity`).
+    """
+    if not str(reviewer or "").strip():
+        raise ValueError("a confirmation needs a reviewer")
+    if str(basis) not in DEVELOPER_CONFIRMATION_BASES:
+        raise ValueError("a developer confirmation must be attested as %s"
+                         % ", ".join(DEVELOPER_CONFIRMATION_BASES))
+    validate_labels(labels)
+    updated = copy.deepcopy(test)
+    review = updated.setdefault("human_review", blank_review())
+    history = developer_confirmations(review)
+    previous = history[-1] if history else None
+    record = {
+        "sequence": len(history) + 1,
+        "reviewer": str(reviewer).strip(),
+        "at": reviewed_at or datetime.now(timezone.utc).isoformat(),
+        "basis": str(basis),
+        "labels": copy.deepcopy(labels),
+        "evidence": copy.deepcopy(evidence) if isinstance(evidence, dict) else {},
+        "ambiguity": str(ambiguity or ""),
+        "agent_proposal_seen": bool(agent_proposal_seen),
+        "labels_fingerprint": _hash(json.dumps(labels, sort_keys=True, ensure_ascii=False)),
+        "supersedes": (previous or {}).get("labels_fingerprint") if previous else None,
+    }
+    review.setdefault("developer_confirmations", []).append(record)
+    review["developer_confirmation"] = copy.deepcopy(record)
+    _slots(review)
+    _refresh_status(review, _proposal_geography(updated))
+    return updated
+
+
+def flag_material_ambiguity(test, flagged_by, reason, flagged_at=None):
+    """Flag a post whose expected answer is materially ambiguous. Append only.
+
+    A flagged post still needs a second independent attested review before it can freeze; an
+    ordinary post does not. The flag is never removed or rewritten by the pipeline, and a
+    developer cannot close it by confirming the same post again.
+    """
+    if not str(flagged_by or "").strip():
+        raise ValueError("a material-ambiguity flag needs the person who raised it")
+    if not str(reason or "").strip():
+        raise ValueError("a material-ambiguity flag needs a reason")
+    updated = copy.deepcopy(test)
+    review = updated.setdefault("human_review", blank_review())
+    review.setdefault("material_ambiguity_flags", []).append(
+        {"flagged_by": str(flagged_by).strip(), "reason": str(reason).strip(),
+         "at": flagged_at or datetime.now(timezone.utc).isoformat(), "resolved": False})
+    _slots(review)
+    _refresh_status(review, _proposal_geography(updated))
     return updated
 
 
@@ -387,9 +582,10 @@ def validate_dataset(dataset, spec=None, exclude_fingerprints=()):
             bad(path, "missing content_fingerprint source evidence")
         elif fingerprint in excluded:
             bad(path, "post repeats a V1-V4 fingerprint")
-        frozen = str((dataset.get("ground_truth") or {}).get("status") or "") == "FROZEN"
+        frozen = (str((dataset.get("ground_truth") or {}).get("status") or "") == "FROZEN"
+                  or str((test.get("ground_truth") or {}).get("status") or "") == "FROZEN")
         if test.get("expected") and not frozen:
-            bad(path, "expected must stay empty until both reviewers confirm it")
+            bad(path, "expected must stay empty until the post is confirmed")
         if frozen:
             for field, value in (test.get("expected") or {}).items():
                 if _normalised(confirmed_value(test, field)) != _normalised(value):
@@ -413,42 +609,68 @@ def validate_dataset(dataset, spec=None, exclude_fingerprints=()):
     return problems
 
 
-def review_problems(dataset):
-    """What still blocks a paid V5 run: the two-reviewer gate.
+def developer_confirmation(review):
+    """The developer confirmation that may be frozen, or ``None`` when none is attested."""
+    latest = latest_developer_confirmation(review)
+    if latest and latest.get("basis") in DEVELOPER_CONFIRMATION_BASES:
+        return latest
+    return None
 
-    Both reviewers must have labelled every post, and every disagreement must carry an
-    adjudication. The pipeline never fills either on its own.
+
+def review_problems(dataset):
+    """What still blocks a paid V5 run: the confirmation gate.
+
+    One attested developer confirmation settles a post. Only a post explicitly flagged as
+    materially ambiguous still needs two different attested reviewers, and every open
+    disagreement on such a post must carry an adjudication. The pipeline never fills either
+    on its own.
     """
     problems = []
     for index, test in enumerate(dataset.get("tests") or []):
         path = "tests[%d]" % index
         review = test.get("human_review") or {}
-        rows = [row for row in review.get("reviewers") or [] if isinstance(row, dict)]
-        filled = [row for row in rows
-                  if str(row.get("reviewer") or "").strip() and row.get("labels")]
-        if len(filled) < len(REVIEWER_SLOTS):
-            missing = [slot for slot in REVIEWER_SLOTS
-                       if slot not in {str(row.get("slot")) for row in filled}]
+        developer = developer_confirmation(review)
+        needs_second = bool(open_material_ambiguity(review))
+        if developer is None:
+            rows = [row for row in review.get("reviewers") or [] if isinstance(row, dict)]
+            filled = [row for row in rows
+                      if str(row.get("reviewer") or "").strip() and row.get("labels")]
+            if len(filled) < len(REVIEWER_SLOTS):
+                missing = [slot for slot in REVIEWER_SLOTS
+                           if slot not in {str(row.get("slot")) for row in filled}]
+                problems.append({"path": path,
+                                 "problem": "awaiting reviewer %s" % ", ".join(missing)})
+            names = {str(row.get("reviewer") or "").strip().lower() for row in filled}
+            if len(filled) == len(REVIEWER_SLOTS) and len(names) < len(REVIEWER_SLOTS):
+                problems.append({"path": path,
+                                 "problem": "the two reviewers are the same person"})
+        elif needs_second and not second_review_satisfied(review):
+            flags = open_material_ambiguity(review)
             problems.append({"path": path,
-                             "problem": "awaiting reviewer %s" % ", ".join(missing)})
-        names = {str(row.get("reviewer") or "").strip().lower() for row in filled}
-        if len(filled) == len(REVIEWER_SLOTS) and len(names) < len(REVIEWER_SLOTS):
-            problems.append({"path": path, "problem": "the two reviewers are the same person"})
+                             "problem": "material ambiguity flagged by %s requires a second "
+                                        "independent review"
+                                        % (flags[0].get("flagged_by") or "a reviewer")})
         settled = {str(row.get("field")) for row in review.get("adjudications") or []}
         for row in review.get("disagreements") or []:
             if str(row.get("field")) not in settled:
+                if developer is not None and not needs_second:
+                    continue
                 problems.append({"path": path,
                                  "problem": "open disagreement on %s" % row.get("field")})
     return problems
 
 
 def confirmed_value(test, field):
-    """The confirmed value for one field: what both reviewers agreed, or the adjudication.
+    """The confirmed value for one field, or ``None`` when nothing confirms it.
 
-    A field only one reviewer labelled, or two reviewers labelled differently and nobody
-    adjudicated, is not confirmed and comes back ``None``.
+    The latest developer confirmation wins. Without one, an adjudication settles the field,
+    and otherwise both reviewers must have recorded the same value. A field only one reviewer
+    labelled, or two reviewers labelled differently and nobody adjudicated, is not confirmed.
     """
     review = test.get("human_review") or {}
+    developer = developer_confirmation(review)
+    if developer and field in (developer.get("labels") or {}):
+        return developer["labels"][field]
     for row in review.get("adjudications") or []:
         if str(row.get("field")) == str(field):
             return row.get("resolved_value")
@@ -474,34 +696,81 @@ def unconfirmed_fields(test):
 
 
 def confirmation_problems(dataset):
-    """What still blocks a freeze: an unattested review, or a field nobody confirmed.
+    """What still blocks a freeze: an unattested confirmation, or a field nobody confirmed.
 
-    A review that was recorded but not attested as an independent human reading cannot be
-    frozen as ground truth, and neither can a field only one reviewer filled in.
+    A confirmation recorded without a human attestation cannot be frozen as ground truth, and
+    neither can a field only one optional reviewer filled in. A materially ambiguous post also
+    needs its second independent review before it can freeze.
     """
     problems = list(review_problems(dataset))
     for index, test in enumerate(dataset.get("tests") or []):
         path = "tests[%d]" % index
         review = test.get("human_review") or {}
-        for row in review.get("reviewers") or []:
-            if not (str(row.get("reviewer") or "").strip() and row.get("labels")):
-                continue
-            if row.get("basis") not in CONFIRMATION_BASES:
+        developer = developer_confirmation(review)
+        if developer is None and latest_developer_confirmation(review) is not None:
+            problems.append({"path": path,
+                             "problem": "the developer confirmation is not an attested human "
+                                        "confirmation"})
+        if developer is not None:
+            missing = [field for field in ALL_REVIEW_FIELDS
+                       if field not in (developer.get("labels") or {})]
+            if missing:
                 problems.append({"path": path,
-                                 "problem": "reviewer %s is not an attested independent human "
-                                            "review" % row.get("slot")})
+                                 "problem": "the developer confirmation is missing %s"
+                                            % ", ".join(missing)})
+        needs_second = bool(open_material_ambiguity(review))
+        if developer is None or needs_second:
+            for row in review.get("reviewers") or []:
+                if not (str(row.get("reviewer") or "").strip() and row.get("labels")):
+                    continue
+                if row.get("basis") not in CONFIRMATION_BASES:
+                    problems.append({"path": path,
+                                     "problem": "reviewer %s is not an attested independent "
+                                                "human review" % row.get("slot")})
         for field in unconfirmed_fields(test):
             problems.append({"path": path, "problem": "field %s is not confirmed" % field})
     return problems
 
 
-def freeze_ground_truth(dataset, frozen_at=None, spec=None, exclude_fingerprints=()):
-    """Freeze the confirmed two-reviewer ground truth. Refuses anything less.
+def _confirmation_source(dataset):
+    """How the dataset's expected answers were confirmed, in one word."""
+    developer = reviewers = 0
+    for test in dataset.get("tests") or []:
+        review = test.get("human_review") or {}
+        if developer_confirmation(review):
+            developer += 1
+        else:
+            reviewers += 1
+    if developer and reviewers:
+        return "MIXED_HUMAN_CONFIRMATION"
+    if developer:
+        return "SINGLE_DEVELOPER_CONFIRMATION"
+    return "TWO_INDEPENDENT_HUMAN_REVIEWERS"
 
-    Every post must be structurally sound, reviewed by two different attested people, have
-    every disagreement adjudicated, and have no field left unconfirmed. The frozen copy
-    carries its own version, the reviewers' basis, the 30/120 split and a timestamp; the
-    input dataset is not mutated.
+
+def _confirmation_bases(dataset):
+    """The attestation bases that actually produced this dataset's expected answers."""
+    bases = set()
+    for test in dataset.get("tests") or []:
+        review = test.get("human_review") or {}
+        developer = developer_confirmation(review)
+        if developer is not None:
+            bases.add(developer.get("basis"))
+            continue
+        for row in review.get("reviewers") or []:
+            if isinstance(row, dict) and str(row.get("reviewer") or "").strip() and row.get("labels"):
+                bases.add(row.get("basis"))
+    return sorted(base for base in bases if base)
+
+
+def freeze_ground_truth(dataset, frozen_at=None, spec=None, exclude_fingerprints=()):
+    """Freeze the confirmed human ground truth. Refuses anything less.
+
+    Every post must be structurally sound and confirmed by an attested human: one developer
+    confirmation, or two independent reviewers where the post was flagged materially
+    ambiguous. Every disagreement must be adjudicated and no field may be left unconfirmed.
+    The frozen copy carries its own version, how it was confirmed, the 30/120 split and a
+    timestamp; the input dataset is not mutated.
     """
     problems = validate_dataset(dataset, spec, exclude_fingerprints)
     problems += confirmation_problems(dataset)
@@ -516,6 +785,9 @@ def freeze_ground_truth(dataset, frozen_at=None, spec=None, exclude_fingerprints
         for row in (test.get("human_review") or {}).get("reviewers") or []:
             if isinstance(row, dict):
                 labelled |= set((row.get("labels") or {}).keys())
+        developer = developer_confirmation(test.get("human_review") or {})
+        if developer is not None:
+            labelled |= set((developer.get("labels") or {}).keys())
         for field in list(ALL_REVIEW_FIELDS) + sorted(labelled - set(ALL_REVIEW_FIELDS)):
             value = confirmed_value(test, field)
             if value is not None:
@@ -523,16 +795,19 @@ def freeze_ground_truth(dataset, frozen_at=None, spec=None, exclude_fingerprints
                 fields.add(field)
         test["expected"] = expected
     split_row = split(out, CALIBRATION_SIZE, 0, spec)
+    source = _confirmation_source(out)
     out["ground_truth"] = {
         "status": "FROZEN", "version": GROUND_TRUTH_VERSION,
         "frozen_at": frozen_at or datetime.now(timezone.utc).isoformat(),
-        "source": "TWO_INDEPENDENT_HUMAN_REVIEWERS",
-        "reviewer_basis": list(CONFIRMATION_BASES),
+        "source": source,
+        "confirmation_workflow": REVIEW_WORKFLOW_VERSION,
+        "reviewer_basis": _confirmation_bases(out),
         "posts": len(out["tests"]),
         "calibration": split_row["calibration"],
         "holdout": split_row["holdout"],
         "fields": sorted(fields),
-        "note": ("Confirmed by two independent human reviewers and frozen before any paid "
+        "note": ("Confirmed by an authorised developer, or by two independent reviewers where "
+                 "a post was flagged materially ambiguous, and frozen before any paid "
                  "evaluation. A model proposal is never a confirmation."),
     }
     return out
@@ -546,12 +821,14 @@ def ready_to_run(dataset, spec=None, exclude_fingerprints=()):
 
 
 def summary(dataset):
-    """Coverage of a V5 dataset: posts, strata, review progress and disagreements."""
+    """Coverage of a V5 dataset: posts, strata, confirmation progress and disagreements."""
     tests = dataset.get("tests") or []
     per_stratum = {name: 0 for name in strata()}
     statuses = {name: 0 for name in REVIEW_STATUSES}
     slots = {slot: 0 for slot in REVIEWER_SLOTS}
     disagreements, adjudications, open_disagreements = 0, 0, 0
+    developer_confirmed, ambiguity_flags, awaiting_second = 0, 0, 0
+    sources = {"SINGLE_DEVELOPER": 0, "TWO_REVIEWERS": 0, "NONE": 0}
     for test in tests:
         name = str(test.get("stratum") or "")
         if name in per_stratum:
@@ -564,16 +841,31 @@ def summary(dataset):
             slot = str(row.get("slot"))
             if slot in slots and str(row.get("reviewer") or "").strip() and row.get("labels"):
                 slots[slot] += 1
+        if developer_confirmation(review):
+            developer_confirmed += 1
+            sources["SINGLE_DEVELOPER"] += 1
+        elif second_review_satisfied(review):
+            sources["TWO_REVIEWERS"] += 1
+        else:
+            sources["NONE"] += 1
+        if second_review_required(review):
+            awaiting_second += 1
+        ambiguity_flags += len(material_ambiguity_flags(review))
         rows = review.get("disagreements") or []
         disagreements += len(rows)
         adjudications += len(review.get("adjudications") or [])
         settled = {str(row.get("field")) for row in review.get("adjudications") or []}
         open_disagreements += sum(1 for row in rows if str(row.get("field")) not in settled)
     return {"dataset_id": dataset.get("dataset_id"), "spec_version": SPEC_VERSION,
+            "confirmation_workflow": REVIEW_WORKFLOW_VERSION,
             "posts": len(tests), "target_size": TARGET_SIZE,
             "split": {"calibration": CALIBRATION_SIZE, "holdout": HOLDOUT_SIZE},
             "ground_truth": str((dataset.get("ground_truth") or {}).get("status")
                                 or "NOT_FROZEN"),
             "per_stratum": per_stratum, "review_status": statuses,
             "reviewers_recorded": slots, "disagreements": disagreements,
-            "open_disagreements": open_disagreements, "adjudications": adjudications}
+            "open_disagreements": open_disagreements, "adjudications": adjudications,
+            "developer_confirmed": developer_confirmed,
+            "confirmation_source": sources,
+            "second_review_required": awaiting_second,
+            "material_ambiguity_flags": ambiguity_flags}

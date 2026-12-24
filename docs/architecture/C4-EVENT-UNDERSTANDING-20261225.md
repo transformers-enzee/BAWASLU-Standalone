@@ -196,10 +196,12 @@ Unchanged selection, now with an explicit split and a freeze gate:
 * **A model proposal is never a confirmation**: `proposed_expected.geography` stays a
   proposal, and the freeze reads only reviewer labels and adjudications.
 
-Current state, measured: `status: PROPOSED_AWAITING_TWO_HUMAN_REVIEWERS`, 150 posts
-`PENDING`, 0 reviewers recorded, 0 disagreements, 0 adjudications, `ground_truth: NOT_FROZEN`,
-`ready_to_run: false`. The gate reports one blocking row per post (`awaiting reviewer A, B`).
-No human labels exist yet, so nothing can be frozen and no paid evaluation may be scored.
+Current state, measured: `status: PROPOSED_AWAITING_DEVELOPER_CONFIRMATION`, 150 posts
+`PENDING`, 0 developer confirmations, 0 reviewers recorded, 0 disagreements, 0 adjudications,
+`ground_truth: NOT_FROZEN`, `ready_to_run: false`. The gate reports one blocking row per post
+(`awaiting reviewer A, B`). No human labels exist yet, so nothing can be frozen and no paid
+evaluation may be scored. One authorised developer confirmation now settles a post; a second
+independent review is required only for a post explicitly flagged as materially ambiguous.
 
 ## 8. Prepared one-request canary
 
@@ -209,7 +211,8 @@ No human labels exist yet, so nothing can be frozen and no paid evaluation may b
   schema forced, Phase 2 disabled;
 * the post must come from the V5 **calibration** subset; a holdout key is refused
   (`HOLDOUT_POST`) before anything else;
-* the post must carry a **frozen** two-reviewer ground truth. Without it the script prints
+* the post must carry a **frozen human ground truth** (one authorised developer confirmation,
+  or two independent reviewers for a materially ambiguous post). Without it the script prints
   `BLOCKED_GROUND_TRUTH_NOT_CONFIRMED` and sends nothing;
 * the preflight guard aborts on any identifier drift; the paid call joins the existing daily
   and lifetime ceilings and the durable usage history under

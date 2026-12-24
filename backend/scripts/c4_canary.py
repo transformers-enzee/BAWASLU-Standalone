@@ -257,6 +257,25 @@ def _compare(expected, actual):
     return checks
 
 
+def _views(checks):
+    """The results the readiness report keeps apart, each with its own status."""
+    by_field = {row.get("field"): row for row in checks}
+
+    def view(field):
+        row = by_field.get(field) or {"field": field, "status": "NO_GROUND_TRUTH"}
+        return {key: row.get(key) for key in ("field", "status", "expected", "actual")
+                if key in row}
+
+    return {"province": {"identification": view("provinces"),
+                         "basis": view("provinces_basis"),
+                         "unknown": view("unknown_outcome")},
+            "geographic_role": view("geographic_roles"),
+            "event_anchor": view("event_anchor_class"),
+            "classification": {"relevance": view("relevance"),
+                               "violation_screening": view("violation_screening")},
+            "dates": view("dates")}
+
+
 def _norm(value):
     return " ".join(str(value or "").casefold().split())
 
@@ -301,7 +320,10 @@ def _report(expected, out, actual):
         (incorrectly if (same_value or (same_class and not want_value)) else correctly).append(row)
     warnings = [row for row in context.get("anchor_checks") or [] if row.get("result") == "WARN"]
     usage = out.get("usage") or {}
+    checks = _compare(expected, actual)
     return {
+        "views": _views(checks),
+        "comparison": checks,
         "raw_interpretation": {
             "anchor_class": (raw_anchor or {}).get("anchor_class"),
             "anchor_status": raw_context.get("anchor_status"),

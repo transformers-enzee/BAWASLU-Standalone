@@ -22,7 +22,7 @@ def pool_post(key, stratum, fingerprint):
 def test_the_spec_defines_the_five_strata_and_the_150_target():
     spec = v5.load_spec()
     assert spec["dataset_id"] == "BAWASLU_AI_TEST_SET_V5"
-    assert spec["status"] == "PROPOSED_AWAITING_TWO_HUMAN_REVIEWERS"
+    assert spec["status"] == "PROPOSED_AWAITING_DEVELOPER_CONFIRMATION"
     assert spec["target_size"] == 150
     assert sum(row["target_posts"] for row in spec["strata"]) == 150
     assert set(v5.strata(spec)) == set(STRATA)

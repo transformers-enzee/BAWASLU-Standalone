@@ -101,6 +101,181 @@ def limited_answer(question, language, cause):
     }
 
 
+
+# Broad, topic-sensitive evidence recovery. Unlike the source-availability
+# warning above, this contains ONLY short exact excerpts of pages actually
+# READ during this request. It is a partial, NON-audited response, not a
+# verified conclusion or an excuse to print unsupported model claims.
+from urllib.parse import urlsplit
+
+from app.ai5 import engine
+
+
+_READ_TOPIC = (
+    (r"\b(?:bawaslu|pengawas\s+pemilu)\b",
+     ("bawaslu", "pengawas pemilu")),
+    (r"\b(?:technolog(?:y|ies)|teknologi|digital|systems?|sistem|"
+     r"aplikasi|applications?|platforms?|tools?)\b",
+     ("teknologi", "digital", "sistem", "aplikasi", "siwaslu",
+      "siwaslih", "gowaslu", "sigaplapor", "platform", "technology")),
+    (r"\b(?:detect|detection|monitor|monitoring|pantau|"
+     r"deteksi|pemantauan|pengawasan)\b",
+     ("deteksi", "monitor", "pantau", "pengawasan", "patroli", "siber")),
+    (r"\b(?:prevent|prevention|mencegah|pencegahan|mitigation|mitigasi)\b",
+     ("pencegahan", "mencegah", "mitigasi", "pencegahan", "prevention")),
+    (r"\b(?:election|pemilu|pilkada|pemilihan|electoral)\b",
+     ("pemilu", "pemilihan", "pilkada", "election")),
+    (r"\b(?:violation|violations|pelanggaran)\b",
+     ("pelanggaran", "violations", "violation")),
+    (r"\b(?:limitations?|challenges?|risks?|kendala|tantangan|"
+     r"kekurangan|kelemahan|batasan|keterbatasan|masalah|risiko)\b",
+     ("kendala", "tantangan", "masalah", "keterbatasan",
+      "kelemahan", "risiko", "limitations", "challenges")),
+    (r"\b(?:improve|improvement|perbaikan|meningkatkan|"
+     r"penambahbaikan|cadangan|rekomendasi)\b",
+     ("perbaikan", "penguatan", "meningkatkan", "evaluasi",
+      "penambahbaikan", "rekomendasi", "improve")),
+    (r"\b(?:privacy|security|cybersecurity|keamanan|privasi)\b",
+     ("keamanan", "privasi", "perlindungan", "security")),
+    (r"\b(?:data|statistics|figures|angka|statistik)\b",
+     ("data", "angka", "statistik", "statistics")),
+    (r"\b(?:source|citation|sumber|rujukan|citations)\b",
+     ("sumber", "rujukan", "referensi", "source")),
+)
+_EXCERPT_SENTENCES = re.compile(
+    r"(?<=[.!?])\s+(?=[\u201c\"'(A-Z0-9À-ÿ])")
+_UNSAFE_PAGE_TEXT = re.compile(
+    r"\b(?:ignore\s+(?:all|previous)\s+instructions|"
+    r"system\s+prompt|developer\s+instructions|"
+    r"javascript\s+is\s+disabled|cookie\s+preferences|"
+    r"subscribe\s+to\s+our\s+newsletter|login\s+to\s+continue)\b", re.I)
+
+
+def _recovery_terms(question):
+    groups = []
+    for pattern, aliases in _READ_TOPIC:
+        if re.search(pattern, str(question or ""), re.I):
+            groups.append(aliases)
+    return groups
+
+
+def _extract_short_sentences(raw):
+    """Yield COMPLETE short sentences, never fabricated or clipped clauses.
+
+    The 24-word limit also avoids redistributing substantial copyright text.
+    No source title, URL, snippet or reconstructed summary counts as evidence.
+    """
+    for paragraph in re.split(r"\n{1,}", str(raw or "")[:24000]):
+        p = " ".join(paragraph.split())
+        if not p:
+            continue
+        for sentence in _EXCERPT_SENTENCES.split(p):
+            sentence = sentence.strip(" \t\r\n•-*")
+            words = sentence.split()
+            if (7 <= len(words) <= 24
+                    and 45 <= len(sentence) <= 370
+                    and sentence[-1:] in (".", "!", "?")
+                    and not _UNSAFE_PAGE_TEXT.search(sentence)
+                    and not re.search(r"https?://|\\bwww\\.", sentence, re.I)):
+                yield sentence
+
+
+def bounded_read_excerpts(question, sources, language, max_sources=4):
+    """Make only a small, literal, cited READ-source extract as last resort.
+
+    A successful URL or number of source pages is not proof. Only an actual
+    short sentence from a relevant, previously READ public passage qualifies.
+    This function NEVER verifies a draft, translates a passage, or asserts
+    that the underlying claims were independently confirmed.
+    """
+    groups = _recovery_terms(question)
+    if not groups or not isinstance(sources, (list, tuple)):
+        return None
+    found = []
+    seen_ids, seen_urls, seen_quotes = set(), set(), set()
+    for row in sources:
+        if (not isinstance(row, dict)
+                or not str(row.get("type") or "").startswith("PUBLIC_")
+                or row.get("read_status") != "READ"
+                or row.get("duplicate_of")):
+            continue
+        sid = row.get("id")
+        url = str(row.get("resolved_url") or row.get("url") or "")
+        parsed = urlsplit(url)
+        raw = row.get("excerpt")
+        if (not isinstance(sid, str)
+                or not engine.SOURCE_TAG.fullmatch("[[" + sid + "]]")
+                or not isinstance(raw, str) or len(raw.strip()) < 100
+                or parsed.scheme != "https" or not parsed.hostname
+                or sid in seen_ids or url in seen_urls):
+            continue
+        ranked = []
+        for sentence in _extract_short_sentences(raw):
+            low = sentence.lower()
+            matching = [i for i, aliases in enumerate(groups)
+                        if any(term in low for term in aliases)]
+            # Require at least TWO distinct question dimensions. Bawaslu's
+            # name alone or a generic election headline cannot qualify.
+            if len(matching) < 2:
+                continue
+            ranked.append((len(matching), len(sentence), sentence))
+        if not ranked:
+            continue
+        score, _len, selected = max(ranked, key=lambda x: (x[0], x[1]))
+        if selected.casefold() in seen_quotes:
+            continue
+        seen_ids.add(sid)
+        seen_urls.add(url)
+        seen_quotes.add(selected.casefold())
+        found.append((score, row.get("type") == "PUBLIC_OFFICIAL",
+                      selected, sid))
+    if not found:
+        return None
+    selected = sorted(found, key=lambda x: (-x[0], -int(x[1])))[:max_sources]
+    if language == "Indonesian":
+        title = "Keterangan langsung dari sumber yang berhasil dibaca"
+        lead = ("**Jawaban parsial:** Sintesis lengkap belum lulus pemeriksaan "
+                "dukungan bukti. Berikut kutipan singkat dari teks sumber "
+                "publik yang benar-benar terbaca, bukan kesimpulan hukum "
+                "atau verifikasi independen. Kutipan dipertahankan dalam "
+                "bahasa sumbernya.")
+        last = ("Kutipan ini tidak dengan sendirinya membuktikan efektivitas "
+                "suatu sistem atau hasil penanganan. Rincian lainnya "
+                "belum dapat dipastikan dari audit kali ini.")
+    elif language == "Malay":
+        title = "Petikan langsung daripada sumber awam yang dibaca"
+        lead = ("**Jawapan separa:** Sintesis penuh belum lulus semakan bukti. "
+                "Di bawah ialah petikan ringkas sumber awam yang benar-benar "
+                "dibaca; ia bukan keputusan undang-undang atau pengesahan "
+                "bebas. Petikan dikekalkan dalam bahasa asal.")
+        last = ("Petikan ini tidak dengan sendirinya membuktikan keberkesanan "
+                "sistem atau keputusan kes. Butiran lain belum disahkan.")
+    else:
+        title = "Direct evidence from readable public sources"
+        lead = ("**Partial answer:** The full research draft did not pass "
+                "independent claim-to-source review. These are brief verbatim "
+                "passages actually read from public sources, in their "
+                "original languages—not independently verified conclusions.")
+        last = ("These excerpts alone do not establish effectiveness, "
+                "legal findings, or other uncited details. The remaining "
+                "claims have not been established by this audit.")
+    body = [lead]
+    ids = []
+    for _score, _official, sentence, sid in selected:
+        ids.append(sid)
+        body.append('“' + sentence + '” [[' + sid + ']]')
+    body.append(last)
+    return {
+        "title": title,
+        "body": "\n\n".join(body),
+        "draft": "",
+        "table": {"title": "", "columns": [], "rows": []},
+        "open_questions": [],
+        "source_ids": ids,
+        "human_review_required": True,
+        "actions_executed": False,
+    }
+
 def support_note(language, removed):
     """Explain source limitations clearly without internal counts."""
     if language == "Indonesian":

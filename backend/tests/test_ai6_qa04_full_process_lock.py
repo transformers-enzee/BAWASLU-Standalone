@@ -285,3 +285,63 @@ def test_audit_outage_keeps_full_readable_answer_but_never_fakes_pass(monkeypatc
     assert cfg["source_verification"]["status"] == (
         "SOURCE_BOUNDED_PRIMARY_UNAUDITED")
     assert cfg["source_verification"]["independently_model_verified"] is False
+
+
+def test_research_promotes_complete_primary_sections_not_just_early_law(monkeypatch):
+    from app.ai5 import web as ai5_web
+    from app.unified_ai import web as safe_reader
+
+    early = primary_sources()[0]
+    early["_ai6_verified_direct_reader"] = True
+    monkeypatch.setattr(ai5_web, "research", lambda *args: {
+        "status": "NO_READABLE_PAGES", "sources": [],
+    })
+    monkeypatch.setattr(ai5_web, "fill_answer_gaps",
+                        lambda *args: {"sources": [], "attempts": []})
+    monkeypatch.setattr(
+        law_sources, "read_primary_process_provisions", lambda: dict(early))
+    monkeypatch.setattr(
+        full, "read_extended_report_law", lambda: primary_sources()[1:])
+    monkeypatch.setattr(safe_reader, "read_page", lambda *args: {
+        "read_status": "UNAVAILABLE", "excerpt": "", "type": "PUBLIC_OFFICIAL",
+    })
+    result = research.collect_public(
+        QA04, as_of="2026-12-24", key="test-key", model="test-model",
+        base="https://example.invalid/v1")
+    assert result["ai6_direct_primary_pdf_read"] == "READ"
+    assert result["ai6_direct_full_procedure_read"] == "READ"
+    assert result["read_count"] == 4
+    assert full.verified_full_sources(result["sources"]) is not None
+    assert all("_ai6_verified_direct_reader" not in row
+               for row in result["sources"])
+
+
+def test_research_cannot_promote_fake_or_unread_complete_source(monkeypatch):
+    from app.ai5 import web as ai5_web
+    from app.unified_ai import web as safe_reader
+
+    first = primary_sources()[0]
+    monkeypatch.setattr(ai5_web, "research", lambda *args: {
+        "status": "READ_SOURCES_AVAILABLE", "sources": [],
+    })
+    monkeypatch.setattr(ai5_web, "fill_answer_gaps",
+                        lambda *args: {"sources": [], "attempts": []})
+    monkeypatch.setattr(safe_reader, "read_page", lambda *args: {
+        "read_status": "UNAVAILABLE", "excerpt": "", "type": "PUBLIC_OFFICIAL",
+    })
+    monkeypatch.setattr(
+        law_sources, "read_primary_process_provisions", lambda: dict(first))
+    def forbidden():
+        raise AssertionError("No independent primary PDF read occurred")
+    monkeypatch.setattr(full, "read_extended_report_law", forbidden)
+    result = research.collect_public(
+        QA04, as_of="2026-12-24", key="test-key", model="test-model",
+        base="https://example.invalid/v1")
+    assert result["ai6_direct_full_procedure_read"] == "UNAVAILABLE"
+    assert full.HANDLING_ID not in {s["id"] for s in result["sources"]}
+    # User-supplied test provider can never invoke an implicit live PDF read.
+    result = research.collect_public(
+        QA04, as_of="2026-12-24", key="test-key", model="test-model",
+        base="https://example.invalid/v1",
+        provider=lambda *args: {"status": "NO_READABLE_PAGES", "sources": []})
+    assert result["ai6_direct_full_procedure_read"] == "NOT_NEEDED"

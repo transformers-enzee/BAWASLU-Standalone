@@ -191,7 +191,7 @@ def missing_coverage(answer, sources, question):
     missing = []
     requirements = (
         ("handling_deadline", r"pasal\s*26|7\s*\(?tujuh\)?\s*hari"),
-        ("additional_information", r"14\s*\(?empat\s+belas\)?\s*hari"),
+        ("additional_information", r"\b14\s*(?:\(\s*empat\s+belas\s*\)\s*)?hari"),
         ("substantive_clarification", r"klarifikasi"),
         ("later_plenary", r"pasal\s*36|pleno.{0,80}kajian|kajian.{0,80}pleno"),
         ("ethical_route", r"kode\s+etik|dkpp"),

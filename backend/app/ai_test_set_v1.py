@@ -202,9 +202,30 @@ def _reserve(db, user, test_key, model, dataset_id=DATASET_ID):
     return True
 
 
-def _cache_key(test, model):
-    """Identity of one paid assessment: a new prompt version is never a cache hit."""
-    material = json.dumps({"contract": CONTRACT, "prompt_version": PROMPT_VERSION,
+def _c3_enabled():
+    """C3 execution switch: ``BAWASLU_LAYER1_CONTEXT_CONTRACT=C3`` selects the C3 pair."""
+    return os.getenv("BAWASLU_LAYER1_CONTEXT_CONTRACT", "").strip().upper() == "C3"
+
+
+def _identifiers():
+    """(contract, prompt version) the pipeline records and caches under, read per call.
+
+    C3 is its own execution module with fixed identifiers, so selecting it here never
+    depends on an import having happened before or after an environment flag was set.
+    """
+    if _c3_enabled():
+        from . import assessment_layer1_c3_20261225 as c3_layer
+        return c3_layer.CONTRACT, c3_layer.PROMPT_VERSION
+    return CONTRACT, PROMPT_VERSION
+
+
+def _cache_key(test, model, contract=None, prompt_version=None):
+    """Identity of one paid assessment: a new contract or prompt is never a cache hit."""
+    if contract is None or prompt_version is None:
+        default_contract, default_prompt = _identifiers()
+        contract = contract if contract is not None else default_contract
+        prompt_version = prompt_version if prompt_version is not None else default_prompt
+    material = json.dumps({"contract": contract, "prompt_version": prompt_version,
                            "model": model, "text": test["snapshot"]["text_content"]},
                           sort_keys=True)
     return hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
@@ -229,6 +250,19 @@ SCORER_VERSION = "AI_TEST_SET_SCORER_20261223_2"
 # organization is still actor information; it simply is not a geographic location.
 NON_GEOGRAPHIC_ROLES = frozenset(("ORGANIZATION", "MENTION_ONLY", "PUBLISHER"))
 ABSENT_VALUES = ("NONE", "NOT_ASSERTED", "UNDETERMINED")
+
+
+def _first_incident_date(context):
+    """The incident date a context carries: C1/C2 ``incident_date`` or C3 ``incident_dates``.
+
+    C3 replaces the single ``incident_date`` with a typed ``dates`` list and derives the
+    incident subset into ``incident_dates``. Reading it here keeps the deterministic
+    comparison working on a C3 answer without changing what a C1/C2 answer produces.
+    """
+    if isinstance(context.get("incident_date"), dict):
+        return context["incident_date"]
+    rows = [row for row in context.get("incident_dates") or [] if isinstance(row, dict)]
+    return rows[0] if rows else None
 
 
 def _actual(payload, text, guarded=True, raw=None):
@@ -269,13 +303,16 @@ def _actual(payload, text, guarded=True, raw=None):
         row = context.get(key)
         if isinstance(row, dict):
             quotes.append(row.get("quote"))
+    for row in context.get("dates") or []:
+        if isinstance(row, dict):
+            quotes.append(row.get("quote"))
     unsupported = [q for q in quotes if isinstance(q, str) and q and q not in text]
     # A field the model filled and validation rejected stays visible in
     # ``unsupported_context`` below and in the raw-quality view, but it is not something
     # the accepted answer asserts, so it is not counted as an accepted-answer error.
     location_claim = bool(locations if raw else geographic)
     present = [name for name, value in (
-        ("incident_date", bool(context.get("incident_date"))),
+        ("incident_date", bool(_first_incident_date(context))),
         ("event_anchor", bool(context.get("event_anchor"))),
         ("locations", location_claim),
         ("possible_types", bool(possible))) if value]
@@ -284,11 +321,11 @@ def _actual(payload, text, guarded=True, raw=None):
     # context, not evidence: it is named below instead of being counted as one, and it
     # is never dropped from the record silently.
     out_of_scope = guarded and relevance == "IRRELEVANT"
-    incident_date = None if out_of_scope else context.get("incident_date")
+    incident_date = None if out_of_scope else _first_incident_date(context)
     event_anchor = None if out_of_scope else context.get("event_anchor")
     unsupported_context = list(context.get("rejected_unsupported") or [])
     if out_of_scope:
-        claimed = [("incident_date", context.get("incident_date")),
+        claimed = [("incident_date", _first_incident_date(context)),
                    ("event_anchor", context.get("event_anchor"))]
         claimed += [("locations", row) for row in locations]
         for field, row in claimed:
@@ -340,8 +377,11 @@ def _raw_payload(raw, text):
 
 
 def _expand_wire(raw):
-    """Expand a compact wire answer, whichever compact context contract wrote it."""
+    """Expand a compact wire answer, whichever context contract wrote it."""
     from .assessment_context_c2_20261223 import WIRE_CONTRACT as C2_WIRE_CONTRACT, expand_c2
+    from .assessment_context_c3_20261225 import WIRE_CONTRACT as C3_WIRE_CONTRACT, expand_c3
+    if isinstance(raw, dict) and raw.get("contract") == C3_WIRE_CONTRACT:
+        return expand_c3(raw)
     if isinstance(raw, dict) and raw.get("contract") == C2_WIRE_CONTRACT:
         return expand_c2(raw)
     return expand(raw)
@@ -362,7 +402,7 @@ def _raw_comparison(test, expected, raw, text):
                 "context_claims": [], "unknown_present": []}
     context = payload.get("context") or {}
     claims = [name for name, value in (
-        ("incident_date", bool(context.get("incident_date"))),
+        ("incident_date", bool(_first_incident_date(context))),
         ("event_anchor", bool(context.get("event_anchor"))),
         ("locations", bool(context.get("locations")))) if value]
     return {"status": "COMPARED", "matched": view["matched"],
@@ -455,11 +495,17 @@ def _mentions(payload):
         row = context.get(name)
         if isinstance(row, dict) and row.get("value"):
             dates.append(row["value"])
+    for row in context.get("dates") or []:
+        if isinstance(row, dict) and row.get("value"):
+            dates.append(row["value"])
     quotes = [q for q in ((payload or {}).get("assessment") or {})
               .get("screening_evidence", {}).values() if isinstance(q, str)]
     quotes += [row.get("quote") for row in locations + activities]
     for name in ("incident_date", "event_anchor"):
         row = context.get(name)
+        if isinstance(row, dict):
+            quotes.append(row.get("quote"))
+    for row in context.get("dates") or []:
         if isinstance(row, dict):
             quotes.append(row.get("quote"))
     return {"actors": actors, "locations": geographic, "dates": dates, "evidence": quotes}
@@ -784,11 +830,12 @@ def catalog_payload(db, dataset_id=DATASET_ID):
                       "expected_behaviour": test["expected_behaviour"],
                       "rationale": test["rationale"],
                       "source": _source_verification(db, test)})
+    contract, prompt_version = _identifiers()
     return {"dataset_id": dataset["dataset_id"], "dataset_version": dataset["version"],
-            "dataset_created": dataset["created_at"], "contract": CONTRACT,
-            "prompt_version": PROMPT_VERSION,
-            "dataset_prompt_version": dataset.get("prompt_version") or PROMPT_VERSION,
-            "dataset_contract": dataset.get("contract") or CONTRACT,
+            "dataset_created": dataset["created_at"], "contract": contract,
+            "prompt_version": prompt_version,
+            "dataset_prompt_version": dataset.get("prompt_version") or prompt_version,
+            "dataset_contract": dataset.get("contract") or contract,
             "dataset_context": dataset.get("context") or "",
             "dataset_scorer": dataset.get("scorer") or SCORER_VERSION,
             "groups": dataset.get("groups") or [],
@@ -892,6 +939,15 @@ def run_test_set(db, user, body, send_factory=None):
     if _used_today(db) >= limits_now["daily_runs"]:
         raise HTTPException(429, "Daily paid-round limit reached; no AI request made")
     model = ai_provider_config.model("OPENAI_MODEL")
+    c3_layer = None
+    if _c3_enabled():
+        from . import assessment_layer1_c3_20261225 as c3_layer
+        # Read the objects a request would actually send before a single paid call. A load
+        # that is not the C3 pair aborts here, so the Group A mismatch cannot reach one.
+        problems = c3_layer.preflight()["problems"]
+        if problems:
+            raise HTTPException(500, "C3 execution preflight failed: " + "; ".join(problems))
+    contract, prompt_version = _identifiers()
     sender = None
     started = datetime.utcnow()
     results, comparisons = [], []
@@ -902,7 +958,7 @@ def run_test_set(db, user, body, send_factory=None):
         if test["key"] not in chosen:
             continue
         text = test["snapshot"]["text_content"]
-        key = _cache_key(test, model)
+        key = _cache_key(test, model, contract, prompt_version)
         cached = _cached_result(db, key, body.dataset_id) if body.use_cache else None
         if cached:
             row = {"test_key": test["key"], "result_id": test["result_id"], "status": "OK",
@@ -920,12 +976,15 @@ def run_test_set(db, user, body, send_factory=None):
                    "seconds": None, "diagnostics": [], "result": None}
         else:
             if sender is None:
-                if send_factory is None:
-                    sender = layer_sender()
-                else:
+                if send_factory is not None:
                     sender = send_factory()
+                elif c3_layer is not None:
+                    sender = c3_layer.layer_sender()
+                else:
+                    sender = layer_sender()
             began = monotonic()
-            out = run_layer1(text, sender, max_attempts=1)
+            out = (c3_layer.run(text, sender, max_attempts=1) if c3_layer is not None
+                   else run_layer1(text, sender, max_attempts=1))
             elapsed = round(monotonic() - began, 2)
             calls += 1
             if out.get("usage"):
@@ -975,8 +1034,8 @@ def run_test_set(db, user, body, send_factory=None):
     report["duration_seconds"] = round((completed_at - started).total_seconds(), 1)
     version = 1 + (db.query(AITestSetRun)
                    .filter(AITestSetRun.dataset_id == body.dataset_id).count())
-    run = AITestSetRun(dataset_id=body.dataset_id, run_version=version, contract=CONTRACT,
-                       prompt_version=PROMPT_VERSION, model=model,
+    run = AITestSetRun(dataset_id=body.dataset_id, run_version=version, contract=contract,
+                       prompt_version=prompt_version, model=model,
                        status=status, requests_used=calls, cache_hits=hits,
                        usage_json=json.dumps(usage), results_json=json.dumps(results),
                        comparison_json=json.dumps(comparisons, ensure_ascii=False),
@@ -986,7 +1045,7 @@ def run_test_set(db, user, body, send_factory=None):
     db.add(run)
     db.commit()
     return {"dataset_id": body.dataset_id, "run_version": version, "status": status,
-            "contract": CONTRACT, "prompt_version": PROMPT_VERSION, "model": model,
+            "contract": contract, "prompt_version": prompt_version, "model": model,
             "requests_used": calls, "cache_hits": hits, "usage": usage,
             "results": results, "comparison": comparisons, "report": report}
 

@@ -141,6 +141,34 @@ def measure(expected, actual):
                            "roles": bool(expected.get("roles"))}}
 
 
+def province_coverage(rows):
+    """Province identification coverage, kept apart from precision and recall.
+
+    A post with no identifiable geography leaves the denominator instead of counting as a
+    province-extraction failure: it is reported under the UNKNOWN handling instead. A post
+    is ``identified`` when at least one expected province was actually reported.
+    """
+    identifiable = identified = unknown_posts = unknown_correct = 0
+    for row in rows or []:
+        expected = set((row.get("provinces") or {}).get("expected") or [])
+        actual = set((row.get("provinces") or {}).get("actual") or [])
+        if expected:
+            identifiable += 1
+            if expected & actual:
+                identified += 1
+        elif (row.get("unknown") or {}).get("expected_unknown"):
+            unknown_posts += 1
+            if (row.get("unknown") or {}).get("correct"):
+                unknown_correct += 1
+    return {"posts": len(rows or []),
+            "province_identifiable": identifiable,
+            "province_identified": identified,
+            "identification_rate": round(identified / identifiable, 3) if identifiable else None,
+            "unknown_expected": unknown_posts,
+            "unknown_correct": unknown_correct,
+            "unknown_rate": round(unknown_correct / unknown_posts, 3) if unknown_posts else None}
+
+
 def aggregate(rows):
     """Micro precision and recall over the posts that carry an expectation."""
     totals = {"provinces": {"tp": 0, "fp": 0, "fn": 0, "posts": 0},
@@ -174,6 +202,7 @@ def aggregate(rows):
     out["unknown"] = {"posts": unknown["posts"], "correct": unknown["correct"],
                       "accuracy": round(unknown["correct"] / unknown["posts"], 3)
                       if unknown["posts"] else None}
+    out["coverage"] = province_coverage(rows)
     return out
 
 

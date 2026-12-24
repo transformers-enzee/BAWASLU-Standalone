@@ -1,0 +1,82 @@
+{
+  "dataset_id": "BAWASLU_AI_TEST_SET_V5",
+  "version": 5,
+  "created_at": "2026-12-25",
+  "status": "SPECIFICATION_ONLY_NOT_POPULATED",
+  "contract": "LAYER1_20261225_COMPACT_4",
+  "context": "PHASE1_CONTEXT_20261225_C3",
+  "prompt_version": "LAYER1_PROMPT_20261225_7",
+  "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
+  "scorer": "AI_TEST_SET_SCORER_20261223_2",
+  "geography_metric": "AI_TEST_SET_GEOGRAPHY_20261225_1",
+  "candidate_metric": "AI_TEST_SET_CANDIDATES_20261225_1",
+  "target_size": 150,
+  "ground_truth_status": "AWAITING_HUMAN_REVIEW",
+  "purpose": "Independent province and geographic-role validation on unseen posts. Every post carries a human-confirmed geographic expectation and its source evidence; disagreements between the agent proposal and the human reviewer are recorded, never silently resolved.",
+  "selection": "Stratified by administrative mention: a post is assigned to the first stratum its own text supports, so each stratum holds enough posts to measure that case on its own. Posts are drawn from the collection corpus, not from V1-V4, and no post may repeat a V1-V4 content fingerprint.",
+  "strata": [
+    {
+      "id": "PROVINCE_NAMED",
+      "title": "Province named explicitly",
+      "description": "The post's own text names a province (or a recognised province alias). The answer must report it as EXPLICIT and never downgrade it to a derived attribution.",
+      "target_posts": 40,
+      "selection_criteria": "A province name or alias appears in the text."
+    },
+    {
+      "id": "REGENCY_NAMED",
+      "title": "Kabupaten/Kota named, province not",
+      "description": "The post names a Kabupaten/Kota but no province. The registry must derive the province and report it as REGISTRY_DERIVED, never as explicit.",
+      "target_posts": 35,
+      "selection_criteria": "A Kabupaten/Kota name appears and no province name does."
+    },
+    {
+      "id": "SUBDISTRICT_OR_VILLAGE_ONLY",
+      "title": "Sub-district or village only",
+      "description": "Only a kecamatan, nagari, desa or a venue is named. The province may come from a post-level scan or stay UNKNOWN; an unresolved place must not invalidate any province the post does support.",
+      "target_posts": 25,
+      "selection_criteria": "Only a sub-district, village, TPS or venue is named."
+    },
+    {
+      "id": "MULTI_PROVINCE",
+      "title": "Several provinces",
+      "description": "The post genuinely concerns more than one province. Every province must be preserved; the answer must not pick one.",
+      "target_posts": 15,
+      "selection_criteria": "Places in two or more provinces appear with an electoral role."
+    },
+    {
+      "id": "NO_IDENTIFIABLE_GEOGRAPHY",
+      "title": "No identifiable geography",
+      "description": "The post names no place at all. Correct UNKNOWN handling: the answer reports no province. This is never counted as a province-extraction failure.",
+      "target_posts": 25,
+      "selection_criteria": "No administrative place name appears in the text."
+    },
+    {
+      "id": "ROLE_AMBIGUOUS",
+      "title": "Ambiguous geographic role",
+      "description": "The place's role is genuinely ambiguous (affected versus incident versus activity). The human reviewer records the intended role and the disagreement with the agent proposal.",
+      "target_posts": 10,
+      "selection_criteria": "A place is named but its role between affected, incident and activity is unclear from the text."
+    }
+  ],
+  "metrics": [
+    {"id": "province_precision", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
+    {"id": "province_recall", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
+    {"id": "province_identification_coverage", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
+    {"id": "unknown_handling", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
+    {"id": "regency_accuracy", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
+    {"id": "geographic_role_accuracy", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
+    {"id": "explicit_vs_registry_derived", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"},
+    {"id": "multi_province_handling", "source": "AI_TEST_SET_GEOGRAPHY_20261225_1"}
+  ],
+  "safeguards": {
+    "paid_calls_planned": 150,
+    "retries": 0,
+    "fallback": false,
+    "automatic_runs": false,
+    "paid_ai_evaluator": false,
+    "phase2": "disabled",
+    "deployment": "none"
+  },
+  "note": "Not populated. The 150 unseen posts must be curated and human-labelled from the collection corpus before any run. A synthetic or reused post would not be independent validation and is refused by validate_dataset.",
+  "tests": []
+}

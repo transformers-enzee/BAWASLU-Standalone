@@ -1,0 +1,358 @@
+"""C3 execution: prompt assembly, provider call, validation and reconciliation input.
+
+This module is the execution half of the C3 baseline whose contract lives in
+:mod:`assessment_context_c3_20261225`. It is **unconditionally C3** - it never reads a
+mode switch and never freezes one at import - so the Group A import-order defect (a flag
+set after the layer imported, leaving the request, the schema and the validator on an
+older contract while the run record named the newer one) cannot occur here. A caller that
+wants C3 calls this module; a caller that wants C1/C2 keeps calling
+:mod:`assessment_layer1_20261209`, which is untouched.
+
+The versions a run records and caches under are fixed and named:
+
+    wire contract   PHASE1_CONTEXT_20261225_C3
+    contract        LAYER1_20261225_COMPACT_4
+    prompt          LAYER1_PROMPT_20261225_7
+    resolver        BAWASLU_GEO_RESOLVER_20261225_1
+
+:func:`preflight` reads back the objects a request would actually use - the schema's
+contract enum, the assembled prompt and the resolver version - and reports every way they
+differ from those constants, so a paid request is never sent on an unverified load.
+
+Phase 2 stays disabled: the validated result carries no plan and no permission.
+"""
+import json
+import os
+import time
+
+from . import ai_provider_config
+from .assessment_context_c3_20261225 import (
+    COMPACT_CONTRACT, DATE_NOTE, PROVINCE_NOTE, PROMPT_VERSION, ROLE_NOTE, WIRE_CONTRACT,
+    identifiers as context_identifiers, strict_wire_schema, system_prompt as context_prompt,
+    validate_phase1_c3, wire_schema,
+)
+from .assessment_cue_guard_20261209 import escalate
+from .assessment_layer1_20261209 import (
+    MAX_POST_CHARS, RELEVANCE_NOTE, REPAIR_NOTE, SCHEMA_MODE_OBJECT, SCHEMA_MODE_STRICT,
+    SCREENING_NOTE, SYSTEM_PROMPT_COMPACT, assessment_diagnostics,
+    _combined_usage, _completion_tokens, _json_content, _truncated, reference_brief,
+)
+from .assessment_layer1_compact_20261223 import (
+    FALLBACK_CODE, INTERPRETATION_NOTE, SCHEMA_NOTE, validate_strict_schema,
+)
+from .assessment_provider_v13 import usage_summary
+from .assessment_registry_cache_20261207 import DraftRegistryCache
+from .assessment_scope_20261209 import phase1_record
+from .geography_resolution_20261225 import ALIAS_VERSION, RESOLVER_VERSION
+
+# The run-record and cache identity of this execution path. They are the C3 contract's
+# own identifiers, not a switch: there is nothing here that an import can freeze wrongly.
+CONTRACT = COMPACT_CONTRACT
+WIRE = WIRE_CONTRACT
+
+EXPECTED_CONTRACT = "LAYER1_20261225_COMPACT_4"
+EXPECTED_PROMPT = "LAYER1_PROMPT_20261225_7"
+EXPECTED_WIRE = "PHASE1_CONTEXT_20261225_C3"
+EXPECTED_RESOLVER = "BAWASLU_GEO_RESOLVER_20261225_1"
+
+# The compact system prompt names ``incident_date``, which C3 replaces with a typed
+# ``dates`` list. The wording is swapped rather than duplicated so the two never drift:
+# a change to the shared sentence fails loudly here instead of leaving C3 silently stale.
+_INCIDENT_DATE_PHRASE = ("an incident_date or event_anchor value must be a verbatim "
+                         "substring of its quote")
+if _INCIDENT_DATE_PHRASE not in SYSTEM_PROMPT_COMPACT:
+    raise RuntimeError("The compact system prompt no longer states the date quote rule; "
+                       "update the C3 system prompt to match.")
+SYSTEM_PROMPT = SYSTEM_PROMPT_COMPACT.replace(
+    _INCIDENT_DATE_PHRASE,
+    "a date value or an event_anchor value must be a verbatim substring of its quote")
+C3_SYSTEM_MARKER = "a date value or an event_anchor value must be a verbatim substring"
+
+MAX_ATTEMPTS = 1
+
+
+def _strict_enabled():
+    """Deployment switch for provider-enforced schema validation. Off unless enabled."""
+    return os.getenv("BAWASLU_LAYER1_STRICT_SCHEMA", "0").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def schema_mode():
+    """The schema mode a C3 run asks the provider for, recorded with the run."""
+    return SCHEMA_MODE_STRICT if _strict_enabled() else SCHEMA_MODE_OBJECT
+
+
+def identifiers():
+    """Every version a C3 run records, read from the objects that own them."""
+    return context_identifiers()
+
+
+def layer1_schema():
+    """The C3 wire schema, the exact object the request advertises."""
+    return wire_schema()
+
+
+def strict_layer1_schema():
+    """The C3 wire schema in the form a strict provider enforces."""
+    return strict_wire_schema()
+
+
+def build_messages(post_text, cache=None, system_prompt=None):
+    """Assemble the C3 request: contract line, criteria, role/date/province rules, schema."""
+    if not isinstance(post_text, str) or not post_text.strip():
+        raise ValueError("Post text required")
+    if len(post_text) > MAX_POST_CHARS:
+        raise ValueError("Post text exceeds contract limit")
+    brief = reference_brief(cache)
+    relevance = "\n".join(
+        f"- {r['id']} {r['name_en']} / {r['name_id']}: {r['definition']}"
+        for r in brief["relevance"])
+    violations = "\n".join(
+        f"- {v['id']} {v['name_en']} / {v['name_id']}: {v['definition_en']} "
+        f"(Excluded: {v['exclusion_en']})" for v in brief["violations"]
+        if v["id"] != FALLBACK_CODE)
+    schema = json.dumps(layer1_schema(), separators=(",", ":"))
+    user = (
+        f"contract: {WIRE_CONTRACT}\n\n"
+        f"RELEVANCE CRITERIA\n{relevance}\n\n"
+        f"{RELEVANCE_NOTE}\n\n"
+        f"VIOLATION TYPES\n{violations}\n\n"
+        f"{SCREENING_NOTE}\n\n"
+        f"{INTERPRETATION_NOTE}\n\n"
+        f"{SCHEMA_NOTE}\n\n"
+        f"{context_prompt()}\n\n"
+        f"RESPONSE SCHEMA (all keys required, exact nesting)\n{schema}\n\n"
+        f"POST\n{post_text}"
+    )
+    return [{"role": "system", "content": system_prompt or SYSTEM_PROMPT},
+            {"role": "user", "content": user}]
+
+
+def normalise(result, post_text=None, cache=None):
+    """Map a validated C3 result to the reconciliation layer shape.
+
+    Only an INCIDENT_LOCATION establishes event geography: an affected place, an
+    institutional jurisdiction, an activity place or a mention is never promoted to where
+    an incident happened, and a post with no incident place resolves to ``location: None``.
+    """
+    assessment = result["assessment"]
+    geography = result["context"].get("geography") or {}
+    incident = [row for row in geography.get("locations") or []
+                if str(row.get("role") or "").upper() == "INCIDENT_LOCATION"
+                and row.get("province_code")]
+    location = None
+    if incident:
+        provinces = {row["province_code"] for row in incident}
+        if len(provinces) == 1:
+            regencies = {row["regency_city_code"] for row in incident
+                         if row.get("regency_city_code")}
+            location = {"province_code": next(iter(provinces)),
+                        "regency_code": next(iter(regencies)) if len(regencies) == 1 else None}
+    screening = assessment["screening"]
+    raised = []
+    if post_text:
+        screening, raised = escalate(screening, post_text)
+    return {"relevance": assessment["relevance"],
+            "screening": screening,
+            "cue_escalated": raised,
+            "candidates": [],
+            "location": location,
+            "critical_missing": [],
+            "scope": phase1_record(result, cache)}
+
+
+def _run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMPTS):
+    """Execute one C3 pass. Returns ok/False with an explicit error on failure.
+
+    No retry, no fallback: the caller that must bound its spend passes ``max_attempts=1``
+    (the default here) and gets exactly one provider request. A contract or JSON rejection
+    is re-asked once only when the caller explicitly allows a second attempt.
+    """
+    cache = cache or DraftRegistryCache()
+    messages = build_messages(post_text, cache, system_prompt)
+    usages = []
+    diagnostics = []
+    allowed = max(1, int(max_attempts))
+    for attempt in range(allowed):
+        try:
+            raw = send(messages)
+        except Exception as exc:
+            return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION,
+                    "error": type(exc).__name__, "detail": str(exc)[:500],
+                    "provider_status": getattr(exc, "status", None),
+                    "usage": _combined_usage(usages), "layer": None, "attempts": attempt}
+        usages.append(usage_summary(raw.get("usage")))
+        choice = (raw.get("choices") or [{}])[0] if isinstance(raw.get("choices"), list) else {}
+        content = choice.get("message", {}).get("content") if isinstance(choice, dict) else None
+        if _truncated(choice, content, raw):
+            return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION,
+                    "error": "TRUNCATED_OUTPUT",
+                    "detail": "Provider stopped at the output-token limit; the JSON answer is "
+                              "incomplete and was not parsed. Treated as a technical failure.",
+                    "usage": _combined_usage(usages), "layer": None, "attempts": attempt + 1}
+        try:
+            body = _json_content(content) if isinstance(content, str) else content
+            if isinstance(content, str) and body != content.strip():
+                diagnostics.append({"code": "JSON_WRAPPER_STRIPPED", "path": "answer",
+                                    "detail": "A fenced block or preamble was removed "
+                                              "before parsing; the object is unchanged."})
+            parsed = json.loads(body) if isinstance(body, str) else body
+            result = validate_phase1_c3(parsed, post_text, cache, diagnostics)
+        except ValueError as exc:
+            if attempt + 1 >= allowed:
+                return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION,
+                        "error": type(exc).__name__, "detail": str(exc)[:300],
+                        "usage": _combined_usage(usages), "layer": None,
+                        "attempts": attempt + 1, "diagnostics": diagnostics}
+            messages = [messages[0], {"role": "user",
+                                      "content": messages[1]["content"]
+                                      + REPAIR_NOTE.format(reason=str(exc)[:200])}]
+            continue
+        except Exception as exc:
+            return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION,
+                    "error": type(exc).__name__, "detail": str(exc)[:300],
+                    "usage": _combined_usage(usages), "layer": None}
+        return {"ok": True, "contract": CONTRACT, "prompt_version": PROMPT_VERSION,
+                "error": None, "detail": None, "usage": _combined_usage(usages),
+                "result": result, "diagnostics": diagnostics, "raw": parsed,
+                "layer": normalise(result, post_text, cache), "attempts": len(usages)}
+
+
+def run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMPTS):
+    """One C3 pass plus what a run record needs: schema mode, status, duration, diagnostics."""
+    started = time.monotonic()
+    out = _run(post_text, send, cache, system_prompt, max_attempts)
+    out["schema_mode"] = getattr(send, "last_schema_mode", None) or schema_mode()
+    out["provider_status"] = getattr(send, "last_status", None)
+    out["duration_ms"] = int((time.monotonic() - started) * 1000)
+    out["diagnostics_file"] = assessment_diagnostics.record(
+        source=post_text, contract=out.get("contract"),
+        prompt_version=out.get("prompt_version"), schema_mode=out["schema_mode"],
+        ok=bool(out.get("ok")), error=out.get("error"), detail=out.get("detail"),
+        raw=out.get("raw"), validated=out.get("result") or out.get("layer"),
+        diagnostics=out.get("diagnostics") or [])
+    return out
+
+
+def layer_sender(system_prompt=None):
+    """Deployment-configured sender for the C3 prompt contract.
+
+    Mirrors the C1/C2 sender: a fixed seed bounds drift, and in strict mode the provider
+    enforces the C3 schema and never degrades - a refused schema is reported, not retried
+    in another mode. The sender refuses a message list that is not the C3 prompt.
+    """
+    import httpx
+    key = os.getenv("OPENAI_API_KEY", "").strip()
+    model = ai_provider_config.model("OPENAI_MODEL")
+    base = ai_provider_config.base_url()
+    prompt = system_prompt or SYSTEM_PROMPT
+    if not key or not base.startswith("https://"):
+        raise ValueError("Valid deployment-configured AI provider required")
+    mode = schema_mode()
+    enforced = strict_layer1_schema() if mode == SCHEMA_MODE_STRICT else None
+
+    def _post(client, messages, seeded, strict):
+        format_ = ({"type": "json_schema",
+                    "json_schema": {"name": "bawaslu_phase1_c3", "strict": True,
+                                    "schema": enforced}} if strict
+                   else {"type": "json_object"})
+        body = {"model": model,
+                "max_completion_tokens": ai_provider_config.max_output_tokens(),
+                "response_format": format_, "messages": messages}
+        if seeded is not None:
+            body["seed"] = seeded
+        return client.post(base + "/chat/completions",
+                           headers={"Authorization": "Bearer " + key}, json=body)
+
+    def send(messages):
+        if (not isinstance(messages, list) or len(messages) != 2
+                or messages[0].get("role") != "system"
+                or messages[0].get("content") != prompt
+                or messages[1].get("role") != "user"
+                or f"contract: {WIRE_CONTRACT}" not in messages[1].get("content", "")):
+            raise ValueError("Invalid C3 layer prompt contract")
+        with httpx.Client(timeout=httpx.Timeout(240.0, connect=8.0),
+                          follow_redirects=False,
+                          transport=httpx.HTTPTransport(retries=0)) as client:
+            response = _post(client, messages, ai_provider_config.seed(), bool(enforced))
+            send.last_status = response.status_code
+            if (not enforced and response.status_code == 400
+                    and "seed" in response.text.lower()):
+                response = _post(client, messages, None, False)
+                send.last_status = response.status_code
+            if response.status_code >= 400:
+                raise _ProviderRejection(response.status_code, response.text, mode)
+            raw = response.json()
+        if not isinstance(raw, dict):
+            raise ValueError("Invalid assessment response")
+        return raw
+
+    send.last_status = None
+    send.last_schema_mode = mode
+    return send
+
+
+class _ProviderRejection(RuntimeError):
+    """A provider response the layer does not retry. Carries its own status and body."""
+
+    def __init__(self, status, body, mode):
+        self.status = status
+        self.body = body
+        self.schema_mode = mode
+        super().__init__("Provider rejected request (HTTP %d): %s" % (status, body[:400]))
+
+
+def preflight():
+    """Read back what a C3 request would actually send and name every mismatch.
+
+    The loaded prompt, the schema contract enum, the context version and the resolver
+    version are read from the live objects, never from the constants alone: a process
+    that somehow assembled a C1/C2 request through this path is refused before a paid
+    request leaves it. ``problems`` empty means the load is the C3 pair.
+    """
+    schema = layer1_schema()
+    strict = strict_layer1_schema()
+    contract_enum = ((schema.get("properties") or {}).get("contract") or {}).get("enum") or []
+    strict_enum = ((strict.get("properties") or {}).get("contract") or {}).get("enum") or []
+    messages = build_messages("preflight probe")
+    system = messages[0]["content"]
+    user = messages[1]["content"]
+    loaded = {"contract": CONTRACT, "prompt_version": PROMPT_VERSION,
+              "wire_contract": WIRE_CONTRACT, "resolver": RESOLVER_VERSION,
+              "aliases": ALIAS_VERSION,
+              "schema_contract": list(contract_enum),
+              "strict_schema_contract": list(strict_enum),
+              "prompt_contract_line": f"contract: {WIRE_CONTRACT}" in user,
+              "prompt_has_role_note": ROLE_NOTE.splitlines()[0] in user,
+              "prompt_has_date_note": DATE_NOTE.splitlines()[0] in user,
+              "prompt_has_province_note": PROVINCE_NOTE.splitlines()[0] in user,
+              "system_prompt_is_c3": C3_SYSTEM_MARKER in system,
+              "schema_mode": schema_mode(),
+              "strict_schema_problems": validate_strict_schema(strict)}
+    problems = []
+    if loaded["contract"] != EXPECTED_CONTRACT:
+        problems.append("contract %s" % loaded["contract"])
+    if loaded["prompt_version"] != EXPECTED_PROMPT:
+        problems.append("prompt %s" % loaded["prompt_version"])
+    if loaded["wire_contract"] != EXPECTED_WIRE:
+        problems.append("wire contract %s" % loaded["wire_contract"])
+    if loaded["resolver"] != EXPECTED_RESOLVER:
+        problems.append("resolver %s" % loaded["resolver"])
+    if loaded["schema_contract"] != [EXPECTED_WIRE]:
+        problems.append("schema enum %s" % ",".join(loaded["schema_contract"]))
+    if loaded["strict_schema_contract"] != [EXPECTED_WIRE]:
+        problems.append("strict schema enum %s" % ",".join(loaded["strict_schema_contract"]))
+    if not loaded["prompt_contract_line"]:
+        problems.append("prompt contract line missing")
+    if not loaded["prompt_has_role_note"]:
+        problems.append("prompt role note missing")
+    if not loaded["prompt_has_date_note"]:
+        problems.append("prompt date note missing")
+    if not loaded["prompt_has_province_note"]:
+        problems.append("prompt province note missing")
+    if not loaded["system_prompt_is_c3"]:
+        problems.append("system prompt is not the C3 wording")
+    if loaded["strict_schema_problems"]:
+        problems.append("strict schema unsupported: %d problem(s)"
+                        % len(loaded["strict_schema_problems"]))
+    return {"loaded": loaded, "problems": problems}

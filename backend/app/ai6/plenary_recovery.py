@@ -46,7 +46,7 @@ def verified_early_source(sources):
         r"\bPasal\s+15\b",
         r"\bkajian\s+awal\b",
         r"\bsyarat\s+formal\b",
-        r"\bsyarat\s+materi(?:il|al)\b",
+        r"\b(?:syarat\s+)?materi(?:il|el|al)\b",
         r"\bPasal\s+16\b",
         r"\bhasil\s+kajian\s+awal\b",
         r"\bdiputuskan\s+melalui\s+rapat\s+pleno\b",

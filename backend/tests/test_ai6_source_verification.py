@@ -564,3 +564,4 @@ def test_qa04b_source_anchored_repair_before_partial_warning(monkeypatch):
     assert "registrasi" in result["body"]
     assert config["source_verification"]["status"] == "MODEL_REVIEW_NO_ISSUES"
     assert config["source_verification"]["source_anchored_rewrite"] is True
+    assert config["source_verification"]["correction_attempted"] is True

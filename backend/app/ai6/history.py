@@ -79,8 +79,14 @@ def _public_sources(rows):
             # obeys MAX_BYTES. No private content or assistant prose is saved
             # as evidence.
             law_excerpt_limit = (
-                12000 if row.get("document_type")
-                == "PDF_VERIFIED_PLENARY_ARTICLE_PAGES" else 2800)
+                12000 if row.get("document_type") in (
+                    "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
+                    "PDF_VERIFIED_PLENARY_ARTICLE_PAGES",
+                ) and row.get("basis") == "LIVE_PRIMARY_PDF_PROVISION_READ"
+                and row.get("id") in (
+                    "WEB-AI6-PERBAWASLU-7-2022-ARTICLES-15-17",
+                    "WEB-AI6-PERBAWASLU-7-2022-ARTICLES-36-37-48-49",
+                ) else 2800)
             result.append({
                 k: (str(row[k])[:law_excerpt_limit]
                     if k == "excerpt" else row.get(k))

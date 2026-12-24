@@ -10,6 +10,10 @@ from . import law_sources, legal, plenary_recovery, presentation, procedure, rec
 
 
 def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
+    if cfg.get("brain_profile") == "AI5_REPLICA_V1":
+        from .ai5_replica import synthesize as pinned
+        return pinned(cfg, sources, web_status, scope, key, model, base,
+                      history=history)
     if not key:
         return None, "MODEL_NOT_CONFIGURED"
     import httpx

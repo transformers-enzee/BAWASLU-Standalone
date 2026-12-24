@@ -8,6 +8,7 @@ assessment is run.
 
     docker compose ... exec -T api python scripts/prepare_v5_review.py
     docker compose ... exec -T api python scripts/prepare_v5_review.py --size 30 --seed 0
+    docker compose ... exec -T api python scripts/prepare_v5_review.py --key V5-079
 
 Each packet row carries the post, its source evidence, the agent's geography proposal, an
 empty two-slot review record and the six fields a reviewer confirms. Recorded reviews stay
@@ -63,7 +64,34 @@ INSTRUCTIONS = {
 }
 
 
-def _packet_row(test, agent):
+# What each reviewer is asked about, field by field. The geography questions come first and
+# the event questions after them, so a reviewer reads the place before judging the event.
+REVIEW_SHEET = dict(INSTRUCTIONS["fields"])
+REVIEW_SHEET.update({
+    "relevance": ("Is the post about an electoral matter at all? Say RELEVANT, IRRELEVANT or "
+                  "UNDETERMINED, and quote the sentence that decides it."),
+    "event_anchor_class": ("Which C4 anchor class fits the substantive electoral matter: "
+                           "PROPOSED_ELECTORAL_ACTION, FORMAL_ELECTORAL_ADMIN_EVENT, "
+                           "NAMED_ELECTORAL_EVENT_REFERENCE, REPORTED_ALLEGED_CONDUCT, or "
+                           "NO_QUALIFYING_SUBSTANTIVE_EVENT when the post reports no "
+                           "qualifying event?"),
+    "event_anchor_value": ("The exact words from the post that name that matter, copied "
+                           "verbatim. A press conference, a release or an interview is the "
+                           "act of reporting, never the matter itself."),
+    "violation_screening": ("Should a violation type be shortlisted for review, or does the "
+                            "post only report an allegation, a proposal or a general "
+                            "criticism? An allegation stays an allegation."),
+    "dates": ("Every date the post states, with the kind it deserves: INCIDENT_DATE only for "
+              "the date of the conduct itself, otherwise STATEMENT_DATE, EVENT_DATE, "
+              "HEARING_DATE, PUBLICATION_DATE or OTHER_DATE."),
+    "unresolved_ambiguity": ("What the post leaves genuinely open - an unnamed place, an "
+                             "unclear date, a proposal that may or may not have happened. "
+                             "An ambiguity is recorded, never guessed away."),
+})
+
+
+def _packet_row(test, agent, review_fields=()):
+    proposed = test.get("proposed_expected") or {}
     return {"key": test.get("key"), "stratum": test.get("stratum"),
             "source": {"canonical_url": (test.get("snapshot") or {}).get("canonical_url"),
                        "platform": (test.get("snapshot") or {}).get("platform"),
@@ -71,6 +99,9 @@ def _packet_row(test, agent):
                        "content_fingerprint": (test.get("snapshot") or {}).get("content_fingerprint")},
             "text": (test.get("snapshot") or {}).get("text_content"),
             "agent_geography_proposal": agent,
+            "proposed_expectations": json.loads(json.dumps(proposed)),
+            "review_sheet": {field: REVIEW_SHEET[field] for field in review_fields
+                             if field in REVIEW_SHEET},
             "review": json.loads(json.dumps(test.get("human_review")))}
 
 
@@ -80,6 +111,9 @@ def main(argv=None):
     parser.add_argument("--size", type=int, default=None,
                         help="calibration subset size (default: the module's own size)")
     parser.add_argument("--seed", type=int, default=0, help="deterministic selection seed")
+    parser.add_argument("--key", default=None,
+                        help="one calibration post to packet on its own (a holdout key is "
+                             "refused)")
     parser.add_argument("--output-dir", default=os.environ.get("BAWASLU_V5_REVIEW_DIR")
                         or DEFAULT_DIR, help="directory outside the repository")
     args = parser.parse_args(argv)
@@ -93,17 +127,27 @@ def main(argv=None):
     structural = v5.validate_dataset(dataset)
     plan = v5.review_subset(dataset, size=args.size or v5.REVIEW_SUBSET_SIZE, seed=args.seed)
     by_key = {test.get("key"): test for test in dataset.get("tests") or []}
+    chosen = list(plan["subset"])
+    if args.key:
+        if args.key in set(plan["holdout"]):
+            raise SystemExit("Refusing to packet a holdout post (%s): it is reserved for the "
+                             "independent final evaluation" % args.key)
+        if args.key not in by_key:
+            raise SystemExit("Unknown post key %s" % args.key)
+        chosen = [args.key]
     rows = []
-    for key in plan["subset"]:
+    for key in chosen:
         test = by_key[key]
-        row = _packet_row(test, (test.get("proposed_expected") or {}).get("geography"))
+        row = _packet_row(test, (test.get("proposed_expected") or {}).get("geography"),
+                          v5.ALL_REVIEW_FIELDS)
         if not (row["review"] or {}).get("reviewers"):
             row["review"] = v5.blank_review()
         rows.append(row)
 
     packet = {"dataset_id": v5.DATASET_ID, "spec_version": v5.SPEC_VERSION,
               "prepared_at": datetime.now(timezone.utc).isoformat(), "seed": plan["seed"],
-              "size": plan["size"], "per_stratum": plan["per_stratum"],
+              "size": len(chosen), "keys": chosen, "single_post": args.key,
+              "per_stratum": plan["per_stratum"],
               "holdout_per_stratum": plan["holdout_per_stratum"],
               "holdout_keys": plan["holdout"],
               "dataset_unchanged": {"posts": len(dataset.get("tests") or []),
@@ -121,6 +165,7 @@ def main(argv=None):
 
     print(json.dumps({"status": "PACKET_READY", "file": str(path),
                       "posts_in_dataset": len(dataset.get("tests") or []),
+                      "posts_in_packet": len(chosen), "keys": chosen,
                       "subset": plan["size"], "holdout": len(plan["holdout"]),
                       "per_stratum": plan["per_stratum"],
                       "structural_problems": structural,

@@ -1,0 +1,68 @@
+{
+  "fixture_version": "V5_079_C4_OFFLINE_ANSWER_20261225_1",
+  "evidence_status": "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE",
+  "contract": "PHASE1_CONTEXT_20261225_C4",
+  "post_key": "V5-079",
+  "note": "A hand-written C4 wire answer for the V5-079 post, used only to exercise the C4 execution path offline (routing, geography, anchor checks, date typing, persistence and cache isolation). It is not a provider response, it is not the model's output, and it is never scored as model accuracy. The human review of V5-079 is the only thing that can confirm its labels.",
+  "answer": {
+    "contract": "PHASE1_CONTEXT_20261225_C4",
+    "states": {},
+    "others": "NNN",
+    "support": [
+      {
+        "ref": "ER01",
+        "reason_en": "Electoral supervision: a Bawaslu adjudication on an electoral violation",
+        "reason_id": "Pengawasan pemilu: putusan Bawaslu atas pelanggaran pemilu",
+        "quote": "Majelis Sidang sekaligus Ketua Bawaslu RI Rahmat Bagja memutuskan"
+      }
+    ],
+    "context": {
+      "locations": [
+        {
+          "mention": "Jakarta",
+          "quote": "Kantor Bawaslu RI, Jakarta",
+          "role": "INSTITUTIONAL_JURISDICTION",
+          "province": ""
+        },
+        {
+          "mention": "Kantor Bawaslu RI",
+          "quote": "Kantor Bawaslu RI, Jakarta",
+          "role": "ACTIVITY_LOCATION",
+          "province": ""
+        },
+        {
+          "mention": "Jawa Timur VI",
+          "quote": "daerah pemilihan (dapil) Jawa Timur VI",
+          "role": "AFFECTED_LOCATION",
+          "province": "Jawa Timur"
+        }
+      ],
+      "activities": [
+        {
+          "mention": "ujar Bagja",
+          "quote": "ujar Bagja di ruang sidang, Kantor Bawaslu RI, Jakarta, Selasa",
+          "activity_type": "PUBLIC_STATEMENT",
+          "activity_quote": "ujar Bagja di ruang sidang"
+        }
+      ],
+      "dates": [
+        {
+          "value": "20 Maret 2024",
+          "quote": "Rabu, 20 Maret 2024",
+          "kind": "EVENT_DATE"
+        }
+      ],
+      "event_anchor": {
+        "value": "KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI",
+        "quote": "KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI",
+        "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+        "reported_via": "ujar Bagja"
+      },
+      "anchor_status": "ANCHORED",
+      "anchor_note": "Bawaslu adjudication finding a KPU administrative violation",
+      "summary_en": "Bawaslu found the KPU in administrative violation over alleged vote inflation in East Java VI.",
+      "summary_id": "Bawaslu menyatakan KPU melanggar administrasi pemilu.",
+      "clues": []
+    }
+  }
+}

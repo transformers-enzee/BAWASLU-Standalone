@@ -108,7 +108,7 @@ REVIEW_FIELDS = ("explicit_geographic_mentions", "registry_derived_province",
 # Confirmed after the geography, and only where the post supports it: relevance, what the
 # substantive event anchor is, and whether a violation type is screened.
 SECONDARY_REVIEW_FIELDS = ("relevance", "event_anchor_class", "event_anchor_value",
-                           "violation_screening")
+                           "violation_screening", "dates", "unresolved_ambiguity")
 ALL_REVIEW_FIELDS = REVIEW_FIELDS + SECONDARY_REVIEW_FIELDS
 
 

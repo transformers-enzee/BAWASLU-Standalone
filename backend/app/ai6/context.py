@@ -92,6 +92,121 @@ def _matching_plenary_antecedent(question, prior):
     return recent
 
 
+# General public-domain anaphora, not a QA prompt or a free-form
+# classification of private conversation history. These references need an
+# immediately related, owner-authorized PUBLIC READ turn to inherit sources.
+GENERAL_REFERENCE = re.compile(
+    r"\b(?:these|those|this|that)\s+"
+    r"(?:technolog(?:y|ies)|systems?|tools?|platforms?|methods?|"
+    r"findings?|figures?|numbers?|statistics|data|examples?|"
+    r"limitations?|risks?|recommendations?|improvements?|"
+    r"approaches?|policies|procedures|reports?|sources?|issues?)\b"
+    r"|\b(?:teknologi|sistem|aplikasi|platform|alat|kaedah|kaidah|"
+    r"metode|temuan|dapatan|angka|data|contoh|kelemahan|"
+    r"kekurangan|risiko|rekomendasi|cadangan|penambahbaikan|"
+    r"perbaikan|pendekatan|prosedur|laporan|sumber|isu)\s+"
+    r"(?:ini|itu|tersebut|tadi|berkenaan)\b"
+    r"|\b(?:how\s+(?:can|could)\s+(?:we|bawaslu)\s+(?:improve|"
+    r"address|evaluate|compare)\s+(?:them|those|it)|"
+    r"bagaimana\s+(?:cara\s+)?(?:memperbaiki|menambahbaik)\s+"
+    r"(?:semuanya|hal\s+ini))\b", re.I)
+TOPIC_CHANGE = re.compile(
+    r"\b(?:switch\s+(?:the\s+)?topic|new\s+topic|unrelated|"
+    r"instead\s+(?:discuss|explain)|beralih\s+topik|topik\s+baru|"
+    r"ganti\s+topik|topik\s+lain)\b", re.I)
+_BAWASLU_TOPIC = re.compile(
+    r"\b(?:bawaslu|pengawas\s+pemilu|election\s+supervision|"
+    r"election\s+monitoring|pengawasan\s+pemilu)\b", re.I)
+# Deterministic, non-user-derived retrieval labels. Do not transmit a previous
+# user's words, assistant answer, saved source text, or other private data.
+_PUBLIC_TOPICS = (
+    (re.compile(
+        r"\b(?:technology|technologies|digital|teknologi|sistem|"
+        r"aplikasi|systems?|tools?|siwaslu|siwaslih|gowaslu|"
+        r"sigaplapor|cyber|siber)\b", re.I),
+     "digital election-monitoring tools, public-reporting systems and cyber supervision"),
+    (re.compile(
+        r"\b(?:social\s+media|media\s+sosial|online\s+content|"
+        r"konten\s+daring|disinformation|disinformasi)\b", re.I),
+     "online election content and evidence verification"),
+    (re.compile(
+        r"\b(?:reports?|complaints?|laporan|aduan|temuan|"
+        r"violations?|pelanggaran|penanganan)\b", re.I),
+     "election-violation reporting, verification and follow-up"),
+    (re.compile(
+        r"\b(?:law|regulation|perbawaslu|undang.undang|"
+        r"pasal|ketentuan|legal)\b", re.I),
+     "official election-supervision laws and procedures"),
+    (re.compile(
+        r"\b(?:risk|risiko|vulnerability|kerawanan|"
+        r"prevention|pencegahan)\b", re.I),
+     "election-supervision risk and prevention"),
+)
+
+
+def _has_read_public_evidence(turn):
+    if not isinstance(turn, dict):
+        return False
+    return any(
+        isinstance(s, dict)
+        and str(s.get("type") or "").startswith("PUBLIC_")
+        and s.get("read_status") == "READ"
+        and isinstance(s.get("id"), str) and bool(s["id"])
+        and isinstance(s.get("excerpt"), str) and bool(s["excerpt"].strip())
+        for s in (turn.get("sources") or [])
+    )
+
+
+def _matching_general_antecedent(question, prior):
+    """Recognize explicit referential follow-ups across EN/ID/MY, fail closed.
+
+    Follow only the immediately previous turn's READ public evidence. To allow
+    a short chain of referential questions, check at most three prior user
+    questions for an established public Bawaslu topic; stop on an independent
+    topic switch. The past question/answer never becomes source evidence or
+    externally searched text.
+    """
+    if (not isinstance(question, str)
+            or not GENERAL_REFERENCE.search(question)
+            or TOPIC_CHANGE.search(question)
+            or OTHER_LOCATION.search(question)
+            or not safe_for_public(question)
+            or not isinstance(prior, (list, tuple)) or not prior):
+        return None
+    latest = prior[-1]
+    if not _has_read_public_evidence(latest):
+        return None
+    for t in reversed(prior[-4:]):
+        if not isinstance(t, dict):
+            return None
+        previous = t.get("question")
+        if (not isinstance(previous, str) or not safe_for_public(previous)
+                or TOPIC_CHANGE.search(previous)
+                or OTHER_LOCATION.search(previous)):
+            return None
+        if _BAWASLU_TOPIC.search(previous):
+            return latest
+        if not (GENERAL_REFERENCE.search(previous)
+                or FOLLOWUP.search(previous)
+                or LEGAL_OBJECT_REFERENCE.search(previous)):
+            return None
+    return None
+
+
+def _bounded_topic_hint(prior):
+    """Fixed public focus inferred from prior user topic; no history leakage."""
+    for turn in reversed(prior[-4:]):
+        text = turn.get("question") if isinstance(turn, dict) else ""
+        if isinstance(text, str) and _BAWASLU_TOPIC.search(text):
+            labels = [label for pattern, label in _PUBLIC_TOPICS
+                      if pattern.search(text)]
+            return " Prior public topic: " + (
+                "; ".join(labels[:2])
+                if labels else "Bawaslu election supervision practices"
+            ) + "."
+    return " Prior public topic: Bawaslu election supervision practices."
+
+
 # QA05: a later question may refer to an exact PUBLIC legal object from the
 # immediately preceding turn without naming Bawaslu again. Require an
 # explicit deictic reference and the same authorized public Pemilu topic.
@@ -186,6 +301,14 @@ def research_query(question, prior):
         focused = question.strip() + PUBLIC_FOCUS
         if safe_for_public(focused):
             return focused, referenced
+    # Broad deictic follow-ups must resolve the same owner-scoped public
+    # subject; otherwise "these technologies" retrieves generic new pages
+    # and loses the prior citations, even though the chat stays the same.
+    general = _matching_general_antecedent(question, prior)
+    if general is not None:
+        focused = question.strip() + PUBLIC_FOCUS + _bounded_topic_hint(prior)
+        if safe_for_public(focused):
+            return focused, general
     if not FOLLOWUP.search(question):
         return question, None
     if re.search(r"\bbawaslu\b", question, re.I) or OTHER_LOCATION.search(question):

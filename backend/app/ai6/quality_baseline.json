@@ -12,7 +12,7 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "f98f6fdfb9c3bbd7eb0341c0360b5ba2c46f706f",
+    "backend/app/ai6/ai5_replica.py": "1028f745fef087160cebcbd730c65b22d9aa8326",
     "backend/app/ai6/chat.py": "b9a58a5ec4209418cc5fa1539d88d482287d9ade",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
@@ -29,7 +29,8 @@
     "backend/app/ai5/engine.py": "08dfc3ff9ee0fce7aecaa114963aa0062c6eb12d",
     "backend/app/ai5/web.py": "50117b4e9a514e1b727752636564dbb3882ed572",
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
-    "backend/app/ai6/qa04_full_process.py": "f2ffd58ed26fdc46f7c6927e0c7d7d061a218c94"
+    "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
+    "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951"
   },
   "configuration_contract": {
     "source_mode": "WEB_ONLY",
@@ -49,7 +50,7 @@
     "Knowledge Depository document retrieval and PDF-first PDF+WWW fusion are NOT yet wired into the authenticated AI6 chat.",
     "Independent source-review outages may produce SOURCE_BOUNDED_PRIMARY_UNAUDITED; it is NOT a verification pass.",
     "AI5-model snapshot alone cannot guarantee deterministic model outputs or future provider behavior.",
-    "QA-04 refinement is not yet live-tested; user signoff remains required for approval."
+    "Latest case-evidence/working-day refinement has not yet undergone live staging evaluation; offline QA alone is not an answer-quality baseline PASS."
   ],
   "acceptance_required": [
     "QA-04 full Bawaslu procedure: accurate and sourced first and later plenary, final real-case outcome.",
@@ -64,19 +65,33 @@
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
   "next_step": "QA-only validation. Do not publish a new GHCR image or deploy to Render until explicit approval.",
   "last_protected_refinement": {
-    "status": "QA_ONLY_PENDING_STAGING_ACCEPTANCE",
-    "approved_scope": "User explicitly approved targeted QA-04 PARTIAL-to-PASS refinement",
-    "rollback_checkpoint": "5ae621cc29802c34526a1c2572c34f4d4d30c685",
+    "status": "QA_ONLY_PENDING_LIVE_ACCEPTANCE",
+    "authorization": "User explicitly approved narrow real-case preservation and legal working-day precision refinement, with no unrelated changes.",
+    "previous_staging_source_commit": "d34c1dcf267df86a67c7bc72973e0be22b59cf6b",
+    "previous_published_release_commit": "462498c8e709c530c8baee85f4a666e22daebf4d",
+    "previous_immutable_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:7003da80b3feee54556d43bbef709335df45a382946cc063d7ae842d9b6120a6",
     "affected_components": [
-      "AI6 official-law source retrieval",
-      "AI6 answer coverage verification",
-      "AI6 fail-safe legal narrative"
+      "AI6-only verified real-case evidence preservation",
+      "AI6-only bounded legal-recovery answer",
+      "AI6-only QA04 evidence packet and completeness hints"
+    ],
+    "explicitly_unchanged": [
+      "AI5",
+      "DANIA AI",
+      "frozen AI5 brain system prompt",
+      "AI6 authentication/history",
+      "frontend",
+      "Dockerfile",
+      "general WWW retrieval"
     ],
     "qa_required": [
-      "QA-04 complete post-registration handling with primary-law evidence",
-      "QA-04B unchanged and still correct",
-      "Tegal Temuan not mislabeled as Laporan",
-      "AI5 DANIA isolation and full backend regression"
+      "Official Bawaslu real-case source classification and non-Tegal case preservation",
+      "No promotion of unread, ineligible, missing or negated case outcomes",
+      "Pasal 1 angka 42 working-day statement only after independently READ primary text",
+      "QA04 full process answer and end-to-end source-grounded correction",
+      "QA04B source and chronology consistency",
+      "Multiquestion AI6 tests and full AI5/DANIA regression",
+      "Live staging manual answers and user approval required before baseline status change"
     ],
     "publish_or_deploy_authorized": false
   }

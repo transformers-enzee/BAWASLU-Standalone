@@ -54,6 +54,7 @@ def early():
         "resolved_url": law_sources.OFFICIAL_PDF,
         "title": "Perbawaslu Nomor 7 Tahun 2022 — Pasal 15-17",
         "document_type": "PDF_VERIFIED_SELECTED_ARTICLE_PAGES",
+        "basis": "LIVE_PRIMARY_PDF_PROVISION_READ",
         "excerpt": (
             "Perbawaslu 7 Tahun 2022. Pasal 15 kajian awal atas Laporan "
             "meneliti syarat formal dan materiil. Pasal 16 hasil kajian awal "

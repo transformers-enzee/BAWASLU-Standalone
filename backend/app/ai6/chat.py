@@ -101,9 +101,26 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
             "ai6_priority_pemilu_case_id", ""),
         "case_read_probes": list(public.get("ai6_pemilu_case_probes") or [])[:2],
     }
-    cfg["ai6_qa04_retrieval"] = qa04_retrieval
     cfg["qa04_plenary_comparison"] = followup.is_plenary_followup(
         cfg["question"])
+    if cfg["qa04_plenary_comparison"]:
+        # The 21-page source count seen in staging only establishes generic
+        # WWW retrieval. It does NOT establish that both exact enacted-law
+        # groups required by QA04B were read. Include machine-readable
+        # evidence provenance in the *actual* authenticated chat response.
+        from .plenary_recovery import (
+            verified_early_source, verified_later_source,
+        )
+        qa04_retrieval["plenary_source_groups"] = {
+            "early": "VERIFIED_READ" if verified_early_source(sources)
+            else "NOT_VERIFIED",
+            "later": "VERIFIED_READ" if verified_later_source(sources)
+            else "NOT_VERIFIED",
+        }
+        qa04_retrieval["source_pair_ready"] = all(
+            status == "VERIFIED_READ"
+            for status in qa04_retrieval["plenary_source_groups"].values())
+    cfg["ai6_qa04_retrieval"] = qa04_retrieval
     cfg["source_support_audit_required"] = synthesizer is None and search and bool(sources)
     cfg["recent"] = bool(
         cfg["recent"] or (not stable_law

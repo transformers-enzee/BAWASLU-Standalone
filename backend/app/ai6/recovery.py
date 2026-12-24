@@ -216,7 +216,7 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
                         if any(term in low for term in aliases)]
             # Require at least TWO distinct question dimensions. Bawaslu's
             # name alone or a generic election headline cannot qualify.
-            if len(matching) < 2:
+            if len(matching) < 3:
                 continue
             ranked.append((len(matching), len(sentence), sentence))
         if not ranked:

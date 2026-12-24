@@ -1,18 +1,17 @@
-AI6 QA-04 full procedure evidence refinement - APPROVED STAGING-ONLY GHCR PUBLICATION
-Approved source revision: d34c1dcf267df86a67c7bc72973e0be22b59cf6b
+AI6 CASE EVIDENCE AND WORKING-DAY REFINEMENT - STAGING ONLY RELEASE
+Approved QA-only source revision: f4fd1842e7e837d69ce2ae38494478e011fbbaf0
 Working branch: feat/dev3-ai-knowledge
-Requested action: publish an immutable GHCR Docker image for staging manual QA ONLY.
-Do NOT deploy to Render or production. Do NOT modify AI5, DANIA, AI6 core, frontend, Dockerfile, or secrets.
-This metadata-only release commit changes ONLY: .github/dev3-manual-qa-image-request.txt.
-All application sources and protected candidate baseline match the approved source revision above.
+Approval: user said "continue option 2" after requesting staging image publication for this QA-passed refinement.
+Intended action: Publish new immutable GHCR Docker image for staging manual QA only.
+RESTRICTION: Do NOT deploy to Render or production.
+Metadata-only release: change ONLY .github/dev3-manual-qa-image-request.txt; the application, AI5, DANIA AI, protected AI6 brain, Dockerfile, tests, and frontend stay byte-identical to approved source revision.
 
-Verified successful source-commit GitHub Actions:
-- AI6 QA03 focused regression: run 51531761169; 190 passed, 1 skipped, 12 subtests passed.
-- DANIA Original Brain Restoration QA: run 51531761155; SUCCESS.
-- DANIA Dev3 Restoration Full Offline Regression: run 51531761232; 4596 passed, 8 skipped, 141 subtests passed.
-- BAWASLU Dev3 AI Knowledge image workflow: run 51531761182; SUCCESS (publish intentionally skipped for [qa-only] source commit).
-
-Only after GHCR publishes: verify the digest directly from successful docker/build-push-action plus immutable image reference output.
-QA-04 live PARTIAL-to-PASS remains unverified pending staging manual QA.
-Protected AI6 response-quality baseline remains CANDIDATE; live QA user approval is required.
-No Render deployment authorized by this release request.
+Verified QA gates for the source revision:
+- AI6 QA03 focused regression run 51536467659: SUCCESS, 202 passed, 1 skipped, 12 subtests.
+- DANIA Original Brain Restoration QA run 51536468023: SUCCESS.
+- DANIA Dev3 Restoration Full Offline Regression run 51536467652: SUCCESS, 4608 passed, 8 skipped, 141 subtests.
+- BAWASLU Dev3 AI Knowledge - GHCR image run 51536467638: SUCCESS; publication skipped for [qa-only] commit.
+Refinement: general case-evidence preservation and statutory working-day precision. No changes to AI5 or DANIA AI.
+Protected AI6 baseline is still a CANDIDATE until the user verifies live staging answers.
+After GHCR push, verify SHA256 from the completed publish action and the immutable image output.
+No Render deploy is authorized.

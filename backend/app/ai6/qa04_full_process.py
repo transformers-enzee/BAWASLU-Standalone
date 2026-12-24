@@ -232,3 +232,127 @@ def case_entry_hint(sources):
                     "Laporan. Label the example Temuan explicitly and "
                     "do not generalize its outcome to all complaints.")
     return None
+
+
+def source_bounded_full_answer(sources, language, question):
+    """Construct only enacted-law facts from the complete independently READ set.
+
+    This is the last-resort informative answer when model/audit reliability is
+    limited. It must NEVER be labeled as an independently model-verified PASS
+    unless a separate review subsequently approves its actual cited claims.
+    """
+    if language != "Indonesian" or not wants_full_report_process(question):
+        return None
+    selected = verified_full_sources(sources)
+    if selected is None:
+        return None
+    e = "[[" + law_sources.SOURCE_ID + "]]"
+    h = "[[" + HANDLING_ID + "]]"
+    l = "[[" + law_sources.FOLLOWUP_SOURCE_ID + "]]"
+    d = "[[" + DISPOSITION_ID + "]]"
+    parts = [
+        "Bawaslu menangani dugaan pelanggaran Pemilu dengan membedakan "
+        "**Laporan masyarakat** dari **Temuan pengawas**. Untuk Laporan, "
+        "alur intinya ialah penyampaian dan kajian awal, pleno atas kajian "
+        "awal, registrasi bila syarat terpenuhi, kajian dan klarifikasi "
+        "setelah registrasi, pleno atas kajian hasil pemeriksaan, lalu "
+        "tindak lanjut sesuai jenis pelanggaran. " + e + h + l,
+        "## 1. Penyampaian laporan dan kajian awal",
+        "Bawaslu memeriksa syarat formal dan materiel, dugaan jenis "
+        "pelanggaran serta kemungkinan pelimpahan. Kajian awal disusun "
+        "paling lama **2 hari setelah Laporan disampaikan** menurut "
+        "Pasal 15. Ini belum menyatakan pihak terlapor bersalah. " + e,
+        "## 2. Pleno kajian awal dan registrasi",
+        "Pasal 16 menetapkan hasil kajian awal diputuskan melalui rapat "
+        "pleno, dengan Formulir Model B.7. Menurut Pasal 17, laporan "
+        "yang memenuhi persyaratan dan termasuk dugaan pelanggaran "
+        "Pemilu dicatat dalam buku register dan diberi nomor. "
+        "Registrasi terjadi **setelah** kajian awal dan pleno, "
+        "bukan sebelum kedua tahapan itu. " + e,
+        "## 3. Penanganan, kajian dan klarifikasi",
+        "Menurut Pasal 26, penanganan dilakukan paling lama **7 Hari** "
+        "setelah Temuan atau Laporan diterima dan diregistrasi. "
+        "Jika diperlukan keterangan tambahan, keterangan dan kajian "
+        "dilakukan paling lama **14 Hari** sejak penerimaan dan "
+        "registrasi; ini bukan tambahan 14 Hari di atas 7 Hari. " + h,
+        "Pasal 27–30 mengatur kajian dan klarifikasi untuk mendapatkan "
+        "keterangan dari Pelapor, Terlapor, saksi dan/atau ahli, termasuk "
+        "mekanisme tatap muka atau media daring menurut ketentuannya. "
+        "Bukti dan keterangan harus diperiksa sebelum menentukan hasil. " + h,
+        "## 4. Pleno hasil kajian setelah pemeriksaan",
+        "Pasal 36 mensyaratkan kajian dugaan pelanggaran memuat posisi "
+        "kasus, daftar bukti, fakta dan analisis, kesimpulan serta "
+        "rekomendasi. Kajian dituangkan dalam Model B.13 dan diputuskan "
+        "melalui rapat pleno. Pasal 37 membedakan hasil yang termasuk "
+        "Pelanggaran Pemilu dan yang bukan Pelanggaran Pemilu. "
+        "Ini berbeda dengan **pleno awal Pasal 16** sebelum registrasi. " + l,
+        "## 5. Penentuan tindak lanjut",
+        "Pasal 43 mengatur pemberkasan. Pasal 44–45 mengatur tindak lanjut "
+        "pelanggaran **kode etik penyelenggara**, termasuk rekomendasi "
+        "kepada DKPP untuk kategori jabatan yang diatur. "
+        "Pasal 46 mengatur penerusan atau rekomendasi pelanggaran "
+        "**administratif** menurut tingkat kewenangan. " + d,
+        "Pasal 47 mengatur penerusan dugaan **tindak pidana Pemilu** "
+        "kepada penyidik kepolisian dalam Sentra Gakkumdu sesuai "
+        "tingkatannya. Ini tidak berarti semua laporan menjadi pidana "
+        "atau langsung terbukti. " + d,
+        "Pasal 48 mengatur penghentian perkara yang hasil kajiannya "
+        "dikategorikan **bukan pelanggaran**, diputuskan melalui pleno. "
+        "Pasal 49 mengatur rekomendasi dugaan pelanggaran "
+        "**peraturan perundang-undangan lainnya** kepada pihak atau "
+        "instansi berwenang melalui pleno. " + l,
+        "## Dasar hukum",
+        "**Perbawaslu Nomor 7 Tahun 2022:** Pasal 15–17 (kajian awal, "
+        "pleno, registrasi); Pasal 26–30 (batas penanganan dan "
+        "klarifikasi); Pasal 36–37 (kajian substantif dan pleno); "
+        "Pasal 43–49 (tindak lanjut sesuai jenis dugaan). "
+        + e + h + l + d,
+    ]
+    used = [law_sources.SOURCE_ID, HANDLING_ID,
+            law_sources.FOLLOWUP_SOURCE_ID, DISPOSITION_ID]
+    for s in sources:
+        if not isinstance(s, dict):
+            continue
+        text = str(s.get("excerpt") or "")
+        sid = s.get("id")
+        if not (isinstance(sid, str)
+                and s.get("type") == "PUBLIC_OFFICIAL"
+                and s.get("read_status") == "READ"
+                and "tegalkab.bawaslu.go.id" in str(s.get("url") or "")
+                and re.search(r"002/Reg/TM/PP/", text, re.I)
+                and re.search(r"\bTegal\b", text, re.I)
+                and re.search(r"10\s*\(sepuluh\)\s*bulan", text, re.I)
+                and re.search(r"Rp\s*10\.000\.000", text, re.I)):
+            continue
+        parts.extend([
+            "## Contoh kasus nyata: Temuan Bawaslu Kabupaten Tegal",
+            "Dalam perkara Pemilu 2024, Bawaslu Kabupaten Tegal "
+            "mencatat **Temuan** bernomor 002/Reg/TM/PP/Kab/14.32/II/2024. "
+            "Ini adalah *Temuan* pengawas, bukan *Laporan* warga, "
+            "sehingga tidak boleh dijadikan contoh identik tahap "
+            "penerimaan laporan masyarakat. Setelah penanganan bersama "
+            "Gakkumdu, perkara berlanjut ke persidangan; sumber Bawaslu "
+            "mencatat vonis pidana 10 bulan dan denda Rp10.000.000. "
+            "[[" + sid + "]]",
+        ])
+        used.append(sid)
+        break
+    else:
+        parts.extend([
+            "## Contoh hipotetis (bukan perkara nyata)",
+            "Misalnya, seorang pemilih menyampaikan laporan dugaan "
+            "politik uang beserta uraian kejadian dan bukti. Laporan "
+            "dinilai dalam kajian awal dan pleno; jika memenuhi "
+            "persyaratan lalu diregistrasi, petugas melakukan kajian "
+            "serta klarifikasi. Hasil kajian dibahas dalam pleno dan "
+            "ditindaklanjuti menurut klasifikasi serta kewenangan "
+            "yang diatur, bukan otomatis menetapkan pelanggaran. "
+            + e + h + l,
+        ])
+    return {
+        "title": "Alur lengkap penanganan Temuan dan Laporan Pemilu",
+        "body": "\n\n".join(parts),
+        "draft": "",
+        "table": {"title": "", "columns": [], "rows": []},
+        "open_questions": [], "source_ids": used,
+    }

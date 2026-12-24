@@ -193,7 +193,7 @@ def missing_coverage(answer, sources, question):
         ("handling_deadline", r"pasal\s*26|7\s*\(?tujuh\)?\s*hari"),
         ("additional_information", r"\b14\s*(?:\(\s*empat\s+belas\s*\)\s*)?hari"),
         ("substantive_clarification", r"klarifikasi"),
-        ("later_plenary", r"pasal\s*36|pleno.{0,80}kajian|kajian.{0,80}pleno"),
+        ("later_plenary", r"pasal\s*36|pleno.{0,80}(?:kajian\s+dugaan\s+pelanggaran|hasil\s+pemeriksaan)|kajian\s+dugaan\s+pelanggaran.{0,80}pleno"),
         ("ethical_route", r"kode\s+etik|dkpp"),
         ("administrative_route", r"administratif"),
         ("criminal_route", r"pidana|gakkumdu"),

@@ -41,6 +41,28 @@ FROZEN = {"contract": "LAYER1_20261223_COMPACT_3",
           "prompt_version": "LAYER1_PROMPT_20261223_6",
           "scorer": "AI_TEST_SET_SCORER_20261223_2"}
 MAX_REQUESTS = 5
+MODE_ENV = {"BAWASLU_LAYER1_COMPACT_CONTRACT": "1",
+            "BAWASLU_LAYER1_STRICT_SCHEMA": "1",
+            "BAWASLU_LAYER1_CONTEXT_CONTRACT": "C2"}
+
+
+def _select_mode():
+    """Fix the layer's mode before any app module is imported.
+
+    The layer reads its mode once, at import, into module constants (``C2``,
+    ``COMPACT``, ``CONTRACT``, ``PROMPT_VERSION``). A flag set after that import is
+    reported by ``identifiers`` but never used by the request or the validator, which is
+    how the first Group A round recorded COMPACT_3 / PROMPT_6 while answering and
+    validating under COMPACT_2 / PROMPT_5. Called by ``main`` before its app imports, and
+    by ``_prepare`` for a caller that loads this script late.
+    """
+    os.environ.update(MODE_ENV)
+
+
+def _mode_constants(layer1):
+    """The mode the layer itself froze, which is what a request actually uses."""
+    return {"contract": layer1.CONTRACT, "prompt_version": layer1.PROMPT_VERSION,
+            "context": "C2" if layer1.C2 else "C1", "compact": layer1.COMPACT}
 
 
 def _prepare(group, confirmed):
@@ -50,9 +72,7 @@ def _prepare(group, confirmed):
     page. The frozen dataset file keeps ``expected`` empty on purpose, so the gate has
     to read the confirmation the page stored, never the file.
     """
-    os.environ["BAWASLU_LAYER1_COMPACT_CONTRACT"] = "1"
-    os.environ["BAWASLU_LAYER1_STRICT_SCHEMA"] = "1"
-    os.environ["BAWASLU_LAYER1_CONTEXT_CONTRACT"] = "C2"
+    _select_mode()
     from app import ai_test_set_v1 as testset
     from app import assessment_context_c2_20261223 as c2_contract
     from app import assessment_layer1_20261209 as layer1
@@ -68,6 +88,13 @@ def _prepare(group, confirmed):
     contract, prompt_version = layer1.identifiers(compact, c2)
     running = {"contract": contract, "context": c2_contract.WIRE_CONTRACT,
                "prompt_version": prompt_version, "scorer": testset.SCORER_VERSION}
+    # ``identifiers`` reads the flags at call time; the request and the validator use the
+    # constants the layer froze at import. A process that imported the layer earlier has
+    # the two disagree, so the constants are checked apart and the paid path refuses.
+    layer_mode = _mode_constants(layer1)
+    layer_matches = (layer_mode["contract"] == FROZEN["contract"]
+                     and layer_mode["prompt_version"] == FROZEN["prompt_version"]
+                     and layer_mode["context"] == "C2")
     drift = {name: (FROZEN[name], running[name]) for name in FROZEN
              if FROZEN[name] != running[name]}
     if drift:
@@ -93,6 +120,7 @@ def _prepare(group, confirmed):
             "plan": {"dataset": DATASET, "group": group, "posts": chosen,
                      "unconfirmed": [p["key"] for p in posts if not p["confirmed"]],
                      "versions": running, "strict_schema_problems": problems,
+                     "layer_constants": layer_mode, "layer_matches_frozen": layer_matches,
                      "max_provider_requests": MAX_REQUESTS, "retries": False,
                      "fallback": False, "phase2_enabled": False}}
 
@@ -121,6 +149,8 @@ def main():
                         help="actually send the group's five paid requests")
     args = parser.parse_args()
 
+    # Before any app import: the layer reads its mode once, at import.
+    _select_mode()
     from app import ai_test_set_v1 as testset
     from app.db import SessionLocal
     db = SessionLocal()
@@ -137,6 +167,10 @@ def main():
             return 0
         if not plan["all_expectations_confirmed"]:
             raise SystemExit("A group expectation is unconfirmed; refusing to send")
+        if not plan["layer_matches_frozen"]:
+            raise SystemExit("The layer froze a different mode at import: "
+                             + json.dumps(plan["layer_constants"], sort_keys=True)
+                             + "; run the harness in a fresh process")
         if ceilings["daily_used"] >= ceilings["caps"]["daily_runs"]:
             raise SystemExit("Daily paid-round ceiling reached; no request made")
         if ceilings["lifetime_used"] >= ceilings["caps"]["total_calls"]:

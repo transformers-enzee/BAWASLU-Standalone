@@ -6,6 +6,9 @@ confirmation a developer stored on the test-set page: the frozen dataset file ke
 ``expected`` empty, so a file-based check would refuse every group forever.
 """
 import importlib.util
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -41,6 +44,28 @@ def test_the_plan_pins_the_frozen_pair_and_five_requests():
     assert plan["retries"] is False
     assert plan["fallback"] is False
     assert plan["phase2_enabled"] is False
+
+
+def test_the_harness_selects_the_frozen_mode_before_the_layer_is_imported():
+    """The layer freezes its mode at import, so the flags have to be set before it.
+
+    The first Group A round (2026-12-24) set the flags after importing the test-set
+    module, so the plan reported COMPACT_3 / PROMPT_6 while the request and the validator
+    used COMPACT_2 / PROMPT_5. This runs the real ordering in a fresh process.
+    """
+    code = ("import importlib.util, json\n"
+            "spec = importlib.util.spec_from_file_location('v4_c2_benchmark', %r)\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            "mod._select_mode()\n"
+            "from app import assessment_layer1_20261209 as layer1\n"
+            "print(json.dumps(mod._mode_constants(layer1)))\n") % str(SCRIPT)
+    out = subprocess.run([sys.executable, "-c", code], cwd=str(SCRIPT.parents[1]),
+                         capture_output=True, text=True, timeout=180)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == {"contract": "LAYER1_20261223_COMPACT_3",
+                                      "prompt_version": "LAYER1_PROMPT_20261223_6",
+                                      "context": "C2", "compact": True}
 
 
 def test_the_gate_reads_stored_confirmations_not_the_dataset_file():

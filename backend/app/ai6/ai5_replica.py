@@ -15,6 +15,7 @@ import httpx
 from . import (
     ai5_brain_snapshot as frozen, legal, plenary_recovery, presentation,
     procedure, recovery, verification, qa04_full_process,
+    evidence_guidance,
 )
 from .language import preferred_language, strongly_mismatched
 
@@ -168,6 +169,10 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         return None, "MODEL_NOT_CONFIGURED"
     language = preferred_language(cfg["question"])
     authorized_history = list(history)[-7:]
+    # Focus the original generation on the strongest actual READ passages,
+    # rather than asking the model to reason across every retrieved page
+    # without a claim-to-source plan. No new or invented evidence is created.
+    focused_evidence = evidence_guidance.focus(cfg["question"], sources)
     context = {
         "user_request": cfg["question"], "today_indonesia": cfg["today"],
         "conversation_mode": cfg["mode"],
@@ -185,6 +190,9 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "answer_revision": cfg.get("answer_revision"),
         "prior_conversation_not_independent_evidence": authorized_history,
         "sources": _evidence_packet(cfg, sources),
+        "read_passage_focus_not_independent_evidence": focused_evidence,
+        "source_grounded_answer_plan": evidence_guidance.answer_plan(
+            cfg["question"], focused_evidence),
         "approval_required": True,
     }
     # If a verified dual-plenary source pair exists, provide its article
@@ -404,6 +412,94 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         "recovered_from_initial_audited_draft": True,
                         "correction_attempted": True}
                     return survivor, "COMPLETE"
+
+    # An overloaded draft can fail the citation audit even when many READ
+    # passages are available. The first correction sometimes preserves its
+    # unsupported draft assumptions. For research with several INDEPENDENT
+    # topical sources, perform one evidence-first REBUILD (not a rewrite).
+    # Do not run this when the first audit was unavailable: a model outage
+    # cannot be turned into evidence. Preserve exact QA04 protected paths.
+    if (len(focused_evidence) >= 3
+            and initial_verdict.get("status") != "AUDIT_UNAVAILABLE"
+            and verdict.get("status") != "AUDIT_UNAVAILABLE"
+            and not pair and not (
+                full_pair and qa04_full_process.wants_full_report_process(
+                    cfg["question"]))):
+        rebuilt_context = {
+            **context,
+            "answer_revision": (
+                "REBUILD the answer directly from independently READ public "
+                "passages, not from either previous draft. Start with a "
+                "substantive direct answer, then explain important mechanisms, "
+                "actual examples and practical implications requested by the "
+                "user. Avoid a list of quotations or generic caution notes. "
+                "Include only facts justified by the EXACT relevant READ "
+                "passage and end each factual sentence with its source ID. "
+                "Split long multi-fact claims into atomic cited sentences. "
+                "Distinguish real events, reported allegations, recommendations "
+                "and hypothetical suggestions. Do not invent statistics, "
+                "outcomes, dates, legal rules or technology deployments. "
+                "Never cite a URL, title or another model draft as evidence. "
+                "Use the provided source-grounded answer plan and focus "
+                "passages to select only the best sources. Answer in the "
+                "original question language. Return the required schema."
+            ),
+            "prior_failed_drafts_not_evidence": True,
+            "previous_audit_status_only": verdict.get("status"),
+            "attempt_reason": "EVIDENCE_FIRST_CLAIM_SUPPORT_RECOVERY",
+        }
+        rebuilt, rebuilt_status = _generate_request(
+            rebuilt_context, key, model, base)
+        if (rebuilt_status == "COMPLETE" and
+                not strongly_mismatched(rebuilt, language)):
+            candidate = presentation.remove_adjacent_exact_duplicate_prose(
+                frozen.sanitize(rebuilt, sources, cfg, web_status))
+            rebuilt_report = _positive_audit(
+                candidate, cfg, sources, key, model, base)
+            if rebuilt_report.get("status") == "MODEL_REVIEW_NO_ISSUES":
+                cfg["source_verification"] = {
+                    **rebuilt_report, "brain_profile": PROFILE,
+                    "evidence_first_rebuild": True,
+                    "correction_attempted": True,
+                    "independently_model_verified": True}
+                return candidate, "COMPLETE"
+            # Even this constrained attempt cannot bypass the review. If
+            # issues have exact indexes, salvage the supported lines, then
+            # independently re-audit the entire survivor as a new answer.
+            if rebuilt_report.get("status") == "UNSUPPORTED_CLAIMS":
+                pruned = verification.prune_disputed_lines(
+                    candidate, rebuilt_report)
+                if pruned:
+                    survivor, removed = pruned
+                    survivor = presentation.repair_after_evidence_removal(
+                        survivor, original=candidate, language=language)
+                    if survivor:
+                        survivor_audit = _positive_audit(
+                            survivor, cfg, sources, key, model, base)
+                        if survivor_audit.get("status") == (
+                                "MODEL_REVIEW_NO_ISSUES"):
+                            cfg["source_verification"] = {
+                                **survivor_audit,
+                                "status": "PARTIAL_SOURCED_ANSWER",
+                                "brain_profile": PROFILE,
+                                "evidence_first_rebuild": True,
+                                "removed_cited_sections": removed,
+                                "independently_model_verified": True}
+                            return survivor, "COMPLETE"
+            # Store ONLY bounded status metadata, not drafts or page text.
+            cfg["evidence_rebuild_diagnostics"] = {
+                "attempted": True,
+                "generation_status": rebuilt_status,
+                "audit_status": rebuilt_report.get("status"),
+                "read_focus_count": len(focused_evidence),
+            }
+        else:
+            cfg["evidence_rebuild_diagnostics"] = {
+                "attempted": True,
+                "generation_status": rebuilt_status,
+                "audit_status": "NOT_RUN",
+                "read_focus_count": len(focused_evidence),
+            }
 
     # Restrict factual claims when no verified/read source can substantiate
     # the proposed draft. Prefer existing READ official-source explanations

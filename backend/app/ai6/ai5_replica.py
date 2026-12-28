@@ -529,11 +529,19 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             "brain_profile": PROFILE,
             "independently_model_verified": False,
             "source_bound_read_excerpts": True,
-            "correction_attempted": True}
+            "correction_attempted": True,
+            "initial_audit_status": initial_verdict.get("status"),
+            "post_correction_audit_status": verdict.get("status"),
+            "rebuild_diagnostics": cfg.get(
+                "evidence_rebuild_diagnostics", {"attempted": False})}
         return quoted, "COMPLETE"
     cfg["source_verification"] = {
         "status": "EVIDENCE_LIMITED",
         "reason": verdict.get("status", "NO_VERIFIED_SUPPORT"),
-        "brain_profile": PROFILE}
+        "brain_profile": PROFILE,
+        "initial_audit_status": initial_verdict.get("status"),
+        "post_correction_audit_status": verdict.get("status"),
+        "rebuild_diagnostics": cfg.get(
+            "evidence_rebuild_diagnostics", {"attempted": False})}
     return recovery.limited_answer(
         cfg["question"], language, "unverified_sources"), "COMPLETE"

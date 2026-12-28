@@ -84,10 +84,24 @@ def test_draft_accept_investigate_approve_resolve_and_reopen(db):
 def test_priority_current_signature_and_nonblocking_review_status(db,monkeypatch):
     from app import command_centre_reviewed, electoral_ai_briefing, bawaslu_ai_briefing
     monkeypatch.setenv("BAWASLU_INBOX_GATE1_READ_ENABLED","1")
+    # Production request sessions disable autoflush. Exercise the real read-only
+    # scan boundary so a mocked summary cannot hide pending assignment writes.
+    db.autoflush=False
     sig="a"*64
     card={"title":{"en":"A source-backed priority","id":"Prioritas"},"evidence_ids":["90:11"]}
     snap=SimpleNamespace(signature=sig,evidence={"90:11":{"source_stage":"OFFICER_REVIEWED","officer_review":{"relevance":"RELEVANT"},"ai_relevance":"RELEVANT"}})
-    def scan(*args,**kwargs):
+    concurrent_case_id=None
+    def scan(session,*args,**kwargs):
+        command_centre_reviewed._release_read_connection(session)
+        if concurrent_case_id is not None:
+            # A second coordinator may save changes while the compact scan
+            # has released its read transaction. Do not send a stale draft.
+            from sqlalchemy.orm import Session
+            with Session(session.get_bind()) as other:
+                case=other.get(cw.CaseAssignment,concurrent_case_id)
+                case.title="Changed by another coordinator"
+                meta=desk.latest_metadata(other,[case.id])[case.id]
+                desk._event(other,case,profile(other,user(other,5)),5,"SAVE_DRAFT",meta)
         inputs=kwargs.get("briefing_input",kwargs.get("bawaslu_briefing_input"))
         inputs.update(snapshot=snap,selection={})
         return {"complete":True}
@@ -149,15 +163,34 @@ def test_priority_current_signature_and_nonblocking_review_status(db,monkeypatch
         with pytest.raises(HTTPException) as no_jurisdiction:
             prepare(db,origin=origin,evidence_keys=["90:11"],send=True,target_scope="PROVINCE",target_province="Riau",assignee_id=2)
         assert no_jurisdiction.value.status_code==422
-        sent=domain=="electoral"
-        result=prepare(db,origin=origin,evidence_keys=card["evidence_ids"],send=sent)
+        # Reproduce the UI path: save an incomplete draft, then send with
+        # assignment properties filled in, including the receiving officer.
+        result=prepare(db,origin=origin,evidence_keys=card["evidence_ids"],send=False,
+                       title="",department="",assignee_id=None,due_date="")
         assert not result["existing"]
         cid=result["case_id"]
-        if not sent:
-            assert desk.detail(cid,user(db,1),db)["case"]["stage"]=="DRAFT"
-            assert act(db,cid,1,"DRAFT","SEND")["stage"]=="ASSIGNED"
+        assert desk.detail(cid,user(db,1),db)["case"]["stage"]=="DRAFT"
+        if domain=="electoral":
+            concurrent_case_id=cid
+            with pytest.raises(HTTPException) as conflict:
+                act(db,cid,1,"DRAFT","SEND",title="Stale title",
+                    department="Pengawasan",assignee_id=4,due_date=due())
+            assert conflict.value.status_code==409
+            concurrent_case_id=None
+            db.rollback()
+            current=desk.detail(cid,user(db,1),db)
+            assert current["case"]["title"]=="Changed by another coordinator"
+            assert current["case"]["stage"]=="DRAFT" and not current["history"]
+            assert cid not in [c["id"] for c in desk.board(user(db,4),db)["cases"]]
+        assert act(db,cid,1,"DRAFT","SEND",title="Verify reported issue",
+                   department="Pengawasan",assignee_id=4,due_date=due(),priority="Urgent")["stage"]=="ASSIGNED"
         detail=desk.detail(cid,user(db,4),db)
         assert detail["case"]["stage"]=="ASSIGNED"
+        assert detail["case"]["title"]=="Verify reported issue"
+        assert detail["case"]["assignee_id"]==4
+        assert detail["case"]["due_date"]==due()
+        assert detail["case"]["priority"]=="Urgent"
+        assert [e["action"] for e in detail["history"]]==["DESK_SEND"]
         assert len(detail["metadata"]["evidence"])==4 and all(r["review_required"] for r in detail["metadata"]["evidence"])
     assert db.query(cw.CaseAssignment).count()==count+2
     assert db.query(AuditEvent).filter_by(subject_type=GATE1_AUDIT_SUBJECT).count()==review_count
@@ -287,9 +320,24 @@ def test_candidate_citations_can_be_assigned_before_human_review(db,monkeypatch)
     assert preview["blocked_reason"] is None
     assert preview["sources"][0]["key"]=="11" and preview["sources"][0]["review_required"]
     count=db.query(AuditEvent).filter_by(subject_type=GATE1_AUDIT_SUBJECT).count()
-    cid=prepare(db,origin=origin,evidence_keys=["11"],send=True)["case_id"]
+    cid=prepare(db,origin=origin,evidence_keys=["11"],send=False,
+                title="",department="",assignee_id=None,due_date="")["case_id"]
+    assert not desk.board(user(db,4),db)["cases"]
+    # A stale or unauthorized candidate citation must still block dispatch
+    # without partially saving any of the assignment form.
+    with monkeypatch.context() as stale:
+        stale.setattr(ci,"_cited_authorized_evidence",lambda *a,**k:[])
+        with pytest.raises(HTTPException):
+            act(db,cid,1,"DRAFT","SEND",title="Candidate verification",
+                department="Pengawasan",assignee_id=4,due_date=due())
+    db.rollback()
+    assert desk.detail(cid,user(db,1),db)["case"]["stage"]=="DRAFT"
+    assert act(db,cid,1,"DRAFT","SEND",title="Candidate verification",
+               department="Pengawasan",assignee_id=4,due_date=due())["stage"]=="ASSIGNED"
     detail=desk.detail(cid,user(db,4),db)
     assert detail["metadata"]["evidence"][0]["review_required"]
+    assert detail["case"]["title"]=="Candidate verification"
+    assert [e["action"] for e in detail["history"]]==["DESK_SEND"]
     ref=detail["metadata"]["origin"]
     changed={**ref,"evidence_ids":["91:11"]}
     assert desk._visible_active_origin(db,profile(db,user(db,1)),1,desk._origin_key(changed),origin=changed)==cid

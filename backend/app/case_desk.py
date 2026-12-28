@@ -679,17 +679,44 @@ def document(case_id:int,document_id:int,user:User=Depends(current_user),db:Sess
     return Response(base64.b64decode(d["data"]),media_type="application/octet-stream",headers={"Content-Disposition":"attachment; filename*=UTF-8''"+quote(d["name"],safe=""),"X-Content-Type-Options":"nosniff","Cache-Control":"no-store"})
 
 
-@router.post("/cases/{case_id}/action")
-def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Session=Depends(get_db)):
-    p=profile(db,user);cw._require(p)
-    c=_case(db,p,user.id,case_id,lock=True)
+def _send_preflight(db,p,uid,case_id,body):
+    """Revalidate intelligence in a clean read transaction before draft writes.
+
+    Compact intelligence scans can detach ORM instances and roll back the read
+    transaction. Do not hold a case lock or change any assignment until this
+    completes. The caller re-locks and compares the draft revision afterwards.
+    """
+    c=_case(db,p,uid,case_id)
     m=latest_metadata(db,[c.id]).get(c.id)
     if not m: raise HTTPException(409,"Use the existing casework workflow for this legacy assignment")
+    if body.expected_stage!=m["stage"]: raise HTTPException(409,"Case changed; refresh and try again")
+    _need(_coordinator(c,p,uid) and m["stage"]=="DRAFT")
+    updated_at=c.updated_at
+    refreshed=None
+    if m.get("origin_selection"):
+        selection=PriorityOrigin(**m["origin_selection"])
+        selected=[str(src["source_id"]) if selection.domain=="candidate" else f'{src["campaign_id"]}:{src["source_id"]}' for src in m["evidence"]]
+        refreshed,_,_=_priority_sources(db,p,selection,selected)
+    # End any remaining read transaction, including candidate/manual cases.
+    # The subsequent lock must load the current committed draft.
+    db.rollback()
+    return updated_at,m,refreshed
+
+
+@router.post("/cases/{case_id}/action")
+def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=profile(db,user);cw._require(p);uid=user.id
+    preflight=_send_preflight(db,p,uid,case_id,body) if body.action=="SEND" else None
+    c=_case(db,p,uid,case_id,lock=True)
+    m=latest_metadata(db,[c.id]).get(c.id)
+    if not m: raise HTTPException(409,"Use the existing casework workflow for this legacy assignment")
+    if preflight is not None and (c.updated_at!=preflight[0] or m!=preflight[1]):
+        raise HTTPException(409,"Case changed; refresh and try again")
     stage=m["stage"]
     m["priority"]="Urgent" if m.get("priority")=="Urgent" else "No priority"
     if body.expected_stage!=stage: raise HTTPException(409,"Case changed; refresh and try again")
     report=db.query(cw.CaseReport).filter(cw.CaseReport.case_id==c.id,cw.CaseReport.id>m.get("report_floor",0)).order_by(cw.CaseReport.id.desc()).first()
-    perms=_permissions(c,p,user.id,m,report);coord=perms["coordinator"];worker=perms["worker"];a=body.action
+    perms=_permissions(c,p,uid,m,report);coord=perms["coordinator"];worker=perms["worker"];a=body.action
     note=body.note.strip()
     if a in ("SAVE_DRAFT","SEND"):
         _need(perms["send"])
@@ -715,16 +742,14 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
         if body.due_date is not None and body.due_date!=m.get("due_date"):
             m["due_date"]=_date(body.due_date,a=="SEND")
         if a=="SAVE_DRAFT":
-            _event(db,c,p,user.id,a,m,note)
+            _event(db,c,p,uid,a,m,note)
             return {"case_id":c.id,"stage":"DRAFT"}
         if not c.title.strip() or c.target_department not in cw.DEPARTMENTS: raise HTTPException(422,"Title and responsible department are required")
 
-        # Recheck that the original attached evidence is still within the
-        # coordinator's authorized source scope before dispatching a draft.
+        # Apply only the revalidated citations for this unchanged draft;
+        # keep the jurisdiction and individual source access checks below.
         if m.get("origin_selection"):
-            selection=PriorityOrigin(**m["origin_selection"])
-            selected=[str(src["source_id"]) if selection.domain=="candidate" else f'{src["campaign_id"]}:{src["source_id"]}' for src in m["evidence"]]
-            refreshed,_,_=_priority_sources(db,p,selection,selected)
+            refreshed=preflight[2]
             if c.target_scope=="PROVINCE" and any(src.get("verified_province")!=c.target_province for src in refreshed):
                 raise HTTPException(422,"All attached records must have verified jurisdiction in the receiving province")
             m["evidence"]=refreshed
@@ -740,17 +765,17 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
         if not (m.get("returned") and m.get("due_date")==m["returned"].get("due_date")): _date(m["due_date"],True)
         if not c.assignee_id: raise HTTPException(422,"Select a receiving officer")
         _officer(db,c.target_scope,c.target_province,c.assignee_id)
-        m["returned"]=None; m["stage"]="ASSIGNED";m["assigned_by"]=user.id;m["assignment_change"]=None
+        m["returned"]=None; m["stage"]="ASSIGNED";m["assigned_by"]=uid;m["assignment_change"]=None
     elif a=="DISCARD":
         _need(coord and stage=="DRAFT" and not m.get("returned"))
         m["stage"]="DISCARDED"
     elif a=="ACCEPT":
         _need(perms["accept"])
-        if c.assignee_id is None: c.assignee_id=user.id
+        if c.assignee_id is None: c.assignee_id=uid
         m["stage"]="INVESTIGATING";m["assignment_change"]=None
     elif a=="RETURN":
         _need(perms["accept"]); note=_note(body);m["stage"]="DRAFT"
-        m["returned"]={"actor_id":user.id,"actor_name":p["name"],"reason":note,"at":datetime.utcnow().isoformat(),"due_date":m.get("due_date")}
+        m["returned"]={"actor_id":uid,"actor_name":p["name"],"reason":note,"at":datetime.utcnow().isoformat(),"due_date":m.get("due_date")}
         c.assignee_id=None
     elif a=="PROPERTIES":
         _need(coord and stage in ("DRAFT","ASSIGNED"))
@@ -759,7 +784,7 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
         if body.priority is not None: m["priority"]="Urgent" if body.priority=="Urgent" else "No priority"
         if body.due_date is not None and body.due_date!=m["due_date"]: m["due_date"]=_date(body.due_date,stage!="DRAFT")
         note=f"{note}\n{before} → Priority: {m.get('priority','')} · Due date: {m.get('due_date','')}"
-        if stage=="ASSIGNED": m["assignment_change"]={"actor_id":user.id,"at":datetime.utcnow().isoformat(),"reason":note}
+        if stage=="ASSIGNED": m["assignment_change"]={"actor_id":uid,"at":datetime.utcnow().isoformat(),"reason":note}
     elif a=="REASSIGN":
         _need(coord and stage in ("DRAFT","ASSIGNED"))
         note=_note(body)
@@ -768,7 +793,7 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
         c.assignee_id=_officer(db,c.target_scope,c.target_province,body.assignee_id)
         note=f"{note}\nAssigned officer: {old_officer or 'Unassigned'} → {c.assignee_id}"
         if stage!="DRAFT":
-            m["stage"]="ASSIGNED";m["information"]=None;m["assigned_by"]=user.id;m["assignment_change"]={"actor_id":user.id,"at":datetime.utcnow().isoformat(),"reason":note}
+            m["stage"]="ASSIGNED";m["information"]=None;m["assigned_by"]=uid;m["assignment_change"]={"actor_id":uid,"at":datetime.utcnow().isoformat(),"reason":note}
     elif a=="CHECK":
         _need(worker and stage in WORKING)
         i=body.action_index
@@ -778,18 +803,18 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
         if task_status=="blocked" and not body.blocked_reason.strip(): raise HTTPException(422,"Enter the blocked reason")
         item=m["actions"][i]
         item.update(done=task_status=="done",status=task_status,note=note,blocked_reason=body.blocked_reason.strip() if task_status=="blocked" else "")
-        doc=_document(db,c,p,user.id,body)
+        doc=_document(db,c,p,uid,body)
         if doc: item.setdefault("documents",[]).append(doc)
     elif a=="NOTE":
         _need(worker and stage in WORKING+("INFORMATION",));note=_note(body)
-        m["worknotes"].append({"note":note,"actor_id":user.id,"at":datetime.utcnow().isoformat()})
+        m["worknotes"].append({"note":note,"actor_id":uid,"at":datetime.utcnow().isoformat()})
         m["worknotes"]=m["worknotes"][-100:]
     elif a=="ADD_EVIDENCE":
         _need(worker and stage in WORKING)
         note=_note(body)
         if not body.evidence_title.strip(): raise HTTPException(422,"Enter an evidence title")
-        doc=_document(db,c,p,user.id,body)
-        m.setdefault("additional_evidence",[]).append({"title":body.evidence_title.strip(),"description":note,"reference":body.reference.strip(),"document":doc,"actor_id":user.id,"at":datetime.utcnow().isoformat()})
+        doc=_document(db,c,p,uid,body)
+        m.setdefault("additional_evidence",[]).append({"title":body.evidence_title.strip(),"description":note,"reference":body.reference.strip(),"document":doc,"actor_id":uid,"at":datetime.utcnow().isoformat()})
     elif a=="REQUEST_INFO":
         _need(worker and stage in WORKING);note=_note(body)
         if m.get("information"): m.setdefault("information_history",[]).append(m["information"])
@@ -804,8 +829,8 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
         r=body.report
         if a=="SUBMIT" and (not all(x["done"] for x in m["actions"]) or not r.findings.strip() or not r.verification_notes.strip()):
             raise HTTPException(422,"Complete the checklist, findings and verification notes before submission")
-        if not report or report.status!="DRAFT" or report.created_by!=user.id:
-            report=cw.CaseReport(case_id=c.id,created_by=user.id,title=r.title,status="DRAFT",
+        if not report or report.status!="DRAFT" or report.created_by!=uid:
+            report=cw.CaseReport(case_id=c.id,created_by=uid,title=r.title,status="DRAFT",
                 source_snapshot_json=json.dumps({"evidence":m["evidence"],"origin":m["origin"]},ensure_ascii=False))
             db.add(report)
         for key in ("title","executive_summary","findings","verification_notes","recommendations"):
@@ -819,17 +844,17 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
     elif a in ("APPROVE","REVISION"):
         _need(stage=="SUBMITTED" and perms["reviewer"] and report.status=="SUBMITTED")
         if a=="REVISION":
-            note=_note(body);m["revision"]={"actor_id":user.id,"reason":note,"at":datetime.utcnow().isoformat()}
+            note=_note(body);m["revision"]={"actor_id":uid,"reason":note,"at":datetime.utcnow().isoformat()}
         if a=="APPROVE":
             note=_note(body)
             if not body.outcome.strip(): raise HTTPException(422,"Select an operational outcome")
-            m["resolution"]={"outcome":body.outcome.strip(),"summary":note,"owner":body.follow_up_unit or c.target_department,"at":datetime.utcnow().isoformat(),"actor_id":user.id}
-        report.status="APPROVED" if a=="APPROVE" else "RETURNED";report.reviewed_by=user.id
+            m["resolution"]={"outcome":body.outcome.strip(),"summary":note,"owner":body.follow_up_unit or c.target_department,"at":datetime.utcnow().isoformat(),"actor_id":uid}
+        report.status="APPROVED" if a=="APPROVE" else "RETURNED";report.reviewed_by=uid
         report.review_comment=note;report.updated_at=datetime.utcnow();m["stage"]="RESOLVED" if a=="APPROVE" else "REVISION"
     elif a=="RESOLVE":
         _need(perms["resolve"]);note=_note(body)
         if not body.outcome.strip(): raise HTTPException(422,"Record an operational outcome")
-        m["resolution"]={"outcome":body.outcome.strip(),"summary":note,"owner":body.follow_up_unit or c.target_department,"at":datetime.utcnow().isoformat(),"actor_id":user.id};m["stage"]="RESOLVED"
+        m["resolution"]={"outcome":body.outcome.strip(),"summary":note,"owner":body.follow_up_unit or c.target_department,"at":datetime.utcnow().isoformat(),"actor_id":uid};m["stage"]="RESOLVED"
     elif a=="REOPEN":
         _need(perms["reopen"]);note=_note(body)
         if not c.assignee_id: raise HTTPException(422,"Receiving officer required")
@@ -837,11 +862,11 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
         if m.get("origin"):
             for key in sorted(m["origin"]["evidence_ids"]):
                 cid,rid=key.split(":");cw._lock_assignment_source(db,{"source_type":"SOCIAL","campaign_id":int(cid),"source_id":rid})
-            if _visible_active_origin(db,p,user.id,m.get("origin_key"),c.id,origin=m.get("origin")): raise HTTPException(409,"Another active assignment exists for this priority")
+            if _visible_active_origin(db,p,uid,m.get("origin_key"),c.id,origin=m.get("origin")): raise HTTPException(409,"Another active assignment exists for this priority")
         else:
             src=m["evidence"][0]
             cw._lock_assignment_source(db,src)
-            existing=cw._authorized_cases_query(db,p,user.id).filter(
+            existing=cw._authorized_cases_query(db,p,uid).filter(
                 cw.CaseAssignment.id!=c.id,cw.CaseAssignment.source_type==src["source_type"],
                 cw.CaseAssignment.campaign_id==src["campaign_id"],cw.CaseAssignment.source_id==src["source_id"],
                 cw.CaseAssignment.status!="CLOSED").first()
@@ -851,5 +876,5 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
         m["resolution"]=None;m["information"]=None
         for item in m["actions"]: item.update(done=False,note="",status="pending",blocked_reason="")
     c.status={"DRAFT":"OPEN","ASSIGNED":"ASSIGNED","INFORMATION":"NEEDS_INFORMATION","RESOLVED":"CLOSED","DISCARDED":"CLOSED"}.get(m["stage"],"IN_REVIEW")
-    _event(db,c,p,user.id,a,m,note)
+    _event(db,c,p,uid,a,m,note)
     return {"case_id":c.id,"stage":m["stage"]}

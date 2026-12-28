@@ -102,3 +102,17 @@ const prepareFlow=layoutPage.slice(layoutPage.indexOf('const prepare=useCallback
 assert.ok(prepareFlow.includes('setAssignmentTarget(')&&!prepareFlow.includes("'/desk/cases'"));
 assert.ok(layoutPage.includes('<IntelligenceAssignmentPanel target={assignmentTarget}')&&panel.includes('fromCaseManagement')&&panel.includes('onViewCase(success.caseId)'));
 console.log('PASS grouped priority catalog, review-required preview, deferred assignment creation and board return');
+
+// One shared role-aware, server-backed notification button must be inside the
+// board's priority filter group, not the global nav or another workflow.
+const noticeComponent=read('../src/components/intel/CaseNotifications.jsx');
+const priorityControls=root.slice(root.indexOf('className="cm-priority-tools"'),root.indexOf('</div>\n   </div>',root.indexOf('className="cm-priority-tools"')));
+assert.ok(priorityControls.indexOf('All priorities')>=0&&priorityControls.indexOf('<CaseNotifications')>priorityControls.indexOf('All priorities'));
+assert.ok(noticeComponent.includes("'/desk/notifications'")&&noticeComponent.includes("'/desk/notifications/read','POST'"));
+assert.ok(noticeComponent.includes('30000')&&noticeComponent.includes('document.hidden'));
+assert.ok(noticeComponent.includes('onOpenCase(n.case_id)')&&noticeComponent.includes('Mark all as read'));
+assert.ok(noticeComponent.includes('data-testid="notification-unread-count"')&&noticeComponent.includes("unread>0&&"));
+assert.ok(layoutCss.includes('.cm-notification-count{position:absolute;top:-5px;right:-5px')&&layoutCss.includes('.cm-priority-tools{display:flex'));
+assert.ok(noticeComponent.includes('REPORT_RESUBMITTED')&&noticeComponent.includes('ASSIGNMENT_RETURNED')&&noticeComponent.includes('REVISION_REQUIRED')&&noticeComponent.includes('INFORMATION_REQUESTED'));
+assert.ok(!noticeComponent.includes('localStorage')&&!noticeComponent.includes('sessionStorage'));
+console.log('PASS notification placement, server-backed read receipts, role events and refresh contract');

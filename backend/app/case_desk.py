@@ -878,3 +878,23 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
     c.status={"DRAFT":"OPEN","ASSIGNED":"ASSIGNED","INFORMATION":"NEEDS_INFORMATION","RESOLVED":"CLOSED","DISCARDED":"CLOSED"}.get(m["stage"],"IN_REVIEW")
     _event(db,c,p,uid,a,m,note)
     return {"case_id":c.id,"stage":m["stage"]}
+
+
+class NotificationRead(BaseModel):
+    ids: list[str] = Field(default_factory=list, max_length=100)
+
+
+@router.get("/notifications")
+def notifications(user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from .case_desk_notifications import notification_feed
+    p=profile(db,user)
+    return notification_feed(db,p,user.id)
+
+
+@router.post("/notifications/read")
+def notifications_read(body:NotificationRead,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    from .case_desk_notifications import mark_read
+    p=profile(db,user)
+    if any(len(key)>140 for key in body.ids):
+        raise HTTPException(422,"Invalid notification identifier")
+    return mark_read(db,p,user.id,body.ids)

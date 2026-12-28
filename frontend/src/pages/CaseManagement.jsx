@@ -7,6 +7,7 @@ import {caseLanes,caseBadge,caseDeskRequest,displayDate,wibDay,eligibleOfficers,
 
 import {DraftReference,DraftSourceCard} from '@/components/intel/AssignmentDraftHeader';
 import IntelligenceAssignmentPanel from '@/components/intel/IntelligenceAssignmentPanel';
+import CaseNotifications from '@/components/intel/CaseNotifications';
 import './case-management.css';
 const DOMAINS=[['electoral','Electoral Intelligence','Intelijen Pemilu','electoral'],['reputation','Reputation Intelligence','Intelijen Reputasi','bawaslu'],['candidate','Candidate Intelligence','Intelijen Kandidat','candidate']];
 const idLabel=caseReference;
@@ -158,7 +159,7 @@ return <main className={'cm-page '+(selected?'has-detail':'')} data-testid="case
     <select value={laneFilter} onChange={e=>setLaneFilter(e.target.value)} aria-label={T('Case stage','Tahap kasus')}><option value="all">{T('All cases','Semua kasus')}</option>{lanes.map(([lane])=><option key={lane} value={lane}>{laneLabels[lane]}</option>)}</select>
     <select value={domain} onChange={e=>setDomain(e.target.value)} aria-label={T('Intelligence','Intelijen')}><option value="all">{T('All intelligence','Semua intelijen')}</option>{DOMAINS.map(([k,en,id])=><option key={k} value={k}>{T(en,id)}</option>)}</select>
     {cc&&<select value={assignee} onChange={e=>setAssignee(e.target.value)} aria-label={T('Assignee','Petugas')}><option value="all">{T('All assignees','Semua petugas')}</option><option value="none">{T('Unassigned','Belum ditugaskan')}</option>{options.officers.filter(x=>x.can_receive).map(o=><option value={o.id} key={o.id}>{o.name}</option>)}</select>}
-    <select value={priority} onChange={e=>setPriority(e.target.value)} aria-label={T('Priority','Prioritas')}><option value="all">{T('All priorities','Semua prioritas')}</option><option>No priority</option><option>Urgent</option></select>
+    <div className="cm-priority-tools"><select value={priority} onChange={e=>setPriority(e.target.value)} aria-label={T('Priority','Prioritas')}><option value="all">{T('All priorities','Semua prioritas')}</option><option>No priority</option><option>Urgent</option></select>{options&&(cc||access?.permissions?.add_intelligence===true)&&<CaseNotifications key={scope} language={language} refreshKey={data} onOpenCase={openCase}/>}</div>
    </div>
   </div>
   {error&&<p role="alert" className="cm-error">{error}</p>}{!data&&!error&&<p className="cm-loading">{T('Loading authorized cases…','Memuat kasus berwenang…')}</p>}

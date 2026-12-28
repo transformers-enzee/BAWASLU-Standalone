@@ -537,7 +537,7 @@ def intelligence_action(db,p,action,data,id=None):
         return {'items':[{**intelligence(x),'geographic_mismatch':geography_mismatch(x),'triage_review':triage_review_status(x),'human_approved_triage':human_approved_triage(x),'language_resolution':source_language_resolution(x)} for x in list_intelligence(db,p)]}
     if action=='activity':
         visible={str(x.id) for x in list_intelligence(db,p)}
-        ev=db.query(AuditEvent).order_by(AuditEvent.id.desc()).limit(100).all()
+        ev=db.query(AuditEvent).filter(AuditEvent.subject_type!="CaseDeskNotificationReceipt").order_by(AuditEvent.id.desc()).limit(100).all()
         return {'events':[audit_event(x) for x in ev if x.subject_type!='SecurityAccess' and x.subject_id in visible][:10]}
     if action=='retrieve':
         if not has(p,'add_intelligence'): raise PermissionError('Not permitted')

@@ -347,3 +347,162 @@ def test_candidate_citations_can_be_assigned_before_human_review(db,monkeypatch)
     assert desk.prepare_preview(desk.PreparePreview(origin=origin),user(db,1),db)["blocked_reason"]=="NO_AUTHORIZED_EVIDENCE"
     with pytest.raises(HTTPException):
         prepare(db,origin=origin,evidence_keys=["11"],send=True)
+
+
+def _notifications(db,uid,**kwargs):
+    from app.case_desk_notifications import notification_feed
+    return notification_feed(db,profile(db,user(db,uid)),uid,**kwargs)
+
+
+def _notice(db,uid,kind,cid,**kwargs):
+    return next(n for n in _notifications(db,uid,**kwargs)["notifications"]
+                if n["kind"]==kind and n["case_id"]==cid)
+
+
+def _read_notices(db,uid,*keys):
+    return desk.notifications_read(desk.NotificationRead(ids=list(keys)),user(db,uid),db)
+
+
+def test_notifications_role_routing_receipts_and_case_history(db):
+    from app.models import AuditEvent
+    from app.case_desk_notifications import RECEIPT
+    cid=prepare(db,title="",department="",assignee_id=None,due_date="")["case_id"]
+    assert all(not _notifications(db,uid)["notifications"] for uid in (1,4,5,6))
+    act(db,cid,1,"DRAFT","SAVE_DRAFT",title="Verify source",department="Pengawasan",assignee_id=4,due_date=due())
+    assert not _notifications(db,4)["notifications"]  # saving is not dispatch
+    act(db,cid,1,"DRAFT","SEND")
+    msg=_notice(db,4,"NEW_ASSIGNMENT",cid)
+    assert msg["requires_action"] and not msg["read"] and msg["actor_name"]
+    assert _notifications(db,4)["unread_count"]==1
+    assert not _notifications(db,5)["notifications"] and not _notifications(db,6)["notifications"]
+    _read_notices(db,6,msg["id"])  # guessed notification from another officer
+    assert not db.query(AuditEvent).filter_by(subject_type=RECEIPT,subject_id="case-notification-user:6").count()
+    before=desk.detail(cid,user(db,1),db)
+    _read_notices(db,4,msg["id"]);_read_notices(db,4,msg["id"])
+    assert _notice(db,4,"NEW_ASSIGNMENT",cid)["read"] and _notifications(db,4)["unread_count"]==0
+    assert db.query(AuditEvent).filter_by(subject_type=RECEIPT,subject_id="case-notification-user:4").count()==1
+    assert desk.detail(cid,user(db,1),db)["history"]==before["history"]
+    assert desk.detail(cid,user(db,1),db)["case"]["updated_at"]==before["case"]["updated_at"]
+    # Verify another DB session sees the same read receipt.
+    from sqlalchemy.orm import Session
+    with Session(db.get_bind()) as other:
+        assert _notice(other,4,"NEW_ASSIGNMENT",cid)["read"]
+
+    act(db,cid,1,"ASSIGNED","PROPERTIES",priority="Urgent",due_date=due(),note="Prioritize review")
+    assert _notice(db,4,"ASSIGNMENT_UPDATED",cid)["requires_action"]
+    act(db,cid,4,"ASSIGNED","RETURN",note="Outside capacity")
+    assert not _notifications(db,4)["notifications"]  # no longer assigned
+    returned=_notice(db,1,"ASSIGNMENT_RETURNED",cid)
+    assert returned["requires_action"] and _notice(db,5,"ASSIGNMENT_RETURNED",cid)["id"]==returned["id"]
+    _read_notices(db,1,returned["id"])
+    assert _notice(db,1,"ASSIGNMENT_RETURNED",cid)["read"]
+    assert not _notice(db,5,"ASSIGNMENT_RETURNED",cid)["read"]  # per user
+    act(db,cid,5,"DRAFT","SEND",assignee_id=6)
+    assert _notice(db,1,"ASSIGNMENT_RETURNED",cid)["handled"]
+    assert _notice(db,5,"ASSIGNMENT_RETURNED",cid)["handled"]
+    assert not _notifications(db,4)["notifications"]
+    new=_notice(db,6,"NEW_ASSIGNMENT",cid)
+    assert new["id"]!=msg["id"] and new["requires_action"]
+    assert not any(n["kind"]=="ASSIGNMENT_UPDATED" for n in _notifications(db,6)["notifications"])
+    act(db,cid,6,"ASSIGNED","ACCEPT")
+    assert _notice(db,5,"ASSIGNMENT_ACCEPTED",cid)["kind"]=="ASSIGNMENT_ACCEPTED"
+    assert _notice(db,6,"NEW_ASSIGNMENT",cid)["handled"]
+    act(db,cid,6,"INVESTIGATING","REQUEST_INFO",recipient="Regional Coordination",note="Need corroboration")
+    assert _notice(db,1,"INFORMATION_REQUESTED",cid)["requires_action"]
+    assert _notice(db,5,"INFORMATION_REQUESTED",cid)["requires_action"]
+    assert not any(n["kind"]=="INFORMATION_REQUESTED" for n in _notifications(db,6)["notifications"])
+    act(db,cid,6,"INFORMATION","RESPOND",note="Regional team replied")
+    assert _notice(db,1,"INFORMATION_REQUESTED",cid)["handled"]
+    assert _notice(db,5,"INFORMATION_RECEIVED",cid)
+    assert not any(n["kind"]=="INFORMATION_AVAILABLE" for n in _notifications(db,6)["notifications"])
+    count=len(_notifications(db,1)["notifications"])
+    act(db,cid,6,"INVESTIGATING","CHECK",action_index=0,done=True,note="Reviewed evidence")
+    act(db,cid,6,"INVESTIGATING","NOTE",note="Note for report")
+    assert len(_notifications(db,1)["notifications"])==count
+    report={"title":"Outcome","executive_summary":"Source checked","findings":"Checked","verification_notes":"Verification recorded"}
+    act(db,cid,6,"INVESTIGATING","SUBMIT",report=report,outcome="Preventive or service follow-up")
+    assert _notice(db,1,"APPROVAL_REQUIRED",cid)["requires_action"]
+    assert _notice(db,5,"APPROVAL_REQUIRED",cid)["requires_action"]
+    act(db,cid,5,"SUBMITTED","REVISION",note="Clarify the source")
+    assert _notice(db,1,"APPROVAL_REQUIRED",cid)["handled"]
+    assert _notice(db,6,"REVISION_REQUIRED",cid)["requires_action"]
+    act(db,cid,6,"REVISION","SUBMIT",report=report,outcome="Preventive or service follow-up")
+    assert _notice(db,1,"REPORT_RESUBMITTED",cid)["requires_action"]
+    assert _notice(db,5,"REPORT_RESUBMITTED",cid)["requires_action"]
+    assert _notice(db,6,"REVISION_REQUIRED",cid)["handled"]
+    act(db,cid,1,"SUBMITTED","APPROVE",outcome="Follow-up completed",note="Report reviewed")
+    assert _notice(db,5,"CASE_RESOLVED",cid) and _notice(db,5,"REPORT_RESUBMITTED",cid)["handled"]
+    assert _notice(db,6,"REPORT_APPROVED",cid)
+    assert not any(n["kind"]=="CASE_RESOLVED" for n in _notifications(db,1)["notifications"])
+    act(db,cid,1,"RESOLVED","REOPEN",due_date=due(),note="New evidence")
+    assert _notice(db,6,"CASE_REOPENED",cid)["requires_action"]
+    assert not any(n["kind"] in {"REPORT_APPROVED","NEW_ASSIGNMENT","REVISION_REQUIRED"} for n in _notifications(db,6)["notifications"])
+
+
+def test_notification_deadline_stable_keys_and_role_scope(db):
+    from datetime import datetime,time
+    today=desk.wib_today()
+    cid=prepare(db,send=True,due_date=today.isoformat())["case_id"]
+    approaching=_notice(db,4,"DUE_APPROACHING",cid)
+    assert approaching["requires_action"] and not approaching["read"]
+    assert not _notifications(db,1)["notifications"]  # no CC reminders before overdue
+    _read_notices(db,4,approaching["id"])
+    assert _notice(db,4,"DUE_APPROACHING",cid)["read"]
+    future=datetime.combine(today+timedelta(days=1),time(10),desk.WIB)
+    overdue=_notice(db,4,"ASSIGNMENT_OVERDUE",cid,now=future)
+    assert overdue["id"]!=approaching["id"] and not overdue["read"]
+    assert _notice(db,4,"ASSIGNMENT_OVERDUE",cid,now=future+timedelta(hours=4))["id"]==overdue["id"]
+    assert _notice(db,1,"CASE_OVERDUE",cid,now=future)["requires_action"]
+    assert not _notifications(db,6,now=future)["notifications"]
+    # An action-specific reminder must not tell the submitting officer they
+    # are overdue while waiting for a coordinator's approval.
+    act(db,cid,4,"ASSIGNED","ACCEPT")
+    act(db,cid,4,"INVESTIGATING","CHECK",action_index=0,done=True,note="Reviewed")
+    report={"title":"Outcome","executive_summary":"Checked","findings":"Checked","verification_notes":"Verified"}
+    act(db,cid,4,"INVESTIGATING","SUBMIT",report=report,outcome="Preventive or service follow-up")
+    assert not any(n["kind"]=="ASSIGNMENT_OVERDUE" for n in _notifications(db,4,now=future)["notifications"])
+    assert _notice(db,1,"CASE_OVERDUE",cid,now=future)["requires_action"]
+
+
+def test_notifications_respect_jurisdiction_and_inactive_grant(db):
+    for uid,province in [(7,"Riau"),(8,"Bali")]:
+        db.add(User(id=uid,email=f"cc-{uid}@test.invalid",full_name=f"CC {province}",password_hash="unused"))
+        db.add(AccessGrant(user_id=uid,access_role="Provincial Administrator",geographic_scope="Province",province=province,status="Active",permissions_json=json.dumps(default_permissions("Provincial Administrator"))))
+    db.commit()
+    from test_casework_workflow import confirmed
+    confirmed(db)
+    cid=prepare(db,send=True,target_scope="PROVINCE",target_province="Riau",assignee_id=2)["case_id"]
+    assert _notice(db,2,"NEW_ASSIGNMENT",cid)
+    assert not _notifications(db,3)["notifications"]
+    act(db,cid,2,"ASSIGNED","RETURN",note="Need replacement")
+    notice=_notice(db,7,"ASSIGNMENT_RETURNED",cid)
+    assert _notice(db,1,"ASSIGNMENT_RETURNED",cid)
+    assert not _notifications(db,8)["notifications"]
+    _read_notices(db,8,notice["id"])
+    assert not _notifications(db,8)["notifications"]
+    grant=db.query(AccessGrant).filter_by(user_id=7).one()
+    grant.status="Inactive";db.commit()
+    with pytest.raises(HTTPException) as exc:
+        _notifications(db,7)
+    assert exc.value.status_code==403
+
+
+
+def test_notification_receipts_excluded_from_workspace_activity(db, monkeypatch):
+    from app import domain
+    from app.models import AuditEvent
+    from app.case_desk_notifications import RECEIPT
+    monkeypatch.setattr(domain, "list_intelligence", lambda *_: [SimpleNamespace(id=4)])
+    # Receipts must neither collide with intelligence IDs nor crowd events out
+    # of the general activity query's bounded window.
+    db.add(AuditEvent(external_id="visible-activity", subject_type="IntelligenceItem",
+                      subject_id="4", action="UPDATE", actor_id="1",
+                      actor_name="Coordinator", changes_json="{}", occurred_at="2026-12-28T00:00:00Z"))
+    for i in range(101):
+        db.add(AuditEvent(external_id=f"receipt-test-{i}", subject_type=RECEIPT,
+                          subject_id="4", action="READ", actor_id="4",
+                          actor_name="Officer", changes_json="{}", occurred_at="2026-12-28T00:00:00Z"))
+    db.commit()
+    result=domain.intelligence_action(db, profile(db,user(db,1)), "activity", {})
+    assert len(result["events"])==1
+    assert result["events"][0]["action"]=="UPDATE"

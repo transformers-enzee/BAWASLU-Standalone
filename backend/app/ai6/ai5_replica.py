@@ -345,6 +345,14 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "approval_required": True,
     }
     if not specialist_law:
+        # The legacy AI6 reasoning path already carried this question-aware
+        # presentation contract, but the active AI5_REPLICA_V1 path did not.
+        # Reuse the existing AI6-only contract as EDITORIAL guidance, not
+        # as a fact source, source-permission change or a second model pass.
+        # Protected QA04/QA04B specialist input remains byte-for-byte intact.
+        context["presentation_contract"] = presentation.build_contract(
+            cfg["question"], history=authorized_history,
+            dimensions=cfg.get("research_dimensions") or ())
         context["universal_answer_quality_guidance"] = (
             evidence_guidance.general_answer_contract(
                 cfg["question"], bool(sources)))

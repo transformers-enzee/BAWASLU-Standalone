@@ -103,6 +103,12 @@ class AssessmentStore:
                 return dict(existing),False
             last=self._latest(c,scope,source)
             if last:
+                # An identical concurrent claim may be inserted between our
+                # initial revision lookup and this latest-run lookup.
+                if last['revision']==revision:
+                    if last['input_key']!=key:
+                        raise ValueError('Revision input changed; explicit new revision required')
+                    return dict(last),False
                 if last['state']!='COMPLETE' or revision!=last['revision']+1 or previous_run_id!=last['run_id']:
                     raise ValueError('New revision must reference latest complete run; held/claimed runs require manual reconciliation')
                 # Identical authorized input has already been assessed. Reuse the

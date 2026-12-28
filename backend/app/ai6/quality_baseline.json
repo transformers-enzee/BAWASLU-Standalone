@@ -33,9 +33,9 @@
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
     "backend/app/ai6/evidence_guidance.py": "d09b909b27a0bd81cfe5f4c2a041536a666e13d2",
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
-    ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "dc084f7abc3944d7e20442407f123163269d55e1",
+    ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "8ddb76db6c04e492159a35738dca45d369a26539",
     ".github/workflows/ai6-qa03-no-deploy.yml": "73fa730f4b57c513fe56bdb8abd7d3a752069b17",
-    "backend/app/ai6/release_guard.py": "787fda3fe1a3e9c2c1a01bed94fa53e3a2161af6"
+    "backend/app/ai6/release_guard.py": "61e39efc9dca880c2ee8b6da93c95d5defee32ef"
   },
   "configuration_contract": {
     "source_mode": "WEB_ONLY",
@@ -69,7 +69,7 @@
     "Real staging manual QA before explicit baseline approval."
   ],
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
-  "next_step": "Run AI6 focused and complete offline regressions on QA-only branch commit; do not publish Docker or deploy Render without explicit user approval. Verify staging answers before approving final quality baseline.",
+  "next_step": "Run focused and full offline regression for CI-only correction, then execute already authorized staging-only GHCR release request for source commit b7136a18318c99f67d30de5dbbd9d2cecd9dc6b3, verify digest; no Render deployment.",
   "last_protected_refinement": {
     "status": "QA_ONLY_AWAITING_LIVE_ANSWER_ACCEPTANCE",
     "authorization": "User requested AI6 to truly replicate AI5 answer-generation quality without touching AI5 or DANIA. This development task authorizes AI6-only implementation and regression tests; no Docker publication or Render deployment.",
@@ -101,7 +101,8 @@
       "New model-free QA fixtures were shorter than the existing >=75-character READ-source eligibility threshold; this correctly rejected ineligible evidence.",
       "General limitation/limits lexical variations were missing from the requested-part evidence cue, reducing facet coverage despite readable relevant text.",
       "Long READ public sources were reduced to three globally scored excerpts shared across unrelated cited claims, omitting support for lower-frequency claims.",
-      "Citation audit previously required one readable source but did not reject other unread/nonpublic cited IDs in the same candidate."
+      "Citation audit previously required one readable source but did not reject other unread/nonpublic cited IDs in the same candidate.",
+      "The GitHub connector lacks tag creation and manual dispatch although it can push commits; a tag-only staging release forced unnecessary local Git Bash steps."
     ],
     "affected_components": [
       "AI6 source-review citation preservation and bounded source batching",
@@ -118,7 +119,8 @@
       "AI6-only general evidence relevance and fallback support for international, location, office, organizational responsibility and supervision facets in English, Indonesian and Malay; no frozen brain changes.",
       "AI6-only bounded multilingual requested-part READ evidence hints (not verification) and richer explanation guidance; preserve frozen AI5 brain and legal specialist input.",
       "AI6 preserves claim-audited originals on completeness-review outages while explicitly recording coverage not verified.",
-      "AI6 verification only: claim-balanced READ excerpts, explicit cited-line-to-source mapping, complete small-batch audits for long reports, and fail-closed mixed unread citations."
+      "AI6 verification only: claim-balanced READ excerpts, explicit cited-line-to-source mapping, complete small-batch audits for long reports, and fail-closed mixed unread citations.",
+      "AI6 release-only GPT commit path: exact user-approved source SHA and preconfigured GitHub secret, strict CI-only source diff, full regression and immutable image build from original approved commit."
     ],
     "explicitly_unchanged": [
       "AI5 engine, API, web research and saved state",
@@ -149,7 +151,8 @@
       "Rerun all focused tests after adding cross-topic responsibility/responsible synonyms; prior new regression failure must be fixed before accepting any development candidate.",
       "Per-request READ evidence mapping across geographic, institutional, responsibilities, mechanisms, examples, limitations and outcomes; EN/ID/MY, source isolation, negative missing evidence, specialist legal compatibility, review outage, full backend regression.",
       "After fixture/lexical correction, all requested-part cross-topic tests and full regressions must pass; preserve the public READ-source 75-character minimum.",
-      "Noncontiguous official report evidence, mixed public/private citation rejection, duplicate source exclusion, source-specific cited-line indexes, unchanged legal primary PDF excerpt behavior, broad backend and AI5/DANIA regression."
+      "Noncontiguous official report evidence, mixed public/private citation rejection, duplicate source exclusion, source-specific cited-line indexes, unchanged legal primary PDF excerpt behavior, broad backend and AI5/DANIA regression.",
+      "Release-marker subject/trailer, missing/wrong approval SHA, branch ancestry, application-diff exclusion, unchanged legacy tag/DANIA branches and normal QA-only pushes."
     ],
     "publish_or_deploy_authorized": false
   }

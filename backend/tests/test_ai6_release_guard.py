@@ -74,3 +74,60 @@ def test_unapproved_tag_script_fails_closed(tmp_path):
                             env=env, text=True, capture_output=True)
     assert result.returncode != 0
     assert not output.exists()
+
+
+
+def test_gpt_approved_release_commit_uses_exact_source_sha():
+    release = "c" * 40
+    assert gate.authorized(
+        "push", gate.FEATURE, release, SHA,
+        release_source_sha=SHA, ancestor=lambda source: source == SHA,
+        ci_diff_only=lambda source, commit: source == SHA and commit == release,
+    ) is True
+
+
+@pytest.mark.parametrize("secret,requested", [
+    ("", SHA), (OTHER, SHA), (SHA, OTHER),
+])
+def test_release_request_must_match_secret(secret, requested):
+    with pytest.raises(gate.ReleaseRefused):
+        gate.authorized("push", gate.FEATURE, "c" * 40, secret,
+                        release_source_sha=requested,
+                        ancestor=lambda _: True, ci_diff_only=lambda *_: True)
+
+
+def test_unapproved_application_change_cannot_publish():
+    assert "backend/app/ai5/engine.py" not in gate.RELEASE_DIFF_ALLOWLIST
+    assert "backend/app/ai6/verification.py" not in gate.RELEASE_DIFF_ALLOWLIST
+    with pytest.raises(gate.ReleaseRefused):
+        gate.authorized("push", gate.FEATURE, "c" * 40, SHA,
+                        release_source_sha=SHA,
+                        ancestor=lambda _: True, ci_diff_only=lambda *_: False)
+
+
+def test_release_request_parser_is_exact_and_ordinary_pushes_remain_qa(monkeypatch):
+    class Result:
+        returncode = 0
+        def __init__(self, text):
+            self.stdout = text
+    monkeypatch.setattr(gate.subprocess, "run",
+                        lambda *a, **k: Result("ordinary QA commit"))
+    assert gate._release_source_from_commit() == ""
+    valid = gate.RELEASE_SUBJECT + "\n\nAI6-STAGING-APPROVED-COMMIT: " + SHA
+    monkeypatch.setattr(gate.subprocess, "run",
+                        lambda *a, **k: Result(valid))
+    assert gate._release_source_from_commit() == SHA
+    monkeypatch.setattr(gate.subprocess, "run",
+                        lambda *a, **k: Result(gate.RELEASE_SUBJECT))
+    with pytest.raises(gate.ReleaseRefused):
+        gate._release_source_from_commit()
+
+
+def test_release_ci_allowlist_cannot_include_application_files():
+    assert gate.RELEASE_DIFF_ALLOWLIST == frozenset({
+        ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml",
+        "backend/app/ai6/release_guard.py",
+        "backend/tests/test_ai6_release_guard.py",
+        "backend/tests/test_ai6_baseline_lock.py",
+        "backend/app/ai6/quality_baseline.json",
+    })

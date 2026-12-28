@@ -238,6 +238,13 @@ jobs:
           name: dania-ui-qa
           path: frontend/dania-test-results/
           if-no-files-found: ignore
+      - name: Checkout the exact approved source for immutable Docker publication
+        if: steps.release_authorization.outputs.publish == 'true' && steps.release_authorization.outputs.source_sha != github.sha
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release_authorization.outputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - name: Configure Docker Buildx
         if: steps.release_authorization.outputs.publish == 'true'
         uses: docker/setup-buildx-action@v3
@@ -260,12 +267,12 @@ jobs:
           push: ${{ steps.release_authorization.outputs.publish == 'true' }}
           build-args: |
             BAWASLU_BUILD_VERSION=${{ steps.dev3_version.outputs.version }}
-            BAWASLU_BUILD_COMMIT=${{ github.sha }}
+            BAWASLU_BUILD_COMMIT=${{ steps.release_authorization.outputs.source_sha }}
           tags: |
-            ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge-${{ github.sha }}
+            ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge-${{ steps.release_authorization.outputs.source_sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/transformers-enzee/BAWASLU-Standalone
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.release_authorization.outputs.source_sha }}
             org.opencontainers.image.title=BAWASLU Dev3 AI Knowledge
           cache-from: type=gha,scope=bawaslu-dev3-ai-knowledge
           cache-to: type=gha,mode=max,scope=bawaslu-dev3-ai-knowledge,ignore-error=true
@@ -276,6 +283,7 @@ jobs:
         env:
           IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
           DEV3_VERSION: ${{ steps.dev3_version.outputs.version }}
+          SOURCE_SHA: ${{ steps.release_authorization.outputs.source_sha }}
         run: |
           set -euo pipefail
           case "$IMAGE_DIGEST" in sha256:*) ;; *) echo "Missing image digest"; exit 1 ;; esac
@@ -283,7 +291,7 @@ jobs:
             echo "## Dev3 AI Knowledge image published"
             echo ""
             echo "Build version: ${DEV3_VERSION}"
-            echo "Commit: \`${GITHUB_SHA}\`"
+            echo "Commit: \`${SOURCE_SHA}\`"
             echo "Render image: \`ghcr.io/transformers-enzee/bawaslu-standalone@${IMAGE_DIGEST}\`"
             echo "Commit-specific candidate only; existing branch alias is not updated."
             echo ""

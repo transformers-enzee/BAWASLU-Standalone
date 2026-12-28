@@ -80,3 +80,16 @@ def test_ai6_tag_publisher_is_feature_branch_only_and_secret_gated():
     assert "secret_sha != sha" in guard
     assert "ancestor(sha)" in guard
     assert "refs/heads/feat/dev3-ai-knowledge" in guard
+
+
+
+def test_git_connected_staging_release_preserves_original_source_identity():
+    workflow = (REPO / ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml"
+                ).read_text(encoding="utf-8")
+    guard = (REPO / "backend/app/ai6/release_guard.py"
+             ).read_text(encoding="utf-8")
+    assert "Checkout the exact approved source" in workflow
+    assert "AI6-STAGING-APPROVED-COMMIT" in guard
+    assert "RELEASE_DIFF_ALLOWLIST" in guard
+    assert "source_sha=" in guard
+    assert "AI6_STAGING_QA_APPROVED_SHA" in workflow

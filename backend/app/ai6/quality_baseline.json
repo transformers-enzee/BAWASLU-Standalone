@@ -12,7 +12,7 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "f67dbd0473cebbe9226af98c4d2392db1d95fd09",
+    "backend/app/ai6/ai5_replica.py": "0986056e77429e9a056e57cd33c88427602b7cbd",
     "backend/app/ai6/chat.py": "9463b793b2039eed6c91a0ae2e8a1c8aa93f1f0d",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
@@ -30,7 +30,8 @@
     "backend/app/ai5/web.py": "50117b4e9a514e1b727752636564dbb3882ed572",
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
-    "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951"
+    "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
+    "backend/app/ai6/evidence_guidance.py": "ff021428133a7ca5a239ef5a1f9e8b3bbaa2dfb5"
   },
   "configuration_contract": {
     "source_mode": "WEB_ONLY",
@@ -50,7 +51,7 @@
     "Knowledge Depository document retrieval and PDF-first PDF+WWW fusion are NOT yet wired into the authenticated AI6 chat.",
     "Independent source-review outages may produce SOURCE_BOUNDED_PRIMARY_UNAUDITED; it is NOT a verification pass.",
     "AI5-model snapshot alone cannot guarantee deterministic model outputs or future provider behavior.",
-    "New general-source failure-recovery refinement is QA-only: no offline test can guarantee every future live external source is readable or that a third-party claim is true."
+    "Source-focused AI6 intelligent-answer refinement is QA-only; a passed offline suite does not prove live model-independent citation-audit success or universal source availability."
   ],
   "acceptance_required": [
     "QA-04 full Bawaslu procedure: accurate and sourced first and later plenary, final real-case outcome.",
@@ -63,36 +64,37 @@
     "Real staging manual QA before explicit baseline approval."
   ],
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
-  "next_step": "Run full offline QA and inspect evidence-fallback behavior; publish only with explicit approval, deploy only with separate permission.",
+  "next_step": "Run offline AI6 and full backend regression on current QA-only commit; review live source audit diagnostics under separate staging permission; no GHCR or Render deployment without explicit approval.",
   "last_protected_refinement": {
-    "status": "QA_ONLY_PENDING_LIVE_ACCEPTANCE",
-    "authorization": "User explicitly requested permanent general AI6 evidence recovery fix; scope limited to AI6 failed-source-audit salvage and literal READ excerpt recovery, never skipping citation support checks.",
-    "previous_staging_source_commit": "109ffc2fc6f54b9f849ce82c57996f39c48d92cc",
-    "previous_published_release_commit": "762b3770623ca6e8d6e2130db5f3cdc265cae17c",
-    "previous_immutable_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:e805871c8232da0b0c371dec5fff74bb0a1abb639a2ebb0e5002a7454f7a529f",
+    "status": "QA_ONLY_AWAITING_LIVE_ANSWER_ACCEPTANCE",
+    "authorization": "User requested technical troubleshooting and generalized improvement of AI6 source-grounded, detailed and consistent answers. Explicit request does not authorize GHCR publication or Render deployment.",
+    "previous_staging_source_commit": "e708d13b042442bb84d208db34f8cbc68f9ea971",
+    "previous_published_release_commit": "0444214cebd67f7f6709ed68900b8db67991a21e",
+    "previous_immutable_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:eaaac7f0e5087eb4e958a8e1d4252e8e8a330c197bff305bd308c591e5046dfc",
     "affected_components": [
-      "AI6 only: preserve source-audited retained claims after a failed complete rewrite",
-      "AI6 only: generic, short, exact READ-source excerpt fallback with topical matching and explicit unaudited status"
+      "AI6-only source-focused read-passages and claim-to-source writing guidance",
+      "AI6-only independently reviewed evidence-first third-pass answer recovery when previous drafts failed",
+      "AI6-only bounded citation-audit failure stage diagnostics"
     ],
     "explicitly_unchanged": [
       "AI5",
       "DANIA AI",
-      "AI6 prompt snapshot",
-      "AI6 source retrieval and claim auditor",
-      "AI6 context-aware history and permissions",
+      "frozen AI5 prompt / response JSON schema",
+      "source retrieval and independent audit implementation",
+      "AI6 owner authorization and history",
       "frontend",
+      "Supabase database schema",
       "Dockerfile",
-      "database schema"
+      "Render"
     ],
     "qa_required": [
-      "QA06 + QA06B with live source verification and credible examples",
-      "Multiple unrelated questions and EN-ID-MY language",
-      "Salvaged claims must pass an independent re-audit",
-      "Direct-read fallback never promoted as independent verification",
-      "No source title or source count as evidence",
-      "No private/unread/invalid citations",
-      "Regression isolation and full backend AI5/DANIA protection",
-      "Explicit user approval before any Docker publication or Render deployment"
+      "multi-question, EN-ID-MY source-guidance and unrelated general research",
+      "verified claim-to-READ passage support and supported explanatory answers",
+      "negative tests: auditor outage, invented claims/citations, unread/private source filtering",
+      "prior QA04/QA04B legal coverage and QA05/QA06 follow-up continuity",
+      "real endpoints: live model generation, independent audit result and source passage verification",
+      "full AI5/DANIA backend protection and frontend regression",
+      "explicit user permission before any Docker publication or Render deployment"
     ],
     "publish_or_deploy_authorized": false
   }

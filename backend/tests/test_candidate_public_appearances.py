@@ -66,6 +66,7 @@ def test_verification_permissions_scope_and_no_guessing():
             record(date.today()),
             record(day,country='Indonesia',province='',city=''),
             record(day,country='Indonesia',province='Bali',city='Denpasar'),
+            record(day,country='Indonesia',province='Jalan Mawar'),
             record(day,country='Malaysia',province='Bali',city=''),
             record(day,source_url='http://example.org/path'),
             record(day,source_url='https://localhost/foo'),

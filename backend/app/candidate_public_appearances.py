@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from .access import allowed, audit, has
 from .models import CandidatePublicAppearance, WatchlistItem
+from .geography import province_code_for, province_name_for
 
 _REGION = re.compile(r"^[^\d\/\\@#;:!?<>]{2,100}$", re.UNICODE)
 _COUNTRY = re.compile(r"^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .'-]{1,99}$")
@@ -102,6 +103,10 @@ def _validate(data):
     if domestic:
         if not _REGION.fullmatch(province):
             raise ValueError('An Indonesian province is required')
+        province_code = province_code_for(province)
+        if not province_code:
+            raise ValueError('Use a registered Indonesian province, not a city or address')
+        province = province_name_for(province_code)
         if city:
             raise ValueError('Only province-level Indonesian appearances can be recorded')
     else:

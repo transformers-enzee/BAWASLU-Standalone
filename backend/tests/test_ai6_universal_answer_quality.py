@@ -40,7 +40,7 @@ def test_single_topic_answer_omission_gets_revised_and_reaudited(monkeypatch):
     cfg = {"question": "Explain this research process.",
            "source_support_audit_required": True,
            "ai6_ai5_scope_review": True,
-           "research_dimensions": [],
+           "research_dimensions": [], "recent": False,
            "source_verification": {"status": "MODEL_REVIEW_NO_ISSUES"}}
     initial = answer("The system reads monitoring records. [[WEB-QA-01]]")
     improved = answer("Monitoring records are read to find patterns and "

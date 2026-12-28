@@ -5,7 +5,7 @@ modification of AI5/DANIA AI, or loosening of verification.
 """
 import re
 
-from app.ai6 import ai5_replica, evidence_guidance, verification
+from app.ai6 import ai5_replica, evidence_guidance, recovery, verification
 
 
 def source(sid, text, **kw):
@@ -148,3 +148,33 @@ def test_legal_specialist_verification_passage_stays_exact(monkeypatch):
     content = verification.claim_aligned_excerpt(
         provision, ["Pasal 15 [[WEB-AI6-PERBAWASLU-7-2022-ARTICLES-15-17]]"])
     assert content == provision["excerpt"][:12000]
+
+
+def test_last_resort_quote_uses_requested_geographic_fact_not_generic_intro():
+    q = ("Which cities have overseas election supervisory offices, "
+         "and what are their responsibilities?")
+    general = (
+        "Overseas election monitoring offices supervise administrative "
+        "duties and electoral responsibilities for citizens abroad.")
+    actual = (
+        "Panwaslu LN Kuala Lumpur bertugas mengawasi pemilu luar negeri "
+        "di kantor perwakilan Republik Indonesia selama tahapan pemilihan.")
+    page = source("WEB-PLACE", general + "\n" + actual)
+    # Both sentences qualify for the original topic/READ gate. Location
+    # deserves the *location* sentence even when general intro scores higher.
+    recovered = recovery.bounded_read_excerpts(
+        q, [page], "English", max_sources=1)
+    assert recovered is not None
+    assert "Kuala Lumpur" in recovered["body"]
+    assert "WEB-PLACE" in recovered["source_ids"]
+    assert general not in recovered["body"]
+    assert recovered["human_review_required"] is True
+
+
+def test_last_resort_still_excludes_unread_and_private_pages():
+    q = "Which cities host overseas election monitoring offices?"
+    snippet = source(
+        "WEB-UNREAD", "Panwaslu LN Kuala Lumpur bekerja dalam "
+        "pengawasan pemilu luar negeri di kantor perwakilan.",
+        read_status="SNIPPET_ONLY")
+    assert recovery.bounded_read_excerpts(q, [snippet], "English") is None

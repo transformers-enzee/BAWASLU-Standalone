@@ -311,17 +311,62 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
     ranked = sorted(found, key=lambda x: (-x[0], -int(x[1])))
     parts = evidence_guidance.requested_part_evidence(question, sources)
     selected, selected_ids = [], set()
+    # The old recovery diversified source IDs but kept the ONE generic
+    # highest-scoring sentence for each chosen page. This could quote an
+    # introduction to an overseas appointment while omitting the actual
+    # named city further down in the SAME READ page. Select a sentence for
+    # the requested facet, not merely another source ID. Never admit a page
+    # that did not already pass the original public READ/topic/HTTPS gate.
+    found_ids = {row[3] for row in ranked}
+    valid_sources = {
+        row["id"]: row for row in sources
+        if isinstance(row, dict) and row.get("id") in found_ids
+    }
+    part_cues = {
+        name: cue for name, _query, cue in evidence_guidance._PARTS
+    }
     for part in parts:
         if len(selected) >= max_sources:
             break
-        candidates = {
-            item.get("id")
-            for item in part.get("candidate_passages_not_verified_claims", [])
-            if isinstance(item, dict)
-        }
-        chosen = next(
-            (row for row in ranked
-             if row[3] in candidates and row[3] not in selected_ids), None)
+        cue = part_cues.get(part.get("requested_part"))
+        chosen = None
+        for item in part.get("candidate_passages_not_verified_claims", []):
+            if not isinstance(item, dict):
+                continue
+            sid = item.get("id")
+            if sid in selected_ids or sid not in found_ids:
+                continue
+            page = valid_sources.get(sid)
+            if page is None or cue is None:
+                continue
+            full_text = str(page.get("excerpt") or "")
+            candidate_text = str(item.get("read_excerpt") or "")
+            exact_sentences = [
+                sentence for sentence in _extract_short_sentences(full_text)
+                if sentence in full_text and sentence in candidate_text
+                and cue.search(sentence)
+            ]
+            if not exact_sentences:
+                continue
+            sentence = max(
+                exact_sentences,
+                key=lambda line: (
+                    sum(any(alias in line.lower() for alias in aliases)
+                        for aliases in groups),
+                    len(line)),
+            )
+            metadata = next(row for row in ranked if row[3] == sid)
+            chosen = (metadata[0], metadata[1], sentence, sid)
+            break
+        if not chosen:
+            candidates = {
+                item.get("id")
+                for item in part.get("candidate_passages_not_verified_claims", [])
+                if isinstance(item, dict)
+            }
+            chosen = next(
+                (row for row in ranked
+                 if row[3] in candidates and row[3] not in selected_ids), None)
         if chosen:
             selected.append(chosen)
             selected_ids.add(chosen[3])

@@ -25,7 +25,7 @@
     "backend/app/ai6/procedure.py": "561a42cd5d00aaaf0107406bb80232035df95618",
     "backend/app/ai6/plenary_recovery.py": "d90ebf73d053558647341996929846b6d67aa3e8",
     "backend/app/ai6/legal.py": "d88db70449973e8bf0923debfc8946f9c17f5f91",
-    "backend/app/ai6/recovery.py": "0131d3d941fb852a7da4886f517f7a67f5a5c725",
+    "backend/app/ai6/recovery.py": "0d6d43346018799a1e8560330717b537dbd3f607",
     "backend/app/ai5/engine.py": "08dfc3ff9ee0fce7aecaa114963aa0062c6eb12d",
     "backend/app/ai5/web.py": "50117b4e9a514e1b727752636564dbb3882ed572",
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
@@ -215,17 +215,19 @@
     "status": "QA_ONLY_AWAITING_BROAD_CI_AND_LIVE_ANSWER_ACCEPTANCE",
     "authorization": "User requested technical root-cause troubleshooting and further AI6 answer-quality improvements after live Phase 3 failure; no new GHCR/Render approval.",
     "finding": "The existing claim-aligned audit passage selector relies mainly on literal overlap. For translated English/Malay claims against long Indonesian READ documents, supporting paragraphs may not reach the independent reviewer. The evidence planner also misses actual named places when official READ text uses Panwaslu LN + location rather than the generic word city/country. These are verified code gaps, not a claim that they alone explain the exact rejected live statements.",
-    "modification": "For general location evidence, accept source-text geographic organization-location constructions as unverified evidence hints. Enrich auditor with extra original READ cross-lingual concept-matched windows only when lexical alignment is weak; independent claim audit remains mandatory. Retain bounded per-stage issue counts in fallback diagnostics without exposing draft/source text.",
+    "modification": "For general location evidence, accept source-text geographic organization-location constructions as unverified evidence hints. Enrich auditor with extra original READ cross-lingual concept-matched windows only when lexical alignment is weak; independent claim audit remains mandatory. Retain bounded per-stage issue counts in fallback diagnostics without exposing draft/source text. Last-resort recovery now selects exact short READ sentences for the requested facet instead of only a generic highest-scoring sentence from the same page; still explicitly unaudited and fail-closed.",
     "files": [
       "backend/app/ai6/evidence_guidance.py",
       "backend/app/ai6/verification.py",
       "backend/app/ai6/ai5_replica.py",
+      "backend/app/ai6/recovery.py",
       "backend/tests/test_ai6_phase31_claim_alignment.py",
       "backend/app/ai6/quality_baseline.json"
     ],
     "baseline_commit": "3f2b1d461df1819e0bc047d1fd671dabe9fff724",
     "publish_or_deploy_authorized": false,
     "required_qa": "AI6 focused, full backend, original AI5/DANIA, protected law QA04/QA04B, EN/MY/ID cross-lingual, unread/private proof-exclusion and live WWW after separate image approval.",
-    "rollback": "Revert only this stage3.1 QA-only commit to 3f2b1d461df1819e0bc047d1fd671dabe9fff724 if regression fails."
+    "rollback": "Revert only this stage3.1 QA-only commit to 3f2b1d461df1819e0bc047d1fd671dabe9fff724 if regression fails.",
+    "notes": "Additional follow-up QA-only commit fixes a confirmed semantic bug in bounded fallback quote choice while preserving READ provenance and independent review."
   }
 }

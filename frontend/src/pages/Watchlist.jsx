@@ -21,6 +21,7 @@ import WatchlistOverview from '@/components/intel/WatchlistOverview';
 import WatchlistSourceCard from '@/components/intel/WatchlistSourceCard';
 import WatchlistBulkCollectDialog from '@/components/intel/WatchlistBulkCollectDialog';
 import WatchlistAccountProgress from '@/components/intel/WatchlistAccountProgress';
+import CandidateAppearanceMeta from '@/components/intel/CandidateAppearanceMeta';
 import PostEvidenceDetails from '@/components/intel/PostEvidenceDetails';
 
 const errorText=e=>e?.response?.data?.detail||e?.response?.data?.error||e.message||'Request failed';
@@ -54,6 +55,7 @@ export default function Watchlist(){
  const [params,setParams]=useSearchParams(),id=params.get('person');
  function openPerson(value,section=null){const next=new URLSearchParams(params);if(value)next.set('person',String(value));else next.delete('person');if(value&&section)next.set('view',section);else next.delete('view');setParams(next);}
  const context=useOutletContext()||{},canManage=context.access?.status==='Active'&&context.access?.permissions?.manage_watchlist===true,canAssess=context.access?.permissions?.review_ai_suggestions===true;
+ const canRecordAppearance=canManage&&context.access?.permissions?.verify_evidence===true;
  const {assets:bannerAssets,onSaved:onBannerSaved,onRemoved:onBannerRemoved}=useBannerAssets();
  const tools=useDev1Tools();
  const {items,accounts,loading,error,refresh}=useRegistry({candidateOnly:true});
@@ -78,6 +80,28 @@ export default function Watchlist(){
  const visiblePeople=people.filter(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&
   [p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
  const visibleIds=visiblePeople.map(x=>String(x.id)).join(',');
+ // Read historical public appearance metadata separately; a missing migration
+ // must never block the existing candidate directory or monitored post feeds.
+ const appearanceIds=people.map(x=>String(x.id)).sort().join(',');
+ const [appearanceByCandidate,setAppearanceByCandidate]=useState({});
+ const [appearanceStatus,setAppearanceStatus]=useState('loading');
+ const [appearanceRevision,setAppearanceRevision]=useState(0);
+ useEffect(()=>{
+  const ids=appearanceIds.split(',').filter(Boolean);
+  if(!ids.length){setAppearanceByCandidate({});setAppearanceStatus('ready');return}
+  let active=true;
+  setAppearanceStatus('loading');
+  const chunks=[];
+  for(let start=0;start<ids.length;start+=60)chunks.push(ids.slice(start,start+60));
+  Promise.all(chunks.map(candidate_ids=>registry('candidateAppearanceBatch',{candidate_ids}))).then(values=>{
+   if(!active)return;
+   const next={};
+   for(const result of values)Object.assign(next,result.items||{});
+   setAppearanceByCandidate(next);setAppearanceStatus('ready');
+  }).catch(()=>{if(active)setAppearanceStatus('unavailable')});
+  return ()=>{active=false};
+ },[appearanceIds,appearanceRevision]);
+ const refreshAppearances=()=>setAppearanceRevision(value=>value+1);
  const totalsCache=useRef(new Map()),totalsInFlight=useRef(new Map());
  const [directoryTotals,setDirectoryTotals]=useState({});
  const directoryMounted=useRef(false),directoryGeneration=useRef(0);
@@ -170,7 +194,10 @@ export default function Watchlist(){
   {tools.enabled&&<Dev1ToolsToggle tools={tools}/>}
   
   {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
-    <Profile key={id} initialSection={params.get('view')} initialSummary={directoryTotals[String(person.id)]} onTotals={rememberTotals} person={person} bannerAssets={bannerAssets} onBannerSaved={onBannerSaved} onBannerRemoved={onBannerRemoved} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
+    <Profile key={id} initialSection={params.get('view')}
+     appearance={appearanceByCandidate[String(person.id)]} appearanceStatus={appearanceStatus}
+     canRecordAppearance={canRecordAppearance} onAppearanceChange={refreshAppearances}
+     initialSummary={directoryTotals[String(person.id)]} onTotals={rememberTotals} person={person} bannerAssets={bannerAssets} onBannerSaved={onBannerSaved} onBannerRemoved={onBannerRemoved} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
     <>
      {creating&&<div className="v18-watch-heading"><h2>Add to watchlist</h2><p className="text-sm text-[#60768c]">Create a candidate profile in three guided steps.</p></div>}
      {creating&&<form noValidate className="v18-wizard-layout v18-candidate-wizard" onSubmit={e=>{if(watchStep!==2){e.preventDefault();setFailure('Please review the candidate details before saving.');return}create(e)}} aria-label="Candidate editor">
@@ -232,6 +259,8 @@ export default function Watchlist(){
          <span className={'v18-status '+(p.status==='Active'?'v18-status-ready':'v18-status-muted')}>{language==='id'?({Active:'Aktif','Under Review':'Dalam peninjauan',Inactive:'Tidak aktif'}[p.status]||p.status||'Tidak diketahui'):(p.status||'Unspecified')}</span>
         </div>
         <div className="v18-person-content"><h3>{p.name}</h3><p>{[p.regency_city,p.province].filter(Boolean).join(', ')||'Nationwide'}</p>
+          <CandidateAppearanceMeta candidateId={p.id} appearance={appearanceByCandidate[String(p.id)]}
+           status={appearanceStatus} language={language} variant="directory"/>
          <div className="v18-alias-chips">{(p.candidate_aliases||[]).slice(0,5).map((a,i)=><span key={a+i}>{a}</span>)}{(p.candidate_aliases||[]).length>5&&<span>+{p.candidate_aliases.length-5} more</span>}</div>
          <div className="v18-person-channels"><span className="v18-channel-icons">{[...new Set(linked.map(a=>displayPlatform(a.platform)))].map(p=><WatchlistPlatformBadge key={p} platform={p}/>)}</span>
           <span data-i18n-exempt="true"><strong>{linked.length}</strong> {language==='id'?'akun publik terdaftar':`registered public ${linked.length===1?'account':'accounts'}`}</span></div>
@@ -250,7 +279,7 @@ export default function Watchlist(){
  </main>
 }
 
-function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back,initialSection,initialSummary,onTotals,bannerAssets,onBannerSaved,onBannerRemoved}){
+function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back,initialSection,initialSummary,onTotals,bannerAssets,onBannerSaved,onBannerRemoved,appearance,appearanceStatus,canRecordAppearance,onAppearanceChange}){
  const {language}=useLanguage();
  const id=String(person.id),[tab,setTab]=useState(initialSection==='own'?'Own Posts':initialSection==='related'?'Related Posts':'Overview'),[page,setPage]=useState(1),[tick,setTick]=useState(0);
  const [countsSettled,setCountsSettled]=useState(()=>initialSummary?.own!=null&&initialSummary?.about!=null);
@@ -519,6 +548,8 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
    <div className="v18-profile-photo"><div className="v18-portrait-placeholder v18-person-art"><span aria-hidden="true">{(person.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not recorded</small></div><BannerArtwork kind="candidate" id={person.id} label={person.name} asset={bannerAssets['candidate:'+person.id]} canEdit={canManage} onSaved={onBannerSaved} onRemoved={onBannerRemoved}/></div>
    <div className="v18-profile-copy"><span className="v18-detail-kicker">CANDIDATE PROFILE</span><h2>{person.name}</h2>
     <p data-i18n-exempt="true">{language==='id'?({Active:'Aktif','Under Review':'Dalam peninjauan',Inactive:'Tidak aktif'}[person.status]||person.status):person.status} · {[person.regency_city,person.province].filter(Boolean).join(', ')||(language==='id'?'Nasional':'National')}</p>
+     <CandidateAppearanceMeta candidateId={person.id} appearance={appearance} status={appearanceStatus}
+      language={language} variant="profile" canRecord={canRecordAppearance} onSaved={onAppearanceChange}/>
     {(person.candidate_aliases||[]).length>0&&<div className="v18-alias-chips">{person.candidate_aliases.map((a,i)=><span key={a+i}>{a}</span>)}</div>}
     <p>{person.description||'Public profile monitoring; identity and allegations require verification.'}</p>
     <div className="v18-person-channels"><span className="v18-channel-icons">{[...new Set(accounts.map(a=>displayPlatform(a.platform)))].map(p=><WatchlistPlatformBadge key={p} platform={p}/>)}</span> {language==='id'?`${accounts.length} akun publik terdaftar`:`${accounts.length} registered public ${accounts.length===1?'account':'accounts'}`}</div>

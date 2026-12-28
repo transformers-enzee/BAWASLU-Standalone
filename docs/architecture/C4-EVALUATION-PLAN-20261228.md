@@ -32,30 +32,50 @@ support an accuracy rate, and no result from this batch may be reported as one.
 
 ## Batch design
 
-**Proposed first batch: `V5-103`, `V5-043`, `V5-028` — one request each, 3 paid calls.** This is
-a proposed batch, not an authorisation: it runs only after those three references are confirmed
-and frozen.
+**Selected first batch: `V5-103`, `V5-043`, `V5-096` — one request each, 3 paid calls.** The
+selection is decided; the batch itself still does not run until those three references are
+confirmed and frozen.
 
-* 3 calls takes the lifetime counter to **47 of 60** and the day from 1 to 4 of 30, leaving 13
-  calls for a later batch and for a repair round if a post fails technically.
-* The three are chosen to span the failure modes this round found: an incident anchor whose
-  class cue appears only in the quote (`V5-103`), a headline where the violation word is a
-  training topic (`V5-043`), and a matter the deterministic anchor checks cannot represent at
-  all because of a cue-morphology gap (`V5-028`). One of the three is therefore expected to
-  produce an anchor-class miss caused by validation, not by the model; it is reported as such.
-* The other three confirmed posts (`V5-030`, `V5-096`, `V5-140`) are held for a second batch:
-  `V5-030` needs the empty-geography scoring treatment confirmed, and `V5-096` and `V5-140` each
-  carry a reference decision the developer has to settle first.
-* **Updated 2026-12-28:** `V5-096` is now fully representable (the base-form noun `suap` is a
-  conduct cue under `C4_ANCHOR_CHECKS_20261228_3`), while `V5-028`'s anchor class is confirmed
-  unrepresentable by the five-class taxonomy. `C4-CALIBRATION-CONFIRMATION-20261228.md` §5 offers
-  `V5-103`, `V5-043`, `V5-096` as the alternative first batch, so that every scored field is
-  meaningful; the choice is the developer's, and the batch stays 3 calls either way.
+* 3 calls takes the lifetime counter from 44 to **47 of 60** and the day from 1 to 4 of 30,
+  leaving 13 calls for a later batch and for a repair round if a post fails technically.
+* The three span the failure modes this round found: an incident anchor whose class cue appears
+  only in the quote (`V5-103`), a headline where the violation word is a training topic
+  (`V5-043`), and a matter whose anchor depends on a scope- and topic-gated conduct noun
+  (`V5-096`, `suap`).
+* `V5-028` is **deferred**: its substantive event is not representable by the existing five-class
+  event-anchor taxonomy, and the proposed sixth class is not introduced in this milestone. A
+  deferred post keeps its proposal; it is not scored and not replaced.
+* `V5-030` and `V5-140` are held for a later batch — `V5-030` needs the empty-geography scoring
+  treatment confirmed, and `V5-140` carries a resolver limitation (the concatenated
+  `#BawasluGunungkidul` hashtag) that has to be settled first.
 * One request per post, `max_attempts=1`: no repair re-ask, no seed retry, no mode fallback. A
   technical failure is reported as a failure, not retried into a different result.
 
 If the first three show a systematic failure that a validator fix could address, stop and report;
 do not spend the remaining calls on a second batch before that decision.
+
+## Preflight — verified 2026-12-28, nothing sent
+
+Read from the objects that own them by `scripts/prepare_c4_calibration_20261228.py --baseline`,
+which reports `identifier_drift: {}` and empty `prompt_problems`, `preflight_problems`,
+`selection_problems` and `leakage_problems`.
+
+| Item | Verified state |
+| --- | --- |
+| Prompt / contract | `LAYER1_PROMPT_20261225_9` / `LAYER1_20261225_COMPACT_5`, wire `PHASE1_CONTEXT_20261225_C4` |
+| Comparison | `C4_COMPARISON_20261228_2` |
+| Anchor checks | `C4_ANCHOR_CHECKS_20261228_3` (vocabulary `C4_EVENT_ANCHOR_20261225_1`) |
+| Date checks | `C4_DATE_CHECKS_20261228_2` |
+| Geographic checks | `C4_GEO_CHECKS_20261228_1` |
+| Resolver / aliases | `BAWASLU_GEO_RESOLVER_20261225_1` / `BAWASLU_GEO_ALIASES_20261225_1` |
+| Identifier drift | none |
+| Raw response diagnostics | on for every run — the canary passes `run_id`/`test_key`/`dataset_id` and the layer always writes `raw` and `raw_text` |
+| Provider requests per post | 1 (`max_attempts=1`) |
+| Retries / fallback | none — no repair re-ask, no seed retry, no mode fallback |
+| Phase 2 | disabled |
+| Reference labels in the request | none — no post key, fingerprint, stratum, label or ground-truth block appears in the assembled user message |
+| V5-079 | unchanged: `FROZEN`, 12 fields, `content_fingerprint 1adcf378…`, not rescored |
+| Lifetime paid usage | 44 of 60 used, 1 of 30 today — reconciled against the durable canary rows and the append-only audit rows the ceiling reads |
 
 ## Procedure, per post
 
@@ -106,6 +126,33 @@ match or a miss.
   is an estimate at an explicit assumed rate, labelled as an assumption (the V5-079 run used
   6,618 input and 2,438 output tokens; ~$0.03 per post at $1.25/$10 per million is an
   assumption, so six posts is ~$0.20 assumed, not billed).
+
+## Report template, per live result
+
+Every post in the batch is written up under the same ten headings, in this order. The template
+is fixed before the first request so a result cannot be reported under a friendlier structure
+after the fact.
+
+1. **Raw AI assessment** — the model's own answer as returned, with `raw_text` preserved.
+2. **Final validated assessment** — the same answer after deterministic validation.
+3. **Comparison against confirmed references** — per field, match / miss / `NOT_COMPARABLE`.
+4. **Geographic accuracy and role attribution** — mention, `role_raw`, `role`, province and basis.
+5. **Event-anchor accuracy** — class, value, `anchor_status` and each anchor check's verdict.
+6. **Relevance and violation screening** — the two screening fields, against the reference.
+7. **Date extraction** — value, kind, precision, weekday consistency and `incident_dates`.
+8. **Evidence support and hallucinations** — every quote checked verbatim against the post.
+9. **Warning-only diagnostics** — findings of the checks, kept apart from model error.
+10. **Token usage, latency and estimated cost** — provider-reported tokens, `duration_ms`,
+    `cost_status`. A dollar figure is an estimate at a stated assumed rate, never a billed amount.
+
+Rules that apply to every result:
+
+* a structured `unknown_outcome` reference is `NOT_COMPARABLE` against the answer's boolean flag;
+  it is reported in its own block and excluded from the scored denominator;
+* no accuracy percentage is reported for a field without a confirmed reference, and with n = 3
+  a count with the posts named replaces any rate;
+* a geographic-role warning is a finding of the check until a developer says the role was wrong;
+* a technical failure is reported as a failure with its raw text kept, never retried.
 
 ## How V5-079 is used
 

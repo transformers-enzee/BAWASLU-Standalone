@@ -61,24 +61,35 @@ reference is factually right — it only says the frozen contract can express it
   reported as a hashtag-splitting difference, stays in the scored denominator, and no schema or
   resolver change is made. Full convention: `C4-REFERENCE-LIMITS-20261228.md` §2.
 
-## 5. Recommended first paid batch (not authorised)
+## 5. Selected first paid batch (decided; still not authorised to run)
 
-**`V5-103`, `V5-043`, `V5-028`** — the previously proposed three, one request each. Three calls
-would take the lifetime counter to **47 of 60** and the day from 1 to 4 of 30.
+**`V5-103`, `V5-043`, `V5-096`** — one request each, 3 calls, decided on 2026-12-28. Three calls
+take the lifetime counter from 44 to **47 of 60** and the day from 1 to 4 of 30.
 
-With V5-028's anchor class still unrepresentable, a run on it would score 11 comparable fields
-and one rejection that measures the taxonomy, not the model. Two readings are defensible:
+**`V5-028` is deferred**, not replaced: its substantive event is not representable by the
+existing five-class event-anchor taxonomy, and the proposed sixth class is not introduced in this
+milestone. It keeps its proposal and is not scored.
 
-1. **Keep V5-028 in the batch** and report its anchor as a documented class limitation — it
-   still measures geography, dates, relevance and screening, which is most of the post.
-2. **Replace it with V5-096** — now fully representable after the conduct correction, and it
-   exercises multiple roles plus a year-only incident date.
+The batch still needs the developer's explicit confirmation of the three references, their
+freezing, and a separate authorisation to send. `BAWASLU_ASSESSMENT_DIAGNOSTICS=1` is set by the
+canary itself.
 
-**Recommendation: option 2 for the first batch (`V5-103`, `V5-043`, `V5-096`) if the developer
-wants every scored field to be meaningful, or option 1 if the taxonomy gap itself is what the
-batch should expose.** Either way the batch stays 3 calls and needs the developer's explicit
-authorisation, the references frozen first, and `BAWASLU_ASSESSMENT_DIAGNOSTICS=1` (the canary
-sets it).
+Final reference quality gate for the three, replayed offline against the current engine with no
+provider call: all twelve fields present, every evidence excerpt verbatim, `proposal_problems`
+empty, every province code reproduced by the resolver, both dates reproduced with the proposed
+precision, and the anchors accepted. Three notes in the review2 package were stale and were
+corrected in review3:
+
+* `V5-096` claimed the class check rejects the anchor for want of a `suap`/`korupsi` cue. The
+  anchor is now **accepted** under `C4_ANCHOR_CHECKS_20261228_3`, and its
+  `CLASS_SUPPORTED_BY_EVIDENCE (FAIL)` expected warning no longer fires.
+* `V5-043` claimed a model anchoring the training as formal administration would not be
+  corrected. The headline says "Pendalaman Materi" and carries neither `bimtek` nor
+  `sosialisasi`, so that anchor **is** rejected. The measurable risk on this post is the
+  opposite one: `REPORTED_ALLEGED_CONDUCT` is accepted, because `politik uang` is not
+  topic-gated.
+* `V5-096`'s `EXPLICIT` province basis holds only when the answer's own row-level `province`
+  field carries the province name; the code (61, 61, 61, 31) reproduces either way.
 
 ## 6. Verification run
 
@@ -92,10 +103,12 @@ sets it).
 
 ## 7. Still open
 
-1. Developer confirmation or correction of all six references — none is frozen.
-2. The V5-028 anchor-class decision (sixth class, or accept an under-reporting
-   `NO_QUALIFYING_SUBSTANTIVE_EVENT`).
-3. Explicit authorisation for the first paid batch, after the references are frozen.
+1. Developer confirmation or correction of the three batch references (`V5-103`, `V5-043`,
+   `V5-096`) — all six remain unfrozen, and the confirmation sheet is in the private review3
+   package.
+2. ~~The V5-028 anchor-class decision~~ — **decided 2026-12-28: deferred.** No sixth class is
+   introduced in this milestone; `V5-028` is not scored.
+3. Explicit authorisation for the first paid batch, after the three references are frozen.
 4. The `unknown_outcome` field stays unscored for structured references until the answer carries
    a per-field unknown list (a schema and prompt change).
 5. The public repository still carries the V5-079 durable ground truth, review material and the

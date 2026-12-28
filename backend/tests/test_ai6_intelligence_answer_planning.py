@@ -254,3 +254,26 @@ def test_auditor_outage_does_not_promote_unverified_rebuild(monkeypatch):
     assert status == "COMPLETE"
     assert "An unsupported claim." not in str(final)
     assert cfg["source_verification"]["status"] != "MODEL_REVIEW_NO_ISSUES"
+
+
+
+def test_locked_plenary_synthesis_input_does_not_gain_general_evidence_guidance(
+        monkeypatch):
+    """Specialized approved QA04B input is unaffected by new general pathway."""
+    captured = []
+    def generate(context, *args):
+        captured.append(context)
+        return substantive_answer(), "COMPLETE"
+    monkeypatch.setattr(ai5_replica, "_generate_request", generate)
+    monkeypatch.setattr(verification, "review", lambda *args: {
+        "status": "MODEL_REVIEW_NO_ISSUES", "issues": []})
+    cfg = config("Apa perbedaan rapat pleno hasil kajian awal dan rapat pleno "
+                 "hasil pemeriksaan menurut Perbawaslu 7 Tahun 2022?")
+    cfg["qa04_plenary_comparison"] = True
+    result, status = ai5_replica.synthesize(
+        cfg, sources(), "READ_SOURCES_AVAILABLE", {},
+        "test-key", "test-model", "https://mock.invalid")
+    assert status == "COMPLETE"
+    assert result["body"]
+    assert "read_passage_focus_not_independent_evidence" not in captured[0]
+    assert "source_grounded_answer_plan" not in captured[0]

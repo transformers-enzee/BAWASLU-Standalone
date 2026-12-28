@@ -163,6 +163,87 @@ def _positive_audit(candidate, cfg, sources, key, model, base):
     return report
 
 
+
+
+def _ai5_completeness_parity(answer, cfg, context, sources, web_status,
+                             key, model, base, language):
+    """Run AI5's original multi-part completeness behavior in AI6 only.
+
+    AI5's read-only completeness methods are reused byte-for-byte, without
+    modifying or writing any AI5 file/state. A revised AI6 answer must pass
+    its OWN claim-to-READ-source audit before replacing a verified draft.
+    Source retrieval and protected legal QA04/QA04B remain unchanged.
+    """
+    if (not cfg.get("ai6_ai5_scope_review")
+            or cfg.get("qa04_plenary_comparison")
+            or qa04_full_process.wants_full_report_process(cfg["question"])):
+        return answer
+    from app.ai5 import engine as ai5_engine, web as ai5_web
+    broad = (len(cfg.get("research_dimensions") or []) > 1
+             or bool(ai5_web.BROAD.search(cfg["question"])))
+    if not broad:
+        return answer
+    scope = ai5_engine.review_scope(cfg, answer, key, model, base)
+    uncovered = list(scope.get("missing_requests") or [])
+    uncovered += ai5_engine.main_answer_evidence_gaps(answer)
+    uncovered += ai5_engine.undiscussed_comparative_observations(
+        cfg, answer, sources)
+    missing = list(dict.fromkeys(
+        x for x in uncovered if isinstance(x, str) and x.strip()))[:8]
+    if not missing:
+        cfg["source_verification"]["ai5_scope_review"] = scope.get("status")
+        return answer
+    # Exactly one substantive AI5-style completeness revision; no new
+    # browsing and no unverified source or user-history promotion.
+    revision_context = {
+        **context,
+        "answer_revision": {
+            "unanswered_parts_to_address_or_explicitly_disclose": missing,
+            "previous_draft_to_rewrite_in_full_not_cite_as_evidence":
+                ai5_engine._answer_text(answer)[:9000],
+        },
+    }
+    revised, status = _generate_request(revision_context, key, model, base)
+    if status == "COMPLETE" and not strongly_mismatched(revised, language):
+        candidate = presentation.remove_adjacent_exact_duplicate_prose(
+            frozen.sanitize(revised, sources, cfg, web_status))
+        checked = _positive_audit(candidate, cfg, sources, key, model, base)
+        if checked.get("status") == "MODEL_REVIEW_NO_ISSUES":
+            again = ai5_engine.review_scope(
+                cfg, candidate, key, model, base)
+            remaining = list(again.get("missing_requests") or [])
+            remaining += ai5_engine.main_answer_evidence_gaps(candidate)
+            remaining += ai5_engine.undiscussed_comparative_observations(
+                cfg, candidate, sources)
+            remaining = list(dict.fromkeys(
+                x for x in remaining if isinstance(x, str) and x.strip()))
+            # Do not trade a complete and verified answer for a rewrite
+            # with the same or more unaddressed user obligations.
+            if len(remaining) < len(missing):
+                cfg["source_verification"] = {
+                    **checked, "brain_profile": PROFILE,
+                    "ai5_scope_review": again.get("status"),
+                    "ai5_scope_revision": "SUPPORTED_AND_IMPROVED",
+                    "remaining_scope_parts": remaining[:5],
+                    "independently_model_verified": True,
+                }
+                return candidate
+    cfg["source_verification"]["ai5_scope_review"] = scope.get("status")
+    cfg["source_verification"]["ai5_scope_revision"] = (
+        "RETAINED_VERIFIED_ORIGINAL")
+    cfg["source_verification"]["remaining_scope_parts"] = missing[:5]
+    # Do not replace factual text with a weaker revision or quotations.
+    # State unanswered obligations as requests, not assertions of fact.
+    result = dict(answer)
+    questions = list(result.get("open_questions") or [])
+    for part in missing[:4]:
+        item = "Unresolved request: " + part
+        if item not in questions:
+            questions.append(item)
+    result["open_questions"] = questions
+    return result
+
+
 def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
     """Generate using AI5's frozen core, retaining AI6 source safety boundaries."""
     if not key:
@@ -281,7 +362,9 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
     initial_verdict = verdict
     cfg["source_verification"] = {**verdict, "brain_profile": PROFILE}
     if verdict.get("status") == "MODEL_REVIEW_NO_ISSUES":
-        return answer, "COMPLETE"
+        return _ai5_completeness_parity(
+            answer, cfg, context, sources, web_status,
+            key, model, base, language), "COMPLETE"
     if pair and verdict.get("status") in (
             "AUDIT_UNAVAILABLE", "NO_CITED_CLAIMS",
             "INCOMPLETE_PLENARY_COMPARISON", "INVALID_CITATION_REFERENCE",
@@ -338,7 +421,9 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             cfg["source_verification"] = {
                 **verified, "brain_profile": PROFILE,
                 "correction_attempted": True}
-            return updated, "COMPLETE"
+            return _ai5_completeness_parity(
+                updated, cfg, context, sources, web_status,
+                key, model, base, language), "COMPLETE"
         verdict = verified
 
     if pair:
@@ -472,7 +557,9 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                     "evidence_first_rebuild": True,
                     "correction_attempted": True,
                     "independently_model_verified": True}
-                return candidate, "COMPLETE"
+                return _ai5_completeness_parity(
+                    candidate, cfg, context, sources, web_status,
+                    key, model, base, language), "COMPLETE"
             # Even this constrained attempt cannot bypass the review. If
             # issues have exact indexes, salvage the supported lines, then
             # independently re-audit the entire survivor as a new answer.

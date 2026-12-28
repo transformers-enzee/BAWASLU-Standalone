@@ -16,7 +16,7 @@
     "backend/app/ai6/chat.py": "9463b793b2039eed6c91a0ae2e8a1c8aa93f1f0d",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
-    "backend/app/ai6/verification.py": "c7e536104f3b79d2e5c3b6c1a81ef67b922ca691",
+    "backend/app/ai6/verification.py": "690d3f5bb15806d9245d45e818c862c4bfb66d10",
     "backend/app/ai6/context.py": "8f5c5f82a24ed84a15c0ccc4476b618e42917b28",
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
     "backend/app/ai6/language.py": "6ca4e51b74727f5a15583bb00fe49590b58b145d",
@@ -74,7 +74,8 @@
     "affected_components": [
       "AI6-only source-focused read-passages and claim-to-source writing guidance",
       "AI6-only independently reviewed evidence-first third-pass answer recovery when previous drafts failed",
-      "AI6-only bounded citation-audit failure stage diagnostics"
+      "AI6-only bounded citation-audit failure stage diagnostics",
+      "AI6-only independent evidence-audit timeout recovery using complete smaller batches; all unresolved audits still fail closed"
     ],
     "explicitly_unchanged": [
       "AI5",
@@ -94,7 +95,8 @@
       "prior QA04/QA04B legal coverage and QA05/QA06 follow-up continuity",
       "real endpoints: live model generation, independent audit result and source passage verification",
       "full AI5/DANIA backend protection and frontend regression",
-      "explicit user permission before any Docker publication or Render deployment"
+      "explicit user permission before any Docker publication or Render deployment",
+      "Large-model-audit timeout: bounded shorter batches pass only after every claim checked and preserve global issue indexes"
     ],
     "publish_or_deploy_authorized": false
   }

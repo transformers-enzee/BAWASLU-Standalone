@@ -33,7 +33,8 @@
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
     "backend/app/ai6/evidence_guidance.py": "5c9f0147b7a2d9c1a6a555ca51b9bb3209353f2a",
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
-    ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "f94b23a331a5b18a27cafed527ddfb8bb3b1181c"
+    ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "f94b23a331a5b18a27cafed527ddfb8bb3b1181c",
+    ".github/workflows/ai6-qa03-no-deploy.yml": "73fa730f4b57c513fe56bdb8abd7d3a752069b17"
   },
   "configuration_contract": {
     "source_mode": "WEB_ONLY",
@@ -101,7 +102,8 @@
       "AI6-only precise subject classification in official duties fallback; topic-appropriate bounded geographic WWW gap search; all-omitted answer suppression and recovery scope checks.",
       "AI6 source-preserving recovery tied to the exact audited draft; conservative uncited-fact stripping with independent re-audit; scope-relevant partial retention.",
       "AI6 additive answer_quality API metadata distinguishes generation, verification and completeness.",
-      "Dev3 GitHub Actions publication requires manual workflow_dispatch, exact approved commit SHA and STAGING_QA_ONLY scope; regular AI6 pushes remain QA-only."
+      "Dev3 GitHub Actions publication requires manual workflow_dispatch, exact approved commit SHA and STAGING_QA_ONLY scope; regular AI6 pushes remain QA-only.",
+      "AI6 focused QA change-isolation allowlist recognizes only the explicitly approved Dev3 GHCR release workflow path; other unrelated changes remain rejected."
     ],
     "explicitly_unchanged": [
       "AI5 engine, API, web research and saved state",
@@ -125,7 +127,8 @@
       "Universal EN/ID/MY and cross-topic quality contracts, single-topic completeness revisions with re-audit, uncited precise-claim rejection, protected specialist QA, and full regression.",
       "Offline exact original central duties QA and unrelated geographic/institutional requests in EN/ID/MY; source safety, scope gate, QA04/QA04B specialist isolation and full backend AI5/DANIA regression.",
       "Corrected-draft versus original reviewer-index mapping, unsafe uncited numerical assertions, source-supported partial retention, cross-topic question coverage, status diagnostics and full regression.",
-      "Verify Dev3 workflow push/dispatch guards fail closed and unrelated branch publication logic remains unchanged."
+      "Verify Dev3 workflow push/dispatch guards fail closed and unrelated branch publication logic remains unchanged.",
+      "Focused QA must pass its change-isolation step while rejecting unauthorized non-AI6 paths."
     ],
     "publish_or_deploy_authorized": false
   }

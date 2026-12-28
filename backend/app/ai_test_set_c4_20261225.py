@@ -52,7 +52,7 @@ MODE = "C4"
 DATASET_ID = "BAWASLU_AI_TEST_SET_V5_C4"
 OFFLINE_DATASET_ID = "BAWASLU_AI_TEST_SET_V5_C4_OFFLINE"
 DATASET_PATH = Path(__file__).with_name("ai_test_set_v5_dataset.json")
-CACHE_IDENTITY_VERSION = "AI_TEST_SET_C4_CACHE_20261225_1"
+CACHE_IDENTITY_VERSION = "AI_TEST_SET_C4_CACHE_20261228_2"
 SOURCES = ("PROVIDER", "OFFLINE_FIXTURE")
 OFFLINE_EVIDENCE = "OFFLINE_FIXTURE_NOT_ACCURACY_EVIDENCE"
 PROVIDER_EVIDENCE = "PROVIDER_REQUEST"
@@ -86,8 +86,8 @@ def cache_identity():
     return {"version": CACHE_IDENTITY_VERSION, "contract": ids["contract"],
             "prompt_version": ids["prompt_version"], "wire_contract": ids["wire_contract"],
             "anchor_vocabulary": ids["anchor_vocabulary"], "resolver": ids["resolver"],
-            "aliases": ids["aliases"], "date_checks": ids["date_checks"],
-            "geo_checks": ids["geo_checks"]}
+            "aliases": ids["aliases"], "anchor_checks": ids["anchor_checks"],
+            "date_checks": ids["date_checks"], "geo_checks": ids["geo_checks"]}
 
 
 def cache_key(test, model, source="PROVIDER"):
@@ -117,8 +117,8 @@ def preflight():
     problems = list(report["problems"])
     identity = cache_identity()
     loaded["cache_identity"] = identity
-    for field in ("contract", "prompt_version", "wire_contract", "resolver", "date_checks",
-                  "geo_checks"):
+    for field in ("contract", "prompt_version", "wire_contract", "resolver", "anchor_checks",
+                  "date_checks", "geo_checks"):
         if identity[field] != loaded.get(field):
             problems.append("cache identity %s %s differs from the request's %s"
                             % (field, identity[field], loaded.get(field)))

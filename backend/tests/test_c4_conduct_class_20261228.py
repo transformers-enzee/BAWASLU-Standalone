@@ -202,6 +202,68 @@ def test_an_anchor_with_no_source_evidence_is_refused_and_recorded():
     assert "C4_ANCHOR_REJECTED" in {item["code"] for item in diagnostics}
 
 
+# --- the bribery and corruption nouns ------------------------------------------------------
+
+def test_a_base_form_bribery_noun_is_conduct_inside_electoral_scope():
+    """``suap`` is what ``penyuapan`` is built from; the cue list knew only the long form."""
+    post = ("Ia ditangkap KPK dalam kasus suap sengketa Pilkada dan akhirnya dijatuhi hukuman "
+            "penjara seumur hidup.")
+    value = "kasus suap sengketa Pilkada"
+    context, _ = validated(post, anchor(value, post))
+    assert context["event_anchor"] is not None
+    assert context["anchor_status"] == "ANCHORED"
+    assert class_check(context)["result"] == "PASS"
+    assert c4._conduct_cue(value) == "suap"
+
+
+def test_corruption_named_as_a_case_is_conduct_inside_electoral_scope():
+    post = ("Akil Mochtar menjadi salah satu contoh pejabat yang berakhir tragis akibat "
+            "perkara korupsi terkait sengketa Pilkada.")
+    value = "perkara korupsi terkait sengketa Pilkada"
+    context, _ = validated(post, anchor(value, post))
+    assert context["event_anchor"] is not None
+    assert class_check(context)["result"] == "PASS"
+    assert c4._conduct_cue(value) == "korupsi"
+
+
+def test_the_bribery_noun_without_electoral_scope_is_not_electoral_conduct():
+    """The electoral-context requirement is unchanged: a harbour bribe is not a C4 anchor."""
+    post = "Polisi menangkap pelaku suap di pelabuhan pada Selasa."
+    context, _ = validated(post, anchor("pelaku suap di pelabuhan", post))
+    assert context["event_anchor"] is None
+    assert class_check(context)["result"] == "FAIL"
+    assert c4._conduct_cue("pelaku suap di pelabuhan") == ""
+
+
+def test_a_seminar_about_corruption_is_not_a_report_of_conduct():
+    """A topic clause names conduct without reporting it, even beside an election word."""
+    post = ("Bawaslu Kabupaten Semarang menggelar seminar korupsi dan integritas pemilu pada "
+            "Selasa.")
+    context, _ = validated(post, anchor("seminar korupsi dan integritas pemilu", post))
+    assert context["event_anchor"] is None
+    assert class_check(context)["result"] == "FAIL"
+    assert c4._conduct_cue("seminar korupsi dan integritas pemilu") == ""
+
+
+def test_a_negated_bribery_noun_is_not_conduct():
+    assert c4._conduct_cue("tidak ada suap dalam Pilkada") == ""
+    # "tidak hanya suap" asserts the bribe; it does not deny it.
+    assert c4._conduct_cue("tidak hanya suap, tetapi juga intimidasi dalam Pilkada") == "suap"
+
+
+def test_a_judicial_finding_of_bribery_is_conduct_and_not_formal_administration():
+    """A reported finding is conduct; it is never a completed administration event."""
+    post = "Majelis menyatakan terdakwa terbukti melakukan suap dalam sengketa Pilkada."
+    value = "terbukti melakukan suap dalam sengketa Pilkada"
+    conduct, _ = validated(post, anchor(value, post))
+    assert conduct["event_anchor"] is not None
+    assert class_check(conduct)["result"] == "PASS"
+    formal, _ = validated(post, anchor(value, post, "FORMAL_ELECTORAL_ADMIN_EVENT"))
+    assert formal["event_anchor"] is None
+    assert class_check(formal)["result"] == "FAIL"
+    assert "adjudication of electoral conduct" in class_check(formal)["detail"]
+
+
 # --- the formal class ---------------------------------------------------------------------
 
 def test_a_genuine_formal_event_survives_a_nearby_allegation():

@@ -78,7 +78,10 @@ The proposal's `C4_WEEKDAY_NOT_AN_INCIDENT_DATE` demotion is therefore **not** i
 
 ## 5. Version
 
-`DATE_CHECKS_VERSION = "C4_DATE_CHECKS_20261228_1"`, recorded as:
+The current version is `C4_DATE_CHECKS_20261228_2`; §9 records the bracketed form that advanced
+it from `_1`. Everything below applies to both versions.
+
+`DATE_CHECKS_VERSION`, recorded as:
 
 * `identifiers()["date_checks"]` on the C4 context module and through the execution layer;
 * `context["date_checks_version"]` in every validated context, which is what the restricted
@@ -136,3 +139,53 @@ reference says.
   rejected; the ambiguity is resolved in favour of the common noun.
 * **A weekday/date mismatch inside a quote still cannot be checked against the post's own
   publication date.** The check is internal to the expression the source writes.
+
+## 9. The bracketed weekday form — `C4_DATE_CHECKS_20261228_2`
+
+An Indonesian post often writes the weekday and the date with the date in brackets:
+
+> … di Gedung MK, Jakarta, **Rabu (23/9/2026)** malam.
+
+Measured on `C4_DATE_CHECKS_20261228_1`, that expression was unrepresentable:
+
+| Probe | Result before |
+| --- | --- |
+| `_split_weekday("Rabu (23/9/2026)")` | `("WEDNESDAY", "(23/9/2026)")` — the weekday is read |
+| `parse_source_date("(23/9/2026)", quote)` | `None` — C3 reads no bracketed form |
+| `parse_c4_date("Rabu (23/9/2026)", quote)` | `None` → the row is rejected as `C4_DATE_REJECTED` |
+
+The comma form worked, the bracketed form did not, so a reference had to record the bare
+`23/9/2026` and silently drop the weekday the post states — the same class of loss the earlier
+correction was made to stop.
+
+**The extension.** `_unbracketed()` removes brackets only when they wrap the *whole* remainder,
+and `parse_c4_date` hands the bare form to C3's parser. Nothing else changes: C3's
+`parse_source_date` is still untouched and still reads no bracketed form, and the value must
+still be a verbatim part of its quote.
+
+| Source form | Result |
+| --- | --- |
+| `Rabu (23/9/2026)` | `iso 2026-09-23`, `precision DAY`, `weekday WEDNESDAY`, `weekday_consistent true` |
+| `Rabu, 23/9/2026` | identical to the line above |
+| `(23/9/2026)` | `iso 2026-09-23`, `precision DAY`, no `weekday` key |
+| `Rabu (24/9/2026)` | `iso 2026-09-24`, `weekday WEDNESDAY`, `weekday_consistent false`, `C4_DATE_WEEKDAY_MISMATCH` |
+| `Rabu` (the bracketed date sits elsewhere in the quote) | `precision WEEKDAY`, `iso ""` — the date is not borrowed |
+| `kemarin (23/9/2026)` | rejected — a relative word is still not a stated date |
+| `(23/9/2026) malam` | rejected — the brackets do not wrap the whole remainder |
+| `Rabu (23/9/2026)` when the quote says only `Rabu malam` | rejected — not source-supported |
+
+**Fixtures.** `R-14`…`R-18` were added to
+`backend/tests/fixtures/c4_date_representation_fixtures_20261228.json` (now eighteen cases,
+fixture version `_2`): the bracketed form with a consistent weekday, one with a contradictory
+weekday, a bracketed date with no weekday, a relative word with a bracketed date, and a
+bracketed value the post never states.
+
+**Version.** `DATE_CHECKS_VERSION = "C4_DATE_CHECKS_20261228_2"`, propagated to
+`EXPECTED_DATE_CHECKS`, the C4 preflight drift check, the cache identity (which now also names
+`anchor_checks`), the canary `EXPECTED`, its plan and record, the durable history report and the
+calibration baseline. A run made under `_1` keeps its own recorded version.
+
+**The reference this unblocks.** `V5-028` writes its hearing date as `Rabu (23/9/2026)`. The
+proposed reference now carries that expression as the source writes it, and it parses to
+`2026-09-23` / `DAY` / `WEDNESDAY` / consistent, with no weekday lost. The proposed reference is
+still PROPOSED: this makes the representation reachable, it does not confirm the label.

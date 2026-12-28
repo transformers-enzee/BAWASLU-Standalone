@@ -263,5 +263,10 @@ fingerprint; each was correct about its own object. The frozen V5-079 record is 
 The canary compares the reference's `unknown_outcome` object against the engine's boolean UNKNOWN
 flag. The preserved V5-079 canary row already records that as `MISMATCH`
 (`{'provinces': [], 'fields': [...]}` against `False`), so every post would show a spurious miss
-on that field. It is reported here and not changed: fixing it alters how past and future runs are
-compared and belongs in its own change, before the first paid batch.
+on that field.
+
+**Corrected on 2026-12-28** as `C4_COMPARISON_20261228_2`, in its own change as this note asked:
+a boolean reference is still scored against the flag, a structured reference is reported
+`NOT_COMPARABLE` with one row per dimension and is excluded from the scored denominator, and no
+MATCH is ever awarded for missing information. The preserved row keeps its own result and the
+frozen labels are unchanged. See `C4-COMPARISON-CORRECTION-20261228.md`.

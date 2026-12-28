@@ -28,8 +28,8 @@ EXPECTED = {
     "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
     "aliases": "BAWASLU_GEO_ALIASES_20261225_1",
     "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
-    "anchor_checks": "C4_ANCHOR_CHECKS_20261228_2",
-    "date_checks": "C4_DATE_CHECKS_20261228_1",
+    "anchor_checks": "C4_ANCHOR_CHECKS_20261228_3",
+    "date_checks": "C4_DATE_CHECKS_20261228_2",
     "geo_checks": "C4_GEO_CHECKS_20261228_1",
 }
 
@@ -220,6 +220,7 @@ def provider_record():
 
 def baseline(commit=None, generated_at=None):
     """Everything a future evaluation has to be able to compare itself against."""
+    from . import c4_comparison_20261228 as comparison
     layer = _layer()
     loaded = layer.identifiers()
     drift = {name: {"expected": want, "loaded": loaded.get(name)}
@@ -228,6 +229,9 @@ def baseline(commit=None, generated_at=None):
     preflight = layer.preflight()
     return {"baseline_version": BASELINE_VERSION, "calibration_id": CALIBRATION_ID,
             "generated_at": generated_at, "commit": commit,
+            # The comparison definition is not a model-facing identifier: it decides how a
+            # recorded answer is scored, so a run names it beside the identifiers instead.
+            "comparison_version": comparison.COMPARISON_VERSION,
             "identifiers": loaded, "expected": dict(EXPECTED), "identifier_drift": drift,
             "prompt_placement": placement, "prompt_problems": prompt_problems(placement),
             "schema_mode": layer.schema_mode(),

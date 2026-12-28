@@ -226,3 +226,63 @@ not touched, and its fingerprint and developer-confirmation suites still pass.
 
 The correction changes what the validator accepts. It is **not** evidence of model accuracy:
 no provider was called, so nothing here says the model now classifies conduct better.
+
+## 10. The bribery and corruption nouns — `C4_ANCHOR_CHECKS_20261228_3`
+
+A second lexical omission, found on the calibration subset and measured before the change:
+
+| Probe | Result before |
+| --- | --- |
+| `_conduct_cue("kasus suap sengketa Pilkada")` | `''` — no cue |
+| `_conduct_cue("perkara korupsi")` | `''` — no cue |
+| `_conduct_cue("kasus penyuapan")` | `'penyuapan'` |
+
+The list held the nominalisation `penyuapan` and not the base form `suap`, and it held no form of
+`korupsi` at all. `V5-096`'s anchor value is `kasus suap sengketa Pilkada`, so the class was
+right and the check refused it — the same failure shape as V5-079, one noun further on.
+
+### The change
+
+`suap` and `korupsi` are added to the `REPORTED_ALLEGED_CONDUCT` cue list, with two gates rather
+than one:
+
+* **electoral scope**, exactly like the existing verbal forms — `SCOPE_GATED_CUES` is now
+  `melanggar, menggelembungkan, mengintimidasi, menyuap, suap, korupsi`. A harbour bribe is not
+  electoral conduct.
+* **topic framing**, which the existing nouns do not have — `TOPIC_CUES`
+  (`seminar, pelatihan, bimtek, sosialisasi, pendalaman materi, diskusi, workshop, lokakarya,
+  kuliah, indeks`) suppress the two new nouns inside the clause that frames them. This is the
+  "discussing corruption is not reporting it" distinction, applied only where the new nouns were
+  added: `politik uang` and every other existing cue keep their behaviour exactly as it was, so
+  no existing acceptance or rejection moves.
+
+Clause-scoped negation, exact source evidence, the `reported_via` check and the formal-class
+exclusion are unchanged. A judicial finding of bribery is still conduct and still cannot pass as
+a `FORMAL_ELECTORAL_ADMIN_EVENT`: `_adjudicated_conduct` reads the same cue list.
+
+### Measured after
+
+| Probe | Result after |
+| --- | --- |
+| `_conduct_cue("kasus suap sengketa Pilkada")` | `'suap'` → `CLASS_SUPPORTED_BY_EVIDENCE` **PASS** |
+| `_conduct_cue("perkara korupsi terkait sengketa Pilkada")` | `'korupsi'` → **PASS** |
+| `_conduct_cue("pelaku suap di pelabuhan")` | `''` → **FAIL** (no electoral scope) |
+| `_conduct_cue("seminar korupsi dan integritas pemilu")` | `''` → **FAIL** (topic framing) |
+| `_conduct_cue("tidak ada suap dalam Pilkada")` | `''` → **FAIL** (negated) |
+| `V5-096` anchor `kasus suap sengketa Pilkada` through the validator | `ANCHORED`, `PASS` |
+
+`ANCHOR_CHECKS_VERSION = "C4_ANCHOR_CHECKS_20261228_3"`, propagated to `EXPECTED_ANCHOR_CHECKS`,
+the preflight drift check, the cache identity, the canary `EXPECTED`, plan, record and durable
+report, and the calibration baseline. Runs made under `_2` keep their own version.
+
+### What is still not covered
+
+* **`V5-028` is not fixed by this and must not be.** Its value says `memverifikasi`, and the
+  verification was *denied*. Adding that verb as a formal cue would let an incomplete
+  verification pass as a completed formal event. See
+  `C4-REFERENCE-LIMITS-20261228.md`.
+* **`politik uang` still has no topic gate.** `V5-043`'s headline names it as a training topic
+  and the cue still fires; that is the existing documented limitation, deliberately unchanged
+  here.
+* **No accuracy claim.** The validator accepts or refuses the class an answer chose. It never
+  chooses one, and no provider was called.

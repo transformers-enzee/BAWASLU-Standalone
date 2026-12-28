@@ -8,7 +8,9 @@ Prepares - and only with an explicit authorisation flag sends - exactly one C4 r
     prompt             LAYER1_PROMPT_20261225_9
     resolver           BAWASLU_GEO_RESOLVER_20261225_1
     anchor vocabulary  C4_EVENT_ANCHOR_20261225_1
-    date checks        C4_DATE_CHECKS_20261228_1
+    anchor checks      C4_ANCHOR_CHECKS_20261228_3
+    date checks        C4_DATE_CHECKS_20261228_2
+    comparison         C4_COMPARISON_20261228_2
     schema             STRICT_JSON_SCHEMA (enforced by the provider, never degraded)
     requests           1  (max_attempts=1: no repair re-ask, no seed retry, no mode fallback)
     phase 2            disabled
@@ -63,8 +65,8 @@ EXPECTED = {"contract": "LAYER1_20261225_COMPACT_5",
             "wire_contract": "PHASE1_CONTEXT_20261225_C4",
             "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
             "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
-            "anchor_checks": "C4_ANCHOR_CHECKS_20261228_2",
-            "date_checks": "C4_DATE_CHECKS_20261228_1",
+            "anchor_checks": "C4_ANCHOR_CHECKS_20261228_3",
+            "date_checks": "C4_DATE_CHECKS_20261228_2",
             "geo_checks": "C4_GEO_CHECKS_20261228_1"}
 
 
@@ -125,6 +127,7 @@ def _prepare(key, dataset):
             "schema_date_kinds": loaded.get("schema_date_kinds"),
             "strict_schema_problems": loaded.get("strict_schema_problems"),
             "preflight_problems": preflight["problems"], "identifier_drift": drift,
+            "comparison_version": comparison_version(),
             "max_provider_requests": 1, "retries": False, "fallback": False,
             "phase2_enabled": False, "ground_truth": ground_truth,
             "candidates": split["calibration"]}
@@ -212,6 +215,8 @@ def _log_durable(record, reserved, version=None):
                       "anchor_checks_version": EXPECTED["anchor_checks"],
                       "date_checks_version": EXPECTED["date_checks"],
                       "geo_checks_version": EXPECTED["geo_checks"],
+                      "comparison_version": record.get("comparison_version"),
+                      "score": (record.get("report") or {}).get("score"),
                       "diagnostics": record.get("diagnostics") or [],
                       "quality": record.get("report") or {}}}
     merged = {"%s/%06d" % (item.get("dataset_id"), int(item.get("run_version") or 0)): item
@@ -259,27 +264,52 @@ def _actual(result):
 
 
 def _compare(expected, actual):
-    """Deterministic comparison of the answer against the frozen ground truth labels."""
+    """Deterministic comparison of the answer against the frozen ground truth labels.
+
+    Every field but one is a label compared with a label. ``unknown_outcome`` has two allowed
+    reference shapes and only one of them has a counterpart in the validated answer, so it is
+    compared by :mod:`app.c4_comparison_20261228`, which states what it could not compare
+    instead of scoring a guaranteed miss.
+    """
+    from app import c4_comparison_20261228 as comparison
     checks = []
 
     def check(field, got):
         if field not in expected:
-            checks.append({"field": field, "status": "NO_GROUND_TRUTH", "actual": got})
+            checks.append({"field": field, "status": comparison.NO_GROUND_TRUTH,
+                           "actual": got})
             return
         want = expected[field]
         same = json.dumps(want, sort_keys=True) == json.dumps(got, sort_keys=True)
-        checks.append({"field": field, "status": "MATCH" if same else "MISMATCH",
+        checks.append({"field": field,
+                       "status": comparison.MATCH if same else comparison.MISMATCH,
                        "expected": want, "actual": got})
 
     check("provinces", actual.get("provinces"))
     check("provinces_basis", actual.get("basis"))
     check("geographic_roles", actual.get("roles"))
     check("event_anchor_class", actual.get("anchor_class") or actual.get("anchor_status"))
-    check("unknown_outcome", actual.get("unknown"))
+    if "unknown_outcome" in expected:
+        checks.append(comparison.compare_unknown_outcome(expected["unknown_outcome"],
+                                                         actual.get("unknown")))
+    else:
+        check("unknown_outcome", actual.get("unknown"))
     check("relevance", actual.get("relevance"))
     check("violation_screening", actual.get("violation"))
     check("dates", actual.get("dates"))
     return checks
+
+
+def comparison_version():
+    """The comparison definition this script scores under, recorded with every result."""
+    from app import c4_comparison_20261228 as comparison
+    return comparison.COMPARISON_VERSION
+
+
+def _score(checks):
+    """The scored denominator: only the fields the answer could actually be compared on."""
+    from app import c4_comparison_20261228 as comparison
+    return comparison.score(checks)
 
 
 def _views(checks):
@@ -287,8 +317,10 @@ def _views(checks):
     by_field = {row.get("field"): row for row in checks}
 
     def view(field):
-        row = by_field.get(field) or {"field": field, "status": "NO_GROUND_TRUTH"}
-        return {key: row.get(key) for key in ("field", "status", "expected", "actual")
+        row = by_field.get(field) or {"field": field,
+                                      "status": "NO_GROUND_TRUTH"}
+        return {key: row.get(key) for key in ("field", "status", "expected", "actual",
+                                              "reason", "dimensions")
                 if key in row}
 
     return {"province": {"identification": view("provinces"),
@@ -347,8 +379,10 @@ def _report(expected, out, actual):
     usage = out.get("usage") or {}
     checks = _compare(expected, actual)
     return {
+        "comparison_version": comparison_version(),
         "views": _views(checks),
         "comparison": checks,
+        "score": _score(checks),
         "raw_interpretation": {
             "anchor_class": (raw_anchor or {}).get("anchor_class"),
             "anchor_status": raw_context.get("anchor_status"),
@@ -402,7 +436,8 @@ def _run(prepared, db):
               "anchor_vocabulary": EXPECTED["anchor_vocabulary"],
               "anchor_checks_version": EXPECTED["anchor_checks"],
               "date_checks_version": EXPECTED["date_checks"],
-              "geo_checks_version": EXPECTED["geo_checks"]}
+              "geo_checks_version": EXPECTED["geo_checks"],
+              "comparison_version": comparison_version()}
     result = out.get("result") or {}
     record["phase2_plan"] = result.get("phase2_plan")
     record["phase2_enabled"] = result.get("phase2_enabled")

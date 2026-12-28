@@ -30,9 +30,10 @@ What C4 changes, and only this:
   statement, a hearing or a bare election reference is never an INCIDENT_DATE: the row is
   kept and its kind is demoted with a diagnostic.
 * **A weekday is a date reference.** A source that writes ``Rabu, 20 Maret 2024`` states a
-  weekday and a calendar date; a source that writes ``Selasa`` states a weekday alone. C4's
-  own parser keeps the stated weekday beside the calendar date, and a weekday alone gets
-  precision ``WEEKDAY`` with no date invented for it. A weekday that contradicts its own
+  weekday and a calendar date; a source that writes ``Selasa`` states a weekday alone; a
+  source that writes ``Rabu (23/9/2026)`` states the same two parts with the date in
+  brackets. C4's own parser keeps the stated weekday beside the calendar date, and a weekday
+  alone gets precision ``WEEKDAY`` with no date invented for it. A weekday that contradicts its own
   date is reported (``C4_DATE_WEEKDAY_MISMATCH``), never repaired. C3's
   ``parse_source_date`` is untouched and is what reads the calendar portion. No date kind is
   ever rewritten so a form fits the canonical shape: an unsupported row keeps the kind the
@@ -94,11 +95,11 @@ ANCHOR_VOCABULARY = "C4_EVENT_ANCHOR_20261225_1"
 # The deterministic anchor checks are versioned apart from the vocabulary: a cue or negation
 # change alters what validation accepts without touching the prompt, the schema or the
 # classes, so every run has to record which checks produced its result.
-ANCHOR_CHECKS_VERSION = "C4_ANCHOR_CHECKS_20261228_2"
+ANCHOR_CHECKS_VERSION = "C4_ANCHOR_CHECKS_20261228_3"
 # The deterministic date checks are versioned the same way, and for the same reason: what a
 # date row can represent is a validation decision, not a schema or prompt one, so a run made
 # before the weekday correction keeps its own version and its own recorded result.
-DATE_CHECKS_VERSION = "C4_DATE_CHECKS_20261228_1"
+DATE_CHECKS_VERSION = "C4_DATE_CHECKS_20261228_2"
 # The geographic evidence checks are versioned the same way and for the same reason: they
 # change what a run reports about a role, never the role itself, so a run made before them
 # keeps its own version and its own recorded findings.
@@ -173,9 +174,9 @@ CLASS_CUES = {
                             "putaran", "debat publik", "kampanye"),
     ALLEGED_CONDUCT: ("dugaan", "diduga", "terduga", "dituduh", "dilaporkan", "politik uang",
                       "money politics", "serangan fajar", "intimidasi", "kecurangan",
-                      "penggelembungan", "penyuapan", "gratifikasi", "pelanggaran",
-                      "melanggar", "menggelembungkan", "mengintimidasi", "menyuap",
-                      "alleged", "bribery"),
+                      "penggelembungan", "penyuapan", "gratifikasi", "suap", "korupsi",
+                      "pelanggaran", "melanggar", "menggelembungkan", "mengintimidasi",
+                      "menyuap", "alleged", "bribery"),
 }
 COMMUNICATION_ACTIVITY_TYPES = frozenset(("PUBLIC_STATEMENT",))
 
@@ -183,6 +184,17 @@ COMMUNICATION_ACTIVITY_TYPES = frozenset(("PUBLIC_STATEMENT",))
 # written the way an Indonesian sentence writes it ("melanggar" for "pelanggaran"), so they
 # are gated on electoral scope: "melanggar lalu lintas" is misconduct, not electoral conduct.
 CONDUCT_VERBS = ("melanggar", "menggelembungkan", "mengintimidasi", "menyuap")
+# Two nouns name conduct in their own right - "suap" is the base form of "penyuapan", and
+# "korupsi" is the ordinary word for what "kasus suap" is a case of - but both also name an
+# ordinary topic ("seminar korupsi", "indeks korupsi"). They are gated on electoral scope
+# exactly like the verbal forms, so a discussion of corruption is never read as a report of it.
+SCOPE_GATED_CUES = CONDUCT_VERBS + ("suap", "korupsi")
+# A clause that frames its subject as a topic talks about conduct without reporting it. This is
+# the same distinction the anchor note draws between the reporting act and the matter reported,
+# applied to the two nouns above; the existing nouns keep their own behaviour unchanged.
+TOPIC_CUES = ("seminar", "pelatihan", "bimtek", "sosialisasi", "pendalaman materi", "diskusi",
+              "workshop", "lokakarya", "kuliah", "indeks")
+TOPIC_GATED_CUES = ("suap", "korupsi")
 ELECTORAL_SCOPE_CUES = tuple(sorted(ELECTION_WORDS)) + (
     "pemilu", "pemilihan", "pilkada", "pilpres", "pileg", "tahapan", "kampanye",
     "pemungutan suara", "penghitungan suara", "perhitungan suara", "rekapitulasi",
@@ -427,17 +439,23 @@ def _conduct_cue(text):
     """The first unnegated conduct cue in a text, or "".
 
     A verb cue counts only where the same text also carries electoral scope, so unrelated
-    misconduct is never electoral conduct on the verb alone.
+    misconduct is never electoral conduct on the verb alone. The two nouns that also name an
+    ordinary topic (``suap``, ``korupsi``) carry the same scope gate and one more: a clause
+    that frames its subject as a topic - a seminar, a training, an index - talks about conduct
+    without reporting it.
     """
     cues = CLASS_CUES[ALLEGED_CONDUCT]
     scope = bool(_has(text, ELECTORAL_SCOPE_CUES))
     for clause in _clauses(text):
         tokens = re.findall(r"[^\W_]+", clause)
+        topic = bool(_has(clause, TOPIC_CUES))
         for cue in cues:
             index = _find_words(tokens, _plain(cue).split())
             if index < 0:
                 continue
-            if cue in CONDUCT_VERBS and not scope:
+            if cue in SCOPE_GATED_CUES and not scope:
+                continue
+            if cue in TOPIC_GATED_CUES and topic:
                 continue
             if _negated(tokens[:index]):
                 continue
@@ -528,6 +546,17 @@ def _split_weekday(text):
     return "", text
 
 
+def _unbracketed(text):
+    """The content of a remainder wrapped entirely in brackets, or "" when it is not one.
+
+    ``Rabu (23/9/2026)`` states its date inside brackets. C3's parser reads the bare numeric
+    form, so the brackets are removed here - C4-local, and only when they wrap the whole
+    remainder, so no character of the date itself is ever dropped or reordered.
+    """
+    match = re.fullmatch(r"\((.+)\)", str(text or "").strip())
+    return match[1].strip() if match else ""
+
+
 def parse_c4_date(value, quote):
     """A source-verbatim date -> canonical fields, or None. Never invents a day.
 
@@ -535,7 +564,9 @@ def parse_c4_date(value, quote):
     identically. This wrapper adds what C3 has no field for: an explicitly stated weekday,
     kept beside the calendar date, and a weekday-only reference, which has no calendar date
     at all. A weekday that contradicts its own date is recorded as inconsistent rather than
-    repaired, because the source is what disagrees.
+    repaired, because the source is what disagrees. A date written inside brackets
+    (``Rabu (23/9/2026)``) is the same statement as its bare form: the brackets are removed
+    and nothing else about the reading changes.
     """
     text = str(value or "").strip()
     if not text or not isinstance(quote, str) or text not in quote:
@@ -543,7 +574,7 @@ def parse_c4_date(value, quote):
     weekday, rest = _split_weekday(text)
     if rest is None:
         return {"iso": "", "precision": "WEEKDAY", "weekday": weekday}
-    parsed = parse_source_date(rest, quote)
+    parsed = parse_source_date(_unbracketed(rest) or rest, quote)
     if parsed is None:
         return None
     out = dict(parsed)

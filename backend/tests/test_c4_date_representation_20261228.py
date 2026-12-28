@@ -2,10 +2,10 @@
 
 No provider, database or network IO. Two things are checked, and they are different:
 
-* the thirteen synthetic fixtures show what the corrected parser and validator do with each
-  source-supported date form - a weekday prefix, a weekday alone, a weekday that contradicts
-  its date, a partial date, a date belonging to another event, a relative word, a value the
-  post does not contain;
+* the eighteen synthetic fixtures show what the corrected parser and validator do with each
+  source-supported date form - a weekday prefix, a weekday alone, a weekday with its date in
+  brackets, a weekday that contradicts its date, a partial date, a date belonging to another
+  event, a relative word, a value the post does not contain;
 * the frozen V5-079 date expectations, read from the committed durable ground-truth record,
   now pass through the same pipeline without changing the reference.
 
@@ -92,8 +92,8 @@ def test_the_fixture_set_is_marked_synthetic_and_complete():
     assert DOCUMENT["evidence_status"] == "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE"
     assert DOCUMENT["contract"] == c4.WIRE_CONTRACT
     assert DOCUMENT["date_checks"] == c4.DATE_CHECKS_VERSION
-    assert len(CASES) == 13
-    assert len({case["key"] for case in CASES}) == 13
+    assert len(CASES) == 18
+    assert len({case["key"] for case in CASES}) == 18
     assert DOCUMENT["note"].strip()
 
 
@@ -220,10 +220,74 @@ def test_minggu_is_a_weekday_only_when_it_prefixes_a_date():
     assert c4.parse_c4_date("minggu", "pekan depan minggu") is None
 
 
+# --- the bracketed weekday form ------------------------------------------------------------
+
+BRACKET_POST = ("Hal tersebut diungkap Ketua Bawaslu saat ditanya Hakim Mahkamah Konstitusi "
+                "dalam sidang di Gedung MK, Jakarta, Rabu (23/9/2026) malam.")
+
+
+def test_the_bracketed_weekday_form_is_read_as_its_bare_form():
+    """``Rabu (23/9/2026)`` states what ``Rabu, 23/9/2026`` states; the brackets change nothing."""
+    assert c4.parse_c4_date("Rabu (23/9/2026)", BRACKET_POST) == {
+        "iso": "2026-09-23", "precision": "DAY", "weekday": "WEDNESDAY",
+        "weekday_consistent": True}
+    assert c4.parse_c4_date("Rabu (23/9/2026)", BRACKET_POST) == c4.parse_c4_date(
+        "Rabu, 23/9/2026", "pada Rabu, 23/9/2026")
+
+
+def test_a_bracketed_date_with_no_weekday_invents_no_weekday():
+    parsed = c4.parse_c4_date("(23/9/2026)", "pada (23/9/2026)")
+    assert parsed == {"iso": "2026-09-23", "precision": "DAY"}
+    assert "weekday" not in parsed
+
+
+def test_a_bracketed_weekday_that_contradicts_its_date_is_reported_not_repaired():
+    post = "Penetapan hasil dilakukan pada Rabu (24/9/2026)."
+    diagnostics = []
+    row = c4._date_row({"value": "Rabu (24/9/2026)", "quote": "pada Rabu (24/9/2026)",
+                        "kind": "EVENT_DATE"}, post, diagnostics)
+    assert row["iso"] == "2026-09-24"
+    assert row["weekday"] == "WEDNESDAY"
+    assert row["weekday_consistent"] is False
+    assert codes(diagnostics) == ["C4_DATE_WEEKDAY_MISMATCH"]
+
+
+def test_a_weekday_alone_never_borrows_the_date_written_beside_it():
+    """The row states ``Rabu``; the bracketed date in the same sentence is not its own."""
+    row = c4._date_row({"value": "Rabu", "quote": "Jakarta, Rabu (23/9/2026) malam",
+                        "kind": "HEARING_DATE"}, BRACKET_POST)
+    assert row["precision"] == "WEEKDAY"
+    assert row["weekday"] == "WEDNESDAY"
+    assert row["iso"] == ""
+
+
+def test_a_relative_word_with_a_bracketed_date_is_still_not_a_stated_date():
+    assert c4.parse_c4_date("kemarin (23/9/2026)", "Rapat digelar kemarin (23/9/2026).") is None
+
+
+def test_a_bracketed_date_the_post_does_not_state_is_refused():
+    with pytest.raises(ValueError):
+        c4._date_row({"value": "Rabu (23/9/2026)", "quote": "pada Rabu malam",
+                      "kind": "HEARING_DATE"}, "Sidang digelar di Jakarta pada Rabu malam.")
+
+
+def test_the_brackets_are_removed_only_when_they_wrap_the_whole_remainder():
+    assert c4._unbracketed("(23/9/2026)") == "23/9/2026"
+    assert c4._unbracketed("(23/9/2026) malam") == ""
+    assert c4._unbracketed("23/9/2026") == ""
+
+
+def test_the_c3_parser_still_reads_no_bracketed_form():
+    assert c3.parse_source_date("(23/9/2026)", "pada (23/9/2026)") is None
+    assert c3.parse_source_date("Rabu (23/9/2026)", BRACKET_POST) is None
+    assert c3.parse_source_date("23/9/2026", "pada (23/9/2026)") == {
+        "iso": "2026-09-23", "precision": "DAY"}
+
+
 # --- the version -------------------------------------------------------------------------
 
 def test_the_date_checks_version_is_recorded_in_the_identifiers_and_the_context():
-    assert c4.DATE_CHECKS_VERSION == "C4_DATE_CHECKS_20261228_1"
+    assert c4.DATE_CHECKS_VERSION == "C4_DATE_CHECKS_20261228_2"
     assert c4.identifiers()["date_checks"] == c4.DATE_CHECKS_VERSION
     context = validated(BY_KEY["R-01"])[0]
     assert context["date_checks_version"] == c4.DATE_CHECKS_VERSION

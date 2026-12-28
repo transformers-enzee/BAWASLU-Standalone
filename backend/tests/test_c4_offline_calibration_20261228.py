@@ -359,8 +359,8 @@ def test_the_fixtures_leave_every_c4_identifier_unchanged_apart_from_the_checks(
         "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
         "aliases": "BAWASLU_GEO_ALIASES_20261225_1",
         "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
-        "anchor_checks": "C4_ANCHOR_CHECKS_20261228_2",
-        "date_checks": "C4_DATE_CHECKS_20261228_1",
+        "anchor_checks": "C4_ANCHOR_CHECKS_20261228_3",
+        "date_checks": "C4_DATE_CHECKS_20261228_2",
         "geo_checks": "C4_GEO_CHECKS_20261228_1"}
 
 

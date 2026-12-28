@@ -27,7 +27,7 @@ support an accuracy rate, and no result from this batch may be reported as one.
 | `pytest tests/test_c4_calibration_preparation_20261228.py` and the C4 regression set pass | A drifting identifier or a duplicated instruction invalidates the batch |
 | Diagnostics on (`BAWASLU_ASSESSMENT_DIAGNOSTICS=1`) | A paid answer that cannot be re-read is not evidence — the canary now sets this itself |
 | Strict schema on (`BAWASLU_LAYER1_STRICT_SCHEMA=1`) | The canary sets this itself; the provider must enforce the C4 schema, never degrade |
-| The canary's `unknown_outcome` comparison is fixed, or that field is read as `NO_GROUND_TRUTH` | the comparison maps a label object against a boolean, so every post would show a spurious miss on that field (already visible in the preserved V5-079 row) |
+| ~~The canary's `unknown_outcome` comparison is fixed~~ — **done**: `C4_COMPARISON_20261228_2` | the comparison mapped a label object against a boolean, so every structured reference scored a spurious miss (visible in the preserved V5-079 row). A structured reference is now `NOT_COMPARABLE` and is excluded from the scored denominator; see `C4-COMPARISON-CORRECTION-20261228.md` |
 | Paid-call headroom | 44 of 60 lifetime and 1 of 30 today at the time of writing |
 
 ## Batch design
@@ -46,6 +46,11 @@ and frozen.
 * The other three confirmed posts (`V5-030`, `V5-096`, `V5-140`) are held for a second batch:
   `V5-030` needs the empty-geography scoring treatment confirmed, and `V5-096` and `V5-140` each
   carry a reference decision the developer has to settle first.
+* **Updated 2026-12-28:** `V5-096` is now fully representable (the base-form noun `suap` is a
+  conduct cue under `C4_ANCHOR_CHECKS_20261228_3`), while `V5-028`'s anchor class is confirmed
+  unrepresentable by the five-class taxonomy. `C4-CALIBRATION-CONFIRMATION-20261228.md` §5 offers
+  `V5-103`, `V5-043`, `V5-096` as the alternative first batch, so that every scored field is
+  meaningful; the choice is the developer's, and the batch stays 3 calls either way.
 * One request per post, `max_attempts=1`: no repair re-ask, no seed retry, no mode fallback. A
   technical failure is reported as a failure, not retried into a different result.
 

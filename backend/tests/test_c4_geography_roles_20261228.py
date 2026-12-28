@@ -299,7 +299,7 @@ def test_the_geo_checks_are_their_own_version():
     assert c4l.EXPECTED_GEO_CHECKS == GEO_VERSION
     identity = testset.cache_identity()
     assert identity["geo_checks"] == GEO_VERSION
-    assert identity["date_checks"] == "C4_DATE_CHECKS_20261228_1"
+    assert identity["date_checks"] == c4.DATE_CHECKS_VERSION
     assert identity["prompt_version"] == "LAYER1_PROMPT_20261225_9"
 
 

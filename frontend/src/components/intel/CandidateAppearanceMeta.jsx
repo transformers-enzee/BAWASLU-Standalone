@@ -7,6 +7,7 @@ const safeSource=url=>{
  try {const parsed=new URL(url);return parsed.protocol==='https:'?parsed.href:null}
  catch{return null}
 };
+const INDONESIAN_PROVINCES = ['Aceh','Sumatera Utara','Sumatera Barat','Riau','Jambi','Sumatera Selatan','Bengkulu','Lampung','Kepulauan Bangka Belitung','Kepulauan Riau','DKI Jakarta','Jawa Barat','Jawa Tengah','DI Yogyakarta','Jawa Timur','Banten','Bali','Nusa Tenggara Barat','Nusa Tenggara Timur','Kalimantan Barat','Kalimantan Tengah','Kalimantan Selatan','Kalimantan Timur','Kalimantan Utara','Sulawesi Utara','Sulawesi Tengah','Sulawesi Selatan','Sulawesi Tenggara','Gorontalo','Sulawesi Barat','Maluku','Maluku Utara','Papua','Papua Barat','Papua Selatan','Papua Tengah','Papua Pegunungan','Papua Barat Daya'];
 const initialForm=()=>({
  event_date:'',country:'Indonesia',province:'',city:'',
  source_url:'',source_title:'',evidence_excerpt:'',confirmed:false,
@@ -126,8 +127,11 @@ export default function CandidateAppearanceMeta({
        <input className="intel-input mt-1 w-full" required maxLength={100} value={form.country}
         onChange={e=>update('country',e.target.value)}/></label>
       {domestic?<label className="block text-xs font-semibold text-slate-700">{t.province}
-       <input className="intel-input mt-1 w-full" required maxLength={100} value={form.province}
-        placeholder="Bali" onChange={e=>update('province',e.target.value)}/></label>:
+       <select className="intel-input mt-1 w-full" required value={form.province}
+        onChange={e=>update('province',e.target.value)}>
+        <option value="">—</option>
+        {INDONESIAN_PROVINCES.map(name=><option key={name} value={name}>{name}</option>)}
+       </select></label>:
        <label className="block text-xs font-semibold text-slate-700">{t.city}
        <input className="intel-input mt-1 w-full" maxLength={100} value={form.city}
         placeholder="Kuala Lumpur" onChange={e=>update('city',e.target.value)}/></label>}

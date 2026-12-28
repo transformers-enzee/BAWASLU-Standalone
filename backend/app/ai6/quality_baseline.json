@@ -16,7 +16,7 @@
     "backend/app/ai6/chat.py": "80aeb9079152b790ff6207c33a14c8f71e43e70a",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
-    "backend/app/ai6/verification.py": "4050233d91727caf3d7aa4f027077f1611121d4f",
+    "backend/app/ai6/verification.py": "d0a603d3632ae868ba2ef0ef52c8c0db1171613b",
     "backend/app/ai6/context.py": "8f5c5f82a24ed84a15c0ccc4476b618e42917b28",
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
     "backend/app/ai6/language.py": "6ca4e51b74727f5a15583bb00fe49590b58b145d",
@@ -69,7 +69,7 @@
     "Real staging manual QA before explicit baseline approval."
   ],
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
-  "next_step": "Confirm focused, full and synchronized QA; do not publish GHCR or deploy Render. Live staging behavior remains unverified and requires separate approval.",
+  "next_step": "Run AI6 focused and complete offline regressions on QA-only branch commit; do not publish Docker or deploy Render without explicit user approval. Verify staging answers before approving final quality baseline.",
   "last_protected_refinement": {
     "status": "QA_ONLY_AWAITING_LIVE_ANSWER_ACCEPTANCE",
     "authorization": "User requested AI6 to truly replicate AI5 answer-generation quality without touching AI5 or DANIA. This development task authorizes AI6-only implementation and regression tests; no Docker publication or Render deployment.",
@@ -99,7 +99,9 @@
       "AI6 general synthesis provided only one top-ranked passage per source; multi-part requests had no per-request evidence coverage hints, increasing omission and generic answers despite relevant READ pages.",
       "AI5 read-only scope reviewer can return UNAVAILABLE with an empty missing list; prior AI6 logic treated that result as no gaps without explicitly distinguishing reviewer outage.",
       "New model-free QA fixtures were shorter than the existing >=75-character READ-source eligibility threshold; this correctly rejected ineligible evidence.",
-      "General limitation/limits lexical variations were missing from the requested-part evidence cue, reducing facet coverage despite readable relevant text."
+      "General limitation/limits lexical variations were missing from the requested-part evidence cue, reducing facet coverage despite readable relevant text.",
+      "Long READ public sources were reduced to three globally scored excerpts shared across unrelated cited claims, omitting support for lower-frequency claims.",
+      "Citation audit previously required one readable source but did not reject other unread/nonpublic cited IDs in the same candidate."
     ],
     "affected_components": [
       "AI6 source-review citation preservation and bounded source batching",
@@ -115,7 +117,8 @@
       "Branch-only AI6 release gate checks tag SHA, secret approval, feature-branch ancestry and full regression; does not alter application answers or DANIA release logic.",
       "AI6-only general evidence relevance and fallback support for international, location, office, organizational responsibility and supervision facets in English, Indonesian and Malay; no frozen brain changes.",
       "AI6-only bounded multilingual requested-part READ evidence hints (not verification) and richer explanation guidance; preserve frozen AI5 brain and legal specialist input.",
-      "AI6 preserves claim-audited originals on completeness-review outages while explicitly recording coverage not verified."
+      "AI6 preserves claim-audited originals on completeness-review outages while explicitly recording coverage not verified.",
+      "AI6 verification only: claim-balanced READ excerpts, explicit cited-line-to-source mapping, complete small-batch audits for long reports, and fail-closed mixed unread citations."
     ],
     "explicitly_unchanged": [
       "AI5 engine, API, web research and saved state",
@@ -145,7 +148,8 @@
       "Real READ passage geo/institution ranking, EN/ID/MY scoped answer recovery, unrelated research institutes, unsupported generic duties rejection, source authorization, existing recovery/legal/follow-up tests, full backend regressions.",
       "Rerun all focused tests after adding cross-topic responsibility/responsible synonyms; prior new regression failure must be fixed before accepting any development candidate.",
       "Per-request READ evidence mapping across geographic, institutional, responsibilities, mechanisms, examples, limitations and outcomes; EN/ID/MY, source isolation, negative missing evidence, specialist legal compatibility, review outage, full backend regression.",
-      "After fixture/lexical correction, all requested-part cross-topic tests and full regressions must pass; preserve the public READ-source 75-character minimum."
+      "After fixture/lexical correction, all requested-part cross-topic tests and full regressions must pass; preserve the public READ-source 75-character minimum.",
+      "Noncontiguous official report evidence, mixed public/private citation rejection, duplicate source exclusion, source-specific cited-line indexes, unchanged legal primary PDF excerpt behavior, broad backend and AI5/DANIA regression."
     ],
     "publish_or_deploy_authorized": false
   }

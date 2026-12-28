@@ -23,6 +23,36 @@ export const STAGE_ACTIONS={
  REVISION:[['SUBMITTED','REPORT'],['INFORMATION','REQUEST_INFO']],SUBMITTED:[['RESOLVED','APPROVE'],['REVISION','REVISION']],
  APPROVED:[['RESOLVED','RESOLVE']],RESOLVED:[['ASSIGNED','REOPEN']]
 };
+// A drop is only a navigation shortcut; the existing action endpoint remains
+// the sole authority for transitions. No legacy or unauthorized card can drag.
+export function caseDropIntent(c,coordinator,targetLane){
+ if(c?.managed!==true||!c.permissions)return null;
+ const lanes=caseLanes(coordinator);
+ const from=lanes.findIndex(([,stages])=>stages.includes(c.stage));
+ const to=lanes.findIndex(([lane])=>lane===targetLane);
+ if(from<0||to<0||Math.abs(from-to)!==1)return null;
+ const p=c.permissions;
+ if(coordinator){
+  if(c.stage==='DRAFT'&&p.send===true&&targetLane==='INVESTIGATING')return 'DRAFT';
+  if(c.stage==='SUBMITTED'&&p.reviewer===true){
+   if(targetLane==='INVESTIGATING')return 'REVISION';
+   if(targetLane==='RESOLVED')return 'APPROVE';
+  }
+  if(c.stage==='APPROVED'&&p.resolve===true&&targetLane==='RESOLVED')return 'RESOLVE';
+ }else{
+  if(c.stage==='ASSIGNED'&&p.accept===true&&targetLane==='INVESTIGATING')return 'ACCEPT';
+  if(p.worker===true&&targetLane==='SUBMITTED'){
+   if(c.stage==='INFORMATION')return 'RESPOND';
+   if(['INVESTIGATING','REVISION'].includes(c.stage)){
+    return Number.isSafeInteger(c.checklist_total)&&c.checklist_total>=0&&c.checklist_done===c.checklist_total?'REPORT':'CHECKLIST';
+   }
+  }
+ }
+ return null;
+}
+export function caseDropTargets(c,coordinator){
+ return caseLanes(coordinator).map(([lane])=>lane).filter(lane=>caseDropIntent(c,coordinator,lane));
+}
 export const PRIORITIES=['No priority','Urgent'];
 export const exactOriginMatch=(ref,domain,card)=>!!ref&&ref.domain===domain&&ref.title_en===card?.title?.en&&
  JSON.stringify([...new Set(ref.evidence_ids||[])].sort())===JSON.stringify([...new Set(card?.evidence_ids||[])].sort());

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {CASE_LANES,CASE_STAGES,STAGE_ACTIONS,caseLanes,caseBadge,canCoordinate,makeDeskHandoff,exactOriginMatch,eligibleOfficers,wibDay,priorityOrigin,assignmentOfficers,assignmentPayload,caseReference,priorityReference} from '../src/lib/caseDesk.mjs';
+import {CASE_LANES,CASE_STAGES,STAGE_ACTIONS,caseLanes,caseBadge,canCoordinate,makeDeskHandoff,exactOriginMatch,eligibleOfficers,wibDay,priorityOrigin,assignmentOfficers,assignmentPayload,caseReference,priorityReference,caseDropIntent,caseDropTargets} from '../src/lib/caseDesk.mjs';
 assert.equal(CASE_LANES.length,4);
 assert.deepEqual(caseLanes(true)[0],['DRAFT',['DRAFT','ASSIGNED']]);
 assert.equal(caseLanes(false)[0][0],'ASSIGNED');
@@ -116,3 +116,33 @@ assert.ok(layoutCss.includes('.cm-notification-count{position:absolute;top:-5px;
 assert.ok(noticeComponent.includes('REPORT_RESUBMITTED')&&noticeComponent.includes('ASSIGNMENT_RETURNED')&&noticeComponent.includes('REVISION_REQUIRED')&&noticeComponent.includes('INFORMATION_REQUESTED'));
 assert.ok(!noticeComponent.includes('localStorage')&&!noticeComponent.includes('sessionStorage'));
 console.log('PASS notification placement, server-backed read receipts, role events and refresh contract');
+
+// Drag and drop is strictly adjacent and role-specific; it only opens a
+// fresh authorized case and existing confirmation form, never mutates it.
+const dragRow=(stage,permissions,extra={})=>({managed:true,stage,permissions,checklist_done:2,checklist_total:2,...extra});
+const coord={coordinator:true,send:true,reviewer:true,resolve:true,reopen:true};
+const worker={worker:true,accept:true};
+const expectedCC={DRAFT:{INVESTIGATING:'DRAFT'},SUBMITTED:{INVESTIGATING:'REVISION',RESOLVED:'APPROVE'},APPROVED:{RESOLVED:'RESOLVE'}};
+const expectedAO={ASSIGNED:{INVESTIGATING:'ACCEPT'},INVESTIGATING:{SUBMITTED:'REPORT'},REVISION:{SUBMITTED:'REPORT'},INFORMATION:{SUBMITTED:'RESPOND'}};
+for(const [isCC,permissions,allowed] of [[true,coord,expectedCC],[false,worker,expectedAO]]){
+ for(const stage of Object.keys(CASE_STAGES)){
+  const c=dragRow(stage,permissions);
+  for(const [lane] of caseLanes(isCC)){
+   assert.equal(caseDropIntent(c,isCC,lane),allowed[stage]?.[lane]||null,stage+' → '+lane+' (CC='+isCC+')');
+   assert.equal(caseDropIntent({...c,managed:false},isCC,lane),null);
+   assert.equal(caseDropIntent({...c,permissions:{}},isCC,lane),null);
+  }
+  assert.deepEqual(new Set(caseDropTargets(c,isCC)),new Set(Object.keys(allowed[stage]||{})));
+ }
+}
+assert.equal(caseDropIntent(dragRow('INVESTIGATING',worker,{checklist_done:1}),false,'SUBMITTED'),'CHECKLIST');
+assert.equal(caseDropIntent(dragRow('REVISION',worker,{checklist_done:0}),false,'SUBMITTED'),'CHECKLIST');
+assert.equal(caseDropIntent(dragRow('INVESTIGATING',worker,{checklist_done:undefined,checklist_total:undefined}),false,'SUBMITTED'),'CHECKLIST');
+assert.equal(caseDropIntent(dragRow('DRAFT',coord,{returned:{reason:'Return'}}),true,'INVESTIGATING'),'DRAFT');
+const dropHandler=layoutPage.slice(layoutPage.indexOf('const dropCase='),layoutPage.indexOf('useEffect(()=>{if(dropGuide'));
+assert.ok(dropHandler.includes('openCase(c.id,{dropLane:lane,sourceStage:c.stage,coordinator:cc})')&&!dropHandler.includes('POST')&&!dropHandler.includes('setData'));
+assert.ok(layoutPage.includes('d.case.stage===pending.sourceStage')&&layoutPage.includes('permissions:d.permissions')&&layoutPage.includes("setDropGuide('STALE')"));
+assert.ok(layoutPage.includes('setForm({action:intent,inline:true})')&&layoutPage.includes('form?.inline&&detail?.managed')&&layoutPage.includes('form&&!form.inline&&detail?.managed'));
+assert.ok(layoutPage.includes('data-cm-checklist')&&layoutPage.includes('data-case-lane={lane}')&&layoutPage.includes('onDragStart={beginDrag}'));
+assert.ok(layoutCss.includes('.cm-lane.cm-drop-eligible')&&layoutCss.includes('.cm-lane.cm-drop-over')&&layoutCss.includes('.cm-lane.cm-drop-unavailable'));
+console.log('PASS role-scoped adjacent drag intents, legacy denial, checklist gating, fresh-state validation, no write on drop and inline form reuse');

@@ -288,3 +288,20 @@
  .cm-page.has-detail .cm-filters.cm-filters-cc{grid-template-columns:minmax(0,1.65fr) minmax(0,.85fr) minmax(0,1.2fr) minmax(0,1fr) minmax(148px,1.2fr)}
 }
 @media(max-width:700px){.cm-priority-tools{flex:1 1 160px}.cm-priority-tools select{width:100%;flex:1 1 auto}}
+
+/* Dragging is a navigation gesture, never an optimistic status mutation. */
+.cm-card-draggable{cursor:grab}
+.cm-card-draggable:active{cursor:grabbing}
+.cm-card-head>span:first-child{display:flex;align-items:center;gap:3px}
+.cm-drag-grip{color:#8a959d;flex:none}
+.cm-card-dragging{opacity:.55}
+.cm-lane.cm-drop-eligible{background:#edf5f0;border-color:#83af96;border-top-color:#5f9275}
+.cm-lane.cm-drop-over{background:#e0efe5;outline:2px solid #54846b;outline-offset:-2px}
+.cm-lane.cm-drop-unavailable{opacity:.57}
+.cm-drop-hint{display:flex;align-items:center;justify-content:center;gap:5px;margin:8px 8px 0;padding:9px 6px;min-height:35px;border:1px dashed #81aa92;border-radius:6px;background:#f8fcf9;color:#36684f;font-size:11px;font-weight:650;text-align:center;flex:none;pointer-events:none}
+.cm-drop-guide{padding:10px 12px;background:#f3f7f5;border:1px solid #d0e3d7;border-radius:6px;color:#3b614e;font-size:12px}
+.cm-drop-action-panel{flex:none;scroll-margin-top:10px;border-color:#cbd5cf}
+.cm-drop-action-panel>.cm-dialog-head{padding:12px 14px;border-bottom:1px solid #e0e5e2;background:#f7f9f8}
+.cm-drop-action-panel>.cm-dialog-head h3{font-size:14px;font-weight:750;margin:0}
+.cm-drop-action-panel>.cm-dialog-body{max-height:none;overflow:visible;padding:14px;display:flex;flex-direction:column;gap:12px}
+.cm-drop-action-panel>.cm-dialog-foot{padding:11px 14px;border-top:1px solid #e0e5e2}

@@ -14,7 +14,8 @@ const initialForm=()=>({
 });
 const fields={
  en:{
-  last:'Last reported appearance',missing:'Not available',unavailable:'Records unavailable',
+  last:'Last verified appearance',reported:'Reported public activity',topic:'Geographic mention',missing:'No source-backed location yet',unavailable:'Location records unavailable',
+  reportedDate:'Report dated',eventDateLabel:'Event on',notVerified:'Source-reported · Not independently verified',contextOnly:'Place mentioned in a post · Not evidence the candidate was there',
   recorded:'Record',details:'Source details',recordTitle:'Record verified public appearance',
   detailTitle:'Verified public appearance',source:'Public source',eventDate:'Event date',
   country:'Country',province:'Province',city:'City (optional, overseas only)',
@@ -28,7 +29,8 @@ const fields={
   withdraw:'Withdraw verified record',
  },
  id:{
-  last:'Kemunculan publik terakhir',missing:'Belum tersedia',unavailable:'Catatan tidak tersedia',
+  last:'Kemunculan terverifikasi',reported:'Kegiatan publik yang dilaporkan',topic:'Penyebutan lokasi',missing:'Belum ada lokasi bersumber',unavailable:'Catatan lokasi tidak tersedia',
+  reportedDate:'Laporan tanggal',eventDateLabel:'Kegiatan tanggal',notVerified:'Dilaporkan sumber · Belum diverifikasi mandiri',contextOnly:'Lokasi disebut dalam unggahan · Bukan bukti kandidat berada di sana',
   recorded:'Catat',details:'Lihat sumber',recordTitle:'Catat kemunculan publik terverifikasi',
   detailTitle:'Kemunculan publik terverifikasi',source:'Sumber publik',eventDate:'Tanggal kegiatan',
   country:'Negara',province:'Provinsi',city:'Kota (opsional, hanya di luar negeri)',
@@ -61,8 +63,15 @@ export default function CandidateAppearanceMeta({
  const [withdrawConfirmed,setWithdrawConfirmed]=useState(false);
  const t=fields[language==='id'?'id':'en'];
  const profile=variant==='profile',source=safeSource(appearance?.source_url);
+ const isVerified=appearance?.status==='VERIFIED';
+ const isReported=appearance?.kind==='REPORTED_PUBLIC_ACTIVITY';
+ const isContext=appearance?.kind==='GEOGRAPHIC_MENTION';
+ const displayLabel=isVerified?t.last:isReported?t.reported:isContext?t.topic:t.topic;
+ const evidenceDate=appearance?.event_date||appearance?.source_published_at;
  const place=appearance?.location;
- const location=place?(place+(profile?'':(' · '+formatDate(appearance.event_date,language,true)))):(status==='unavailable'?t.unavailable:t.missing);
+ const location=place?(place+(profile?'':(' · '+formatDate(evidenceDate,language,true)))):(status==='unavailable'?t.unavailable:t.missing);
+ const dateLabel=isVerified?t.eventDateLabel:t.reportedDate;
+ const evidenceStatus=isVerified?t.verified:isReported?t.notVerified:t.contextOnly;
  const update=(key,value)=>setForm(previous=>({...previous,[key]:value}));
  const domestic=form.country.trim().toLocaleLowerCase() === 'indonesia';
  const twoDaysAgo=new Date(Date.now()-2*86400000).toISOString().slice(0,10);
@@ -103,8 +112,8 @@ export default function CandidateAppearanceMeta({
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>
    </svg>
-   <span>{t.last}: <strong className="font-semibold text-[#59636e]" data-testid="candidate-last-appearance-location">{location}</strong></span>
-   {profile&&appearance?.event_date&&<span>· {formatDate(appearance.event_date,language,false)}</span>}
+   <span>{displayLabel}: <strong className="font-semibold text-[#59636e]" data-testid="candidate-last-appearance-location">{location}</strong></span>
+   {profile&&evidenceDate&&<span>· {dateLabel} {formatDate(evidenceDate,language,false)}</span>}
    {profile&&appearance&&<button type="button" onClick={()=>open('details')} className="font-semibold text-[#872430] hover:underline">
     {t.details}</button>}
    {profile&&canRecord&&<button type="button" onClick={()=>open('record')} className="font-semibold text-[#872430] hover:underline">
@@ -164,18 +173,18 @@ export default function CandidateAppearanceMeta({
     <Dialog.Overlay className="fixed inset-0 z-[110] bg-slate-950/50"/>
     <Dialog.Content data-testid="candidate-appearance-details-dialog" className="fixed left-1/2 top-1/2 z-[111] w-[min(94vw,520px)] max-h-[85vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-[#e7e3df] bg-white p-5 shadow-2xl">
      <div className="flex items-start justify-between gap-3">
-      <div><Dialog.Title className="text-lg font-bold text-[#243447]">{t.detailTitle}</Dialog.Title>
-       <Dialog.Description className="mt-1 text-xs text-slate-600">{t.history}</Dialog.Description></div>
+      <div><Dialog.Title className="text-lg font-bold text-[#243447]">{isVerified?t.detailTitle:displayLabel}</Dialog.Title>
+       <Dialog.Description className="mt-1 text-xs text-slate-600">{isVerified?t.history:evidenceStatus}</Dialog.Description></div>
       <Dialog.Close className="rounded border px-2 py-1 text-xs" aria-label={t.close}>✕</Dialog.Close>
      </div>
      <div className="mt-4 space-y-2 text-sm">
-      <p><strong>{location}</strong> · {formatDate(appearance.event_date,language,false)}</p>
-      <p className="text-xs font-semibold text-[#357b61]">{t.verified}</p>
+      <p><strong>{place}</strong> · {dateLabel} {formatDate(evidenceDate,language,false)}</p>
+      <p className={'text-xs font-semibold '+(isVerified?'text-[#357b61]':'text-slate-600')}>{evidenceStatus}</p>
       <p className="font-semibold text-[#263447]">{appearance.source_title}</p>
       <blockquote className="border-l-2 border-[#d3d9df] pl-3 text-xs leading-5 text-slate-600">{appearance.evidence_excerpt}</blockquote>
       {source&&<a href={source} target="_blank" rel="noreferrer noopener" className="inline-block text-xs font-semibold text-[#872430] underline">{t.source} ↗</a>}
      </div>
-     {canRecord&&<form onSubmit={withdraw} className="mt-5 space-y-2 border-t pt-4">
+     {canRecord&&isVerified&&<form onSubmit={withdraw} className="mt-5 space-y-2 border-t pt-4">
       <p className="text-xs font-semibold text-slate-700">{t.correction}</p>
       <label className="block text-xs text-slate-600">{t.withdrawReason}
        <textarea className="intel-input mt-1 w-full" rows={2} minLength={10} maxLength={500}

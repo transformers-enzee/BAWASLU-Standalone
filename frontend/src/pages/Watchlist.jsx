@@ -96,7 +96,12 @@ export default function Watchlist(){
   Promise.all(chunks.map(candidate_ids=>registry('candidateAppearanceBatch',{candidate_ids}))).then(values=>{
    if(!active)return;
    const next={};
-   for(const result of values)Object.assign(next,result.items||{});
+   for(const result of values){
+    // Verified evidence supersedes unverified read-only geographic signals.
+    for(const [key,verified] of Object.entries(result.items||{})){
+     next[key]=verified||result.signals?.[key]||null;
+    }
+   }
    setAppearanceByCandidate(next);setAppearanceStatus('ready');
   }).catch(()=>{if(active)setAppearanceStatus('unavailable')});
   return ()=>{active=false};

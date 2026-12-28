@@ -66,14 +66,17 @@ def test_no_fake_kd_pdf_first_qa_pass_while_ai6_kd_not_connected():
     assert "staging" in " ".join(manifest["acceptance_required"]).lower()
 
 
-def test_ai6_ghcr_release_requires_manual_exact_sha_and_staging_scope():
+def test_ai6_tag_publisher_is_feature_branch_only_and_secret_gated():
     workflow = (REPO / ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml"
                 ).read_text(encoding="utf-8")
-    assert "approved_commit_sha:" in workflow
-    assert "staging_release_scope:" in workflow
-    assert '"$GITHUB_EVENT_NAME" == "workflow_dispatch"' in workflow
-    assert '"$APPROVED_SHA" == "$GITHUB_SHA"' in workflow
-    assert '"$RELEASE_SCOPE" == "STAGING_QA_ONLY"' in workflow
-    assert "All AI6 pushes are QA only" in workflow
+    guard = (REPO / "backend/app/ai6/release_guard.py"
+             ).read_text(encoding="utf-8")
+    assert "ai6-staging-qa-approved-*" in workflow
+    assert "startsWith(github.ref, 'refs/tags/ai6-staging-qa-approved-')" in workflow
+    assert "AI6_STAGING_QA_APPROVED_SHA" in workflow
+    assert "run: python3 backend/app/ai6/release_guard.py" in workflow
     assert "if: steps.release_authorization.outputs.publish == 'true'" in workflow
-    assert "push: ${{ steps.release_authorization.outputs.publish == 'true' }}" in workflow
+    assert "push: " + chr(36) + "{{ steps.release_authorization.outputs.publish == 'true' }}" in workflow
+    assert "secret_sha != sha" in guard
+    assert "ancestor(sha)" in guard
+    assert "refs/heads/feat/dev3-ai-knowledge" in guard

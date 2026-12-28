@@ -1,18 +1,18 @@
-AI6 GENERAL FOLLOW-UP CONTEXT AND VERIFIED-SOURCE CONTINUITY - STAGING ONLY
-Approved QA-only source commit: 109ffc2fc6f54b9f849ce82c57996f39c48d92cc
+AI6 GENERAL EVIDENCE RECOVERY AND VERIFICATION STABILITY - STAGING IMAGE PUBLICATION
+Approved QA-only source commit: e708d13b042442bb84d208db34f8cbc68f9ea971
 Working branch: feat/dev3-ai-knowledge
-User authorization: "okayy continue for option 2" following the recommendation to publish the QA-passed AI6 context-awareness and source-continuity refinement for staging manual QA.
-Allowed action ONLY: publish one immutable GHCR Docker image for staging manual QA.
-DO NOT deploy to Render, staging services, or production. No update to Render configuration.
-Release trigger modifies ONLY .github/dev3-manual-qa-image-request.txt. All application source, backend, frontend, protected AI6 baseline, AI5, DANIA AI, Dockerfile, and tests remain byte-identical to approved source commit.
+Approval: User instructed "continue option 2" following the explicit recommendation to publish the QA-passed AI6 general evidence recovery refinement as an immutable GHCR staging image.
+AUTHORIZED: publish GHCR immutable Docker image for staging manual QA only.
+NOT AUTHORIZED: any Render deployment, Render configuration change, or production deployment.
+Release-trigger edit scope: ONLY .github/dev3-manual-qa-image-request.txt. All protected application source, AI5, DANIA AI, AI6 frozen AI5 prompt, frontend, tests, Dockerfile and model configurations remain byte-for-byte identical to the source commit.
 
-Evidence of completed source-commit QA:
-- AI6 focused regression: 51541939958 SUCCESS, 231 passed, 1 skipped, 12 subtests.
-- DANIA original-brain protection: 51541939865 SUCCESS.
-- Full backend and frontend compatibility: 51541939758 SUCCESS, 4637 passed, 8 skipped, 141 subtests.
-- GHCR source-commit [qa-only] gate: 51541939766 SUCCESS, image publication and immutable image output both SKIPPED.
-Prior published staging release: e35b74007479e0278917748280eddd1165901d26
-Prior rollback image: ghcr.io/transformers-enzee/bawaslu-standalone@sha256:26e032a9d26745d8149e24a1871d2647ec4b2bde8f773afa4760c9b4b61ec180
+Already passed source-commit checks:
+- AI6 QA focused workflow 51546815211: SUCCESS, 247 passed, 1 skipped, 12 subtests passed.
+- Full backend workflow 51546815166: SUCCESS, 4,653 passed, 8 skipped, 141 subtests passed; frontend compatibility checks passed.
+- DANIA original-brain restoration 51546815178: SUCCESS.
+- GHCR source [qa-only] verification 51546815197: SUCCESS, Docker publish and immutable digest recording SKIPPED as required.
+Last published staging-only rollback image:
+ghcr.io/transformers-enzee/bawaslu-standalone@sha256:e805871c8232da0b0c371dec5fff74bb0a1abb639a2ebb0e5002a7454f7a529f
+Last staging publication commit: 762b3770623ca6e8d6e2130db5f3cdc265cae17c
 
-After publication, verify the manifest SHA256 digest directly from GHCR push output and the immutable-image recording step.
-The AI6 answer-quality baseline remains CANDIDATE until user-approved live staging QA.
+After GitHub Actions completes, verify the exact OCI sha256 manifest digest from actual GHCR push and immutable-image recording step before reporting. Keep AI6 answer-quality baseline CANDIDATE pending live user QA.

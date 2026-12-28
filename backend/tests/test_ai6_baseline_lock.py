@@ -64,3 +64,16 @@ def test_no_fake_kd_pdf_first_qa_pass_while_ai6_kd_not_connected():
     assert "PDF-first" in known
     assert "NOT yet wired" in known
     assert "staging" in " ".join(manifest["acceptance_required"]).lower()
+
+
+def test_ai6_ghcr_release_requires_manual_exact_sha_and_staging_scope():
+    workflow = (REPO / ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml"
+                ).read_text(encoding="utf-8")
+    assert "approved_commit_sha:" in workflow
+    assert "staging_release_scope:" in workflow
+    assert '"$GITHUB_EVENT_NAME" == "workflow_dispatch"' in workflow
+    assert '"$APPROVED_SHA" == "$GITHUB_SHA"' in workflow
+    assert '"$RELEASE_SCOPE" == "STAGING_QA_ONLY"' in workflow
+    assert "All AI6 pushes are QA only" in workflow
+    assert "if: steps.release_authorization.outputs.publish == 'true'" in workflow
+    assert "push: ${{ steps.release_authorization.outputs.publish == 'true' }}" in workflow

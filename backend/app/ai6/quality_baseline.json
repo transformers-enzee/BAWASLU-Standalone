@@ -32,7 +32,8 @@
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
     "backend/app/ai6/evidence_guidance.py": "5c9f0147b7a2d9c1a6a555ca51b9bb3209353f2a",
-    "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4"
+    "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
+    ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "f94b23a331a5b18a27cafed527ddfb8bb3b1181c"
   },
   "configuration_contract": {
     "source_mode": "WEB_ONLY",
@@ -66,7 +67,7 @@
     "Real staging manual QA before explicit baseline approval."
   ],
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
-  "next_step": "Run focused AI6 and full backend/AI5/DANIA regression; no Docker publication or Render deployment. Explicitly approve any subsequent staging publication.",
+  "next_step": "Run focused AI6, full backend/AI5/DANIA regression and publication guard tests. No GHCR or Render without explicit approval.",
   "last_protected_refinement": {
     "status": "QA_ONLY_AWAITING_LIVE_ANSWER_ACCEPTANCE",
     "authorization": "User requested AI6 to truly replicate AI5 answer-generation quality without touching AI5 or DANIA. This development task authorizes AI6-only implementation and regression tests; no Docker publication or Render deployment.",
@@ -88,7 +89,8 @@
       "An AI5-scope-reviewed draft with all user obligations omitted could be retained after a failed correction; final official and quotation fallbacks also bypassed topic-completeness review.",
       "Corrected draft claim indexes were applied to the original draft, risking removal of unrelated valid claims.",
       "Specific uncited factual lines could discard otherwise source-supported content rather than targeted pruning and independent re-review.",
-      "API synthesis COMPLETE reports request completion, not independent source verification or answer coverage; the distinction was not exposed."
+      "API synthesis COMPLETE reports request completion, not independent source verification or answer coverage; the distinction was not exposed.",
+      "The Dev3 GHCR workflow used commit title [qa-only] as its only publishing prevention; absence of the marker allowed unapproved image publication."
     ],
     "affected_components": [
       "AI6 source-review citation preservation and bounded source batching",
@@ -98,7 +100,8 @@
       "Topic-neutral AI6-only composition guidance, universal completeness review, one-source evidence-first recovery, and precise uncited-claim blocking.",
       "AI6-only precise subject classification in official duties fallback; topic-appropriate bounded geographic WWW gap search; all-omitted answer suppression and recovery scope checks.",
       "AI6 source-preserving recovery tied to the exact audited draft; conservative uncited-fact stripping with independent re-audit; scope-relevant partial retention.",
-      "AI6 additive answer_quality API metadata distinguishes generation, verification and completeness."
+      "AI6 additive answer_quality API metadata distinguishes generation, verification and completeness.",
+      "Dev3 GitHub Actions publication requires manual workflow_dispatch, exact approved commit SHA and STAGING_QA_ONLY scope; regular AI6 pushes remain QA-only."
     ],
     "explicitly_unchanged": [
       "AI5 engine, API, web research and saved state",
@@ -121,7 +124,8 @@
       "Actual authenticated AI6 no-search follow-up: reused owner-scoped READ evidence triggers independent audit and AI5 completeness, but independent topic/current queries cannot inherit stale sources.",
       "Universal EN/ID/MY and cross-topic quality contracts, single-topic completeness revisions with re-audit, uncited precise-claim rejection, protected specialist QA, and full regression.",
       "Offline exact original central duties QA and unrelated geographic/institutional requests in EN/ID/MY; source safety, scope gate, QA04/QA04B specialist isolation and full backend AI5/DANIA regression.",
-      "Corrected-draft versus original reviewer-index mapping, unsafe uncited numerical assertions, source-supported partial retention, cross-topic question coverage, status diagnostics and full regression."
+      "Corrected-draft versus original reviewer-index mapping, unsafe uncited numerical assertions, source-supported partial retention, cross-topic question coverage, status diagnostics and full regression.",
+      "Verify Dev3 workflow push/dispatch guards fail closed and unrelated branch publication logic remains unchanged."
     ],
     "publish_or_deploy_authorized": false
   }

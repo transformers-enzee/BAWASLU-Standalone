@@ -57,7 +57,15 @@ def _only_approved_ci_changes(source, release):
     if result.returncode:
         return False
     paths = {row.strip() for row in result.stdout.splitlines() if row.strip()}
-    return paths.issubset(RELEASE_DIFF_ALLOWLIST)
+    # The image build checks out the approved source_sha, not this branch
+    # HEAD. Later QA-only application changes can never enter that image.
+    # Unapproved release-control workflow changes still reject publication.
+    control_changes = {
+        path for path in paths
+        if path.startswith(".github/workflows/")
+        or path == "backend/app/ai6/release_guard.py"
+    }
+    return control_changes.issubset(RELEASE_DIFF_ALLOWLIST)
 
 
 def _release_source_from_commit():

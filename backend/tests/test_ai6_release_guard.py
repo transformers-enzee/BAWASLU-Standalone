@@ -135,3 +135,27 @@ def test_release_ci_allowlist_cannot_include_application_files():
         "backend/tests/test_ai6_baseline_lock.py",
         "backend/app/ai6/quality_baseline.json",
     })
+
+
+
+def test_pinned_source_release_rejects_unapproved_workflow_not_newer_app(monkeypatch):
+    class Checked:
+        returncode = 0
+        def __init__(self, stdout=""):
+            self.stdout = stdout
+
+    def app_only(args, **kwargs):
+        if args[:3] == ["git", "diff", "--name-only"]:
+            return Checked("backend/app/ai6/recovery.py\n")
+        return Checked()
+
+    monkeypatch.setattr(gate.subprocess, "run", app_only)
+    assert gate._only_approved_ci_changes(SHA, "c" * 40)
+
+    def malicious_workflow(args, **kwargs):
+        if args[:3] == ["git", "diff", "--name-only"]:
+            return Checked(".github/workflows/unapproved-release.yml\n")
+        return Checked()
+
+    monkeypatch.setattr(gate.subprocess, "run", malicious_workflow)
+    assert not gate._only_approved_ci_changes(SHA, "c" * 40)

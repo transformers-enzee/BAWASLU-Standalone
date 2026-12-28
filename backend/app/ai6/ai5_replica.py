@@ -140,6 +140,13 @@ def _positive_audit(candidate, cfg, sources, key, model, base):
     report = verification.review(
         candidate, sources, cfg["question"], key, model, base)
     if report.get("status") == "MODEL_REVIEW_NO_ISSUES":
+        # A positive cited-line audit does not cover uncited concrete facts.
+        # Require a correction for uncited figures/provisions before claiming
+        # the whole candidate is evidence supported.
+        uncited = verification.specific_uncited_claims(candidate)
+        if uncited:
+            return {**report, "status": "UNCITED_SPECIFIC_CLAIMS",
+                    "uncited_claims": uncited[:5]}
         gaps = verification.final_case_outcome_gaps(candidate, sources)
         if gaps:
             return {
@@ -178,11 +185,11 @@ def _ai5_completeness_parity(answer, cfg, context, sources, web_status,
             or cfg.get("qa04_plenary_comparison")
             or qa04_full_process.wants_full_report_process(cfg["question"])):
         return answer
-    from app.ai5 import engine as ai5_engine, web as ai5_web
-    broad = (len(cfg.get("research_dimensions") or []) > 1
-             or bool(ai5_web.BROAD.search(cfg["question"])))
-    if not broad:
-        return answer
+    # Topic-neutral completeness is required for every sourced question.
+    # The former broad/dimension heuristic silently bypassed single-topic
+    # explanations, examples, analytical questions and short follow-ups.
+    # Specialist primary-law requests retain their stricter coverage gate.
+    from app.ai5 import engine as ai5_engine
     scope = ai5_engine.review_scope(cfg, answer, key, model, base)
     uncovered = list(scope.get("missing_requests") or [])
     uncovered += ai5_engine.main_answer_evidence_gaps(answer)
@@ -281,11 +288,15 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "sources": _evidence_packet(cfg, sources),
         "approval_required": True,
     }
-    if focused_evidence:
-        context["read_passage_focus_not_independent_evidence"] = focused_evidence
-        context["source_grounded_answer_plan"] = (
-            evidence_guidance.answer_plan(
-                cfg["question"], focused_evidence))
+    if not specialist_law:
+        context["universal_answer_quality_guidance"] = (
+            evidence_guidance.general_answer_contract(
+                cfg["question"], bool(sources)))
+        if focused_evidence:
+            context["read_passage_focus_not_independent_evidence"] = focused_evidence
+            context["source_grounded_answer_plan"] = (
+                evidence_guidance.answer_plan(
+                    cfg["question"], focused_evidence))
     # If a verified dual-plenary source pair exists, provide its article
     # identifiers as research organization hints, never as a substitute for
     # the READ passages. AI5's original system prompt remains unmodified.
@@ -484,7 +495,9 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         **final, "status": "PARTIAL_SOURCED_ANSWER",
                         "brain_profile": PROFILE,
                         "removed_cited_sections": removed}
-                    return partial, "COMPLETE"
+                    return _ai5_completeness_parity(
+                        partial, cfg, context, sources, web_status,
+                        key, model, base, language), "COMPLETE"
 
     # If the revision lost all citations, or its audit failed, do not lose
     # the earlier draft's independently located disputed lines. Remove only
@@ -506,7 +519,9 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                         "removed_cited_sections": removed,
                         "recovered_from_initial_audited_draft": True,
                         "correction_attempted": True}
-                    return survivor, "COMPLETE"
+                    return _ai5_completeness_parity(
+                        survivor, cfg, context, sources, web_status,
+                        key, model, base, language), "COMPLETE"
 
     # An overloaded draft can fail the citation audit even when many READ
     # passages are available. The first correction sometimes preserves its
@@ -514,7 +529,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
     # topical sources, perform one evidence-first REBUILD (not a rewrite).
     # Do not run this when the first audit was unavailable: a model outage
     # cannot be turned into evidence. Preserve exact QA04 protected paths.
-    if (len(focused_evidence) >= 3
+    if (focused_evidence
             and initial_verdict.get("status") != "AUDIT_UNAVAILABLE"
             and verdict.get("status") != "AUDIT_UNAVAILABLE"
             and not pair and not (
@@ -582,7 +597,9 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                                 "evidence_first_rebuild": True,
                                 "removed_cited_sections": removed,
                                 "independently_model_verified": True}
-                            return survivor, "COMPLETE"
+                            return _ai5_completeness_parity(
+                                survivor, cfg, context, sources, web_status,
+                                key, model, base, language), "COMPLETE"
             # Store ONLY bounded status metadata, not drafts or page text.
             cfg["evidence_rebuild_diagnostics"] = {
                 "attempted": True,

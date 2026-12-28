@@ -260,9 +260,12 @@ def test_specialist_qa04_and_qa04b_do_not_run_new_scope_gate(monkeypatch):
     assert out is answer
 
 
-def test_simple_question_does_not_get_unnecessary_scope_review(monkeypatch):
-    monkeypatch.setattr(engine, "review_scope", lambda *a: pytest.fail(
-        "Simple question should not use AI5's broad scope review"))
+def test_single_topic_question_receives_read_only_ai5_scope_review(monkeypatch):
+    checked = []
+    def scope_review(cfg, candidate, *args):
+        checked.append(cfg["question"])
+        return {"status": "COVERED", "missing_requests": []}
+    monkeypatch.setattr(engine, "review_scope", scope_review)
     cfg = config()
     cfg["question"] = "Define a polling station."
     cfg["research_dimensions"] = []
@@ -272,3 +275,5 @@ def test_simple_question_does_not_get_unnecessary_scope_review(monkeypatch):
         answer, cfg, {}, [official()], "READ_SOURCES_AVAILABLE",
         "key", "model", "https://fixture.invalid", "English")
     assert out is answer
+    assert checked == [cfg["question"]]
+    assert cfg["source_verification"]["ai5_scope_review"] == "COVERED

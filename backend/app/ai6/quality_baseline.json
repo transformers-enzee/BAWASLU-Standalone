@@ -12,11 +12,11 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "f5b2fa23c0f192706fe97f80aa82df1cf1dfa35f",
+    "backend/app/ai6/ai5_replica.py": "58217a0362fe01bc3c8428d4aa6c632f67bebc29",
     "backend/app/ai6/chat.py": "f4072766a748c9318bf6a72a311008129d03877f",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
-    "backend/app/ai6/verification.py": "94baff2391a7c40d4d7b119b986dccf895275969",
+    "backend/app/ai6/verification.py": "a8b558e19d6538e0c9043f76f770271e23e6b703",
     "backend/app/ai6/context.py": "8f5c5f82a24ed84a15c0ccc4476b618e42917b28",
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
     "backend/app/ai6/language.py": "6ca4e51b74727f5a15583bb00fe49590b58b145d",
@@ -31,7 +31,7 @@
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
-    "backend/app/ai6/evidence_guidance.py": "ff021428133a7ca5a239ef5a1f9e8b3bbaa2dfb5"
+    "backend/app/ai6/evidence_guidance.py": "ab7cc37fca07e39e3559e6e7c6dd530f72366cf8"
   },
   "configuration_contract": {
     "source_mode": "WEB_ONLY",
@@ -51,7 +51,8 @@
     "Knowledge Depository document retrieval and PDF-first PDF+WWW fusion are NOT yet wired into the authenticated AI6 chat.",
     "Independent source-review outages may produce SOURCE_BOUNDED_PRIMARY_UNAUDITED; it is NOT a verification pass.",
     "AI5-model snapshot alone cannot guarantee deterministic model outputs or future provider behavior.",
-    "AI5-parity changes are QA-only. Actual deployed model and external WWW reliability require staging acceptance; no patch can guarantee every external source or model answer will always pass audit."
+    "AI5-parity changes are QA-only. Actual deployed model and external WWW reliability require staging acceptance; no patch can guarantee every external source or model answer will always pass audit.",
+    "Specific uncited-facts detection is conservative, not a semantic verifier of all possible uncited qualitative claims. Real external reviewer and READ-page reliability require staging QA."
   ],
   "acceptance_required": [
     "QA-04 full Bawaslu procedure: accurate and sourced first and later plenary, final real-case outcome.",
@@ -64,7 +65,7 @@
     "Real staging manual QA before explicit baseline approval."
   ],
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
-  "next_step": "Run focused AI6, protected AI5/DANIA and complete backend offline regression; inspect GH Actions and obtain approval before publishing any immutable GHCR image. Live staging QA remains pending.",
+  "next_step": "Run focused AI6 and full backend, AI5 and DANIA regressions on QA-only commit before considering approved staging GHCR publication; no Render deployment.",
   "last_protected_refinement": {
     "status": "QA_ONLY_AWAITING_LIVE_ANSWER_ACCEPTANCE",
     "authorization": "User requested AI6 to truly replicate AI5 answer-generation quality without touching AI5 or DANIA. This development task authorizes AI6-only implementation and regression tests; no Docker publication or Render deployment.",
@@ -77,13 +78,17 @@
       "AI6 citation reviewer could limit visible evidence to the first 20 cited READ sources, rejecting claims supported only by later cited pages.",
       "Unlike AI5, AI6 omitted original AI5 multi-part scope-review/correction after successful source verification.",
       "No-search AI6 follow-up synthesis could reuse previous READ sources while source_support_audit_required and AI5-style completeness were incorrectly disabled solely because no new WWW search occurred.",
-      "Unrelated or explicitly current no-search questions could inherit the immediately previous answer's READ sources without the topic-matched antecedent gate."
+      "Unrelated or explicitly current no-search questions could inherit the immediately previous answer's READ sources without the topic-matched antecedent gate.",
+      "AI6 used the AI5 completeness reviewer only for broad/multi-dimension questions; even source-supported single-topic answers could silently omit an explanation or example.",
+      "AI6 required at least 3 focused READ passages for an explanatory rebuild after failed independent audits, causing one/two-source answers to fall back to verbatim excerpts.",
+      "The independent claim reviewer received cited lines only; uncited specific numeric/legal claims elsewhere in the answer were not checked."
     ],
     "affected_components": [
       "AI6 source-review citation preservation and bounded source batching",
       "AI6-only AI5-style multi-part answer completeness and verified correction",
       "AI6 actual public chat synthesis gate and AI6 QA tests",
-      "AI6 authenticated chat only: evidence authorization and audit/completeness eligibility for search-free follow-ups"
+      "AI6 authenticated chat only: evidence authorization and audit/completeness eligibility for search-free follow-ups",
+      "Topic-neutral AI6-only composition guidance, universal completeness review, one-source evidence-first recovery, and precise uncited-claim blocking."
     ],
     "explicitly_unchanged": [
       "AI5 engine, API, web research and saved state",
@@ -102,7 +107,8 @@
       "EN-ID-MY topic-general completeness with prior source continuity",
       "QA04/QA04B protected specialist QA and full backend AI5/DANIA regression",
       "Live QA after separate permission for GHCR image and separate Render approval",
-      "Actual authenticated AI6 no-search follow-up: reused owner-scoped READ evidence triggers independent audit and AI5 completeness, but independent topic/current queries cannot inherit stale sources."
+      "Actual authenticated AI6 no-search follow-up: reused owner-scoped READ evidence triggers independent audit and AI5 completeness, but independent topic/current queries cannot inherit stale sources.",
+      "Universal EN/ID/MY and cross-topic quality contracts, single-topic completeness revisions with re-audit, uncited precise-claim rejection, protected specialist QA, and full regression."
     ],
     "publish_or_deploy_authorized": false
   }

@@ -185,3 +185,35 @@ def answer_plan(question, focus_rows):
         "source_ids_eligible_for_focus": [row["id"] for row in focus_rows],
         "suggested_cited_claim_lines": "6 to 12, adjusted to the question",
     }
+
+
+def general_answer_contract(question, has_read_sources):
+    """Topic-neutral answer-quality requirements, never factual evidence.
+
+    Every regular AI6 response receives these requirements regardless of
+    question category, specific QA case, number of sources or search method.
+    The original AI5 system instructions and response schema stay frozen.
+    """
+    return {
+        "status": "ANSWER_QUALITY_GUIDANCE_NOT_SOURCE_EVIDENCE",
+        "latest_question": str(question or "")[:3200],
+        "requirements": [
+            "Give a direct answer in the user's question language, then "
+            "explain relevant mechanisms, reasons, context and implications "
+            "at the appropriate depth. Do not merely paste quotations.",
+            "Address every requested component, including examples, "
+            "comparisons, risks and recommendations where actually asked. "
+            "Keep simple questions concise; do not invent extra tasks.",
+            "Cite the actual eligible READ passage for concrete factual "
+            "claims. Never promote a source title, URL or previous answer "
+            "to evidence. Distinguish proven facts from proposals.",
+            "For follow-ups, build on only the relevant owner-authorized "
+            "public READ evidence; keep the earlier assistant answer as "
+            "context but never as independent supporting evidence.",
+            "Prefer a coherent supported explanation over a list of "
+            "quotations. If evidence is missing, state the specific "
+            "limitation while preserving the answerable parts.",
+        ],
+        "available_evidence": ("READ_PUBLIC_EVIDENCE" if has_read_sources
+                               else "NO_READ_PUBLIC_EVIDENCE"),
+    }

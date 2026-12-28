@@ -170,6 +170,51 @@ def final_case_outcome_gaps(answer, sources):
     return gaps
 
 
+
+# The independent reviewer only sees cited lines. Guard concrete uncited
+# figures and statutory references so they cannot silently bypass review.
+# This is deliberately conservative: it is not a full semantic truth detector.
+_SPECIFIC_FACT = re.compile(
+    r"\b(?:19|20)\d{2}\b|"
+    r"\b\d+(?:[.,]\d+)?\s*(?:%|percent|persen|cases?|reports?|"
+    r"complaints?|violations?|votes?|people|orang|days?|hari)\b|"
+    r"\b(?:pasal|article|section)\s+\d+[a-z]?\b|§\s*\d+",
+    re.I,
+)
+
+
+def specific_uncited_claims(answer):
+    """Return bounded concrete uncited body/draft/table lines for correction.
+
+    Nothing is automatically certified as true: this check only prevents an
+    independently reviewed cited line from concealing a nearby unreviewed
+    specific claim. General unquantified reasoning stays with semantic QA.
+    """
+    if not isinstance(answer, dict):
+        return []
+    table = answer.get("table") or {}
+    parts = [str(answer.get("body") or ""), str(answer.get("draft") or "")]
+    parts += [" | ".join(str(cell) for cell in row)
+              for row in table.get("rows", [])
+              if isinstance(row, list)]
+    found = []
+    for part in parts:
+        for text in part.splitlines():
+            line = text.strip()
+            if (len(line) < 38 or line.startswith("#")
+                    or engine.SOURCE_TAG.search(line)
+                    or not _SPECIFIC_FACT.search(line)):
+                continue
+            # Numbered headings alone are labels, not empirical claims.
+            if re.fullmatch(r"(?:[-*]\s*)?\d+[.)]\s*[^.!?]{0,34}", line):
+                continue
+            if line not in found:
+                found.append(line[:350])
+            if len(found) >= 5:
+                return found
+    return found
+
+
 def claims_to_check(answer):
     """Find exact cited lines in prose, draft and tables, without new facts."""
     if not isinstance(answer, dict):

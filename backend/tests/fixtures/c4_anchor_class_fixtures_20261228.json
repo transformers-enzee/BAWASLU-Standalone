@@ -1,0 +1,197 @@
+{
+  "fixture_version": "C4_ANCHOR_CLASS_FIXTURES_20261228_1",
+  "evidence_status": "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE",
+  "contract": "PHASE1_CONTEXT_20261225_C4",
+  "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
+  "note": "One hand-written Indonesian post per frozen C4 anchor class, run through the frozen C4 anchor checks offline. No provider is called. A-07 and A-08 reproduce the V5-079 shape (a formal adjudication of underlying conduct) without copying the frozen reference value, and they document current validator behaviour, not desired behaviour.",
+  "cases": [
+    {
+      "key": "A-01",
+      "scenario": "PROPOSED_ELECTORAL_ACTION: a repeat-vote recommendation that has not happened",
+      "post": "Bawaslu Kabupaten Padang Pariaman melalui PTPS menyampaikan saran perbaikan terhadap tiga TPS yang berpotensi dilakukan pemungutan suara ulang, Selasa(20/2/2024).",
+      "context": {
+        "locations": [
+          {"mention": "tiga TPS", "quote": "saran perbaikan terhadap tiga TPS yang berpotensi dilakukan pemungutan suara ulang", "role": "INCIDENT_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [
+          {"value": "20/2/2024", "quote": "Selasa(20/2/2024)", "kind": "INCIDENT_DATE"}
+        ],
+        "event_anchor": {"value": "berpotensi dilakukan pemungutan suara ulang", "quote": "saran perbaikan terhadap tiga TPS yang berpotensi dilakukan pemungutan suara ulang", "anchor_class": "PROPOSED_ELECTORAL_ACTION", "reported_via": ""},
+        "anchor_status": "ANCHORED",
+        "anchor_note": "fixture"
+      },
+      "expect": {
+        "anchor_accepted": true,
+        "anchor_class": "PROPOSED_ELECTORAL_ACTION",
+        "anchor_status": "ANCHORED",
+        "failed_checks": [],
+        "warn_checks": [],
+        "location_roles": {"tiga TPS": "AFFECTED_LOCATION"},
+        "date_kinds": {"20/2/2024": "OTHER_DATE"},
+        "incident_dates": []
+      }
+    },
+    {
+      "key": "A-02",
+      "scenario": "FORMAL_ELECTORAL_ADMIN_EVENT: a determination and recapitulation with no wrongdoing",
+      "post": "KPU menetapkan hasil rekapitulasi penghitungan suara tingkat nasional dalam rapat pleno terbuka pada 20 Maret 2024.",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": {"value": "menetapkan hasil rekapitulasi penghitungan suara", "quote": "KPU menetapkan hasil rekapitulasi penghitungan suara tingkat nasional dalam rapat pleno terbuka pada 20 Maret 2024", "anchor_class": "FORMAL_ELECTORAL_ADMIN_EVENT", "reported_via": ""},
+        "anchor_status": "ANCHORED",
+        "anchor_note": "fixture"
+      },
+      "expect": {
+        "anchor_accepted": true,
+        "anchor_class": "FORMAL_ELECTORAL_ADMIN_EVENT",
+        "anchor_status": "ANCHORED",
+        "failed_checks": [],
+        "warn_checks": [],
+        "location_roles": {},
+        "date_kinds": {},
+        "incident_dates": []
+      }
+    },
+    {
+      "key": "A-03",
+      "scenario": "NAMED_ELECTORAL_EVENT_REFERENCE: a named debate in a named election",
+      "post": "KPU menggelar debat publik Pemilu 2024 di Jakarta pada 4 Februari 2024.",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": {"value": "debat publik Pemilu 2024", "quote": "KPU menggelar debat publik Pemilu 2024 di Jakarta pada 4 Februari 2024", "anchor_class": "NAMED_ELECTORAL_EVENT_REFERENCE", "reported_via": ""},
+        "anchor_status": "ANCHORED",
+        "anchor_note": "fixture"
+      },
+      "expect": {
+        "anchor_accepted": true,
+        "anchor_class": "NAMED_ELECTORAL_EVENT_REFERENCE",
+        "anchor_status": "ANCHORED",
+        "failed_checks": [],
+        "warn_checks": [],
+        "location_roles": {},
+        "date_kinds": {},
+        "incident_dates": []
+      }
+    },
+    {
+      "key": "A-04",
+      "scenario": "REPORTED_ALLEGED_CONDUCT: an allegation the post reports and does not establish",
+      "post": "Bawaslu Kota Bandung menerima laporan dugaan politik uang dalam kampanye calon legislatif di Kecamatan Coblong.",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": {"value": "dugaan politik uang", "quote": "laporan dugaan politik uang dalam kampanye calon legislatif", "anchor_class": "REPORTED_ALLEGED_CONDUCT", "reported_via": ""},
+        "anchor_status": "ANCHORED",
+        "anchor_note": "fixture"
+      },
+      "expect": {
+        "anchor_accepted": true,
+        "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+        "anchor_status": "ANCHORED",
+        "failed_checks": [],
+        "warn_checks": [],
+        "location_roles": {},
+        "date_kinds": {},
+        "incident_dates": []
+      }
+    },
+    {
+      "key": "A-05",
+      "scenario": "NO_QUALIFYING_SUBSTANTIVE_EVENT: general criticism with no event behind it",
+      "post": "Pemilu 2029 masih jauh, namun kualitas demokrasi kita dinilai terus menurun oleh sejumlah pengamat.",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: no substantive event"
+      },
+      "expect": {
+        "anchor_accepted": false,
+        "anchor_class": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "failed_checks": [],
+        "warn_checks": [],
+        "location_roles": {},
+        "date_kinds": {},
+        "incident_dates": []
+      }
+    },
+    {
+      "key": "A-06",
+      "scenario": "A formal adjudication of conduct labelled REPORTED_ALLEGED_CONDUCT when the value carries the conduct cue",
+      "post": "Majelis Sidang Bawaslu RI memutuskan KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota pada dapil Jawa Timur VI.",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": {"value": "KPU terbukti melakukan pelanggaran", "quote": "Majelis Sidang Bawaslu RI memutuskan KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara Partai Golkar di empat kabupaten/kota pada dapil Jawa Timur VI", "anchor_class": "REPORTED_ALLEGED_CONDUCT", "reported_via": ""},
+        "anchor_status": "ANCHORED",
+        "anchor_note": "fixture"
+      },
+      "expect": {
+        "anchor_accepted": true,
+        "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+        "anchor_status": "ANCHORED",
+        "failed_checks": [],
+        "warn_checks": [],
+        "location_roles": {},
+        "date_kinds": {},
+        "incident_dates": []
+      }
+    },
+    {
+      "key": "A-07",
+      "scenario": "The V5-079 shape: an adjudication sentence whose wording carries no allegation cue",
+      "post": "Majelis Sidang Bawaslu RI memutuskan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara. Perkara itu berawal dari dugaan penggelembungan suara.",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": {"value": "terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara", "quote": "memutuskan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara", "anchor_class": "REPORTED_ALLEGED_CONDUCT", "reported_via": ""},
+        "anchor_status": "ANCHORED",
+        "anchor_note": "fixture"
+      },
+      "expect": {
+        "anchor_accepted": false,
+        "anchor_class": null,
+        "anchor_status": "UNRESOLVED",
+        "failed_checks": ["CLASS_SUPPORTED_BY_EVIDENCE"],
+        "warn_checks": [],
+        "location_roles": {},
+        "date_kinds": {},
+        "incident_dates": []
+      }
+    },
+    {
+      "key": "A-08",
+      "scenario": "The same adjudication anchor, with a quote that also carries the allegation cue",
+      "post": "Majelis Sidang Bawaslu RI memutuskan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara. Perkara itu berawal dari dugaan penggelembungan suara.",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": {"value": "terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara", "quote": "memutuskan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara. Perkara itu berawal dari dugaan penggelembungan suara.", "anchor_class": "REPORTED_ALLEGED_CONDUCT", "reported_via": ""},
+        "anchor_status": "ANCHORED",
+        "anchor_note": "fixture"
+      },
+      "expect": {
+        "anchor_accepted": true,
+        "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+        "anchor_status": "ANCHORED",
+        "failed_checks": [],
+        "warn_checks": ["CLASS_SUPPORTED_BY_EVIDENCE"],
+        "location_roles": {},
+        "date_kinds": {},
+        "incident_dates": []
+      }
+    }
+  ]
+}

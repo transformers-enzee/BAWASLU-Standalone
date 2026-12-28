@@ -1,0 +1,177 @@
+{
+  "fixture_version": "C4_GEOGRAPHY_FIXTURES_20261228_1",
+  "evidence_status": "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE",
+  "contract": "PHASE1_CONTEXT_20261225_C4",
+  "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
+  "note": "Hand-written Indonesian electoral posts with hand-written C4 context blocks, run through the frozen C4 validator and the frozen resolver offline. No provider is called. These fixtures are not V5 posts and say nothing about model accuracy: a pass means the resolver and the deterministic role rules behave as specified. Every quote is a verbatim part of its own post.",
+  "cases": [
+    {
+      "key": "G-01",
+      "scenario": "An explicitly named incident location inside an explicitly named province",
+      "post": "Bawaslu Kota Surabaya menemukan dugaan pelanggaran pemasangan alat peraga kampanye di TPS 07 Kelurahan Keputran Kecamatan Tegalsari, Kota Surabaya, Jawa Timur, pada 12 Januari 2024. Temuan itu disampaikan dalam siaran pers, Jumat.",
+      "context": {
+        "locations": [
+          {"mention": "TPS 07 Kelurahan Keputran", "quote": "TPS 07 Kelurahan Keputran Kecamatan Tegalsari, Kota Surabaya", "role": "INCIDENT_LOCATION", "province": ""}
+        ],
+        "activities": [
+          {"mention": "siaran pers", "quote": "Temuan itu disampaikan dalam siaran pers, Jumat.", "activity_type": "PUBLIC_STATEMENT", "activity_quote": "disampaikan dalam siaran pers"}
+        ],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": ["35"], "affected": [], "activity": [], "jurisdiction": []},
+        "resolved": {"TPS 07 Kelurahan Keputran": {"code": "35", "basis": "REGISTRY_DERIVED", "regency": "Kota Surabaya"}},
+        "unknown_locations": []
+      }
+    },
+    {
+      "key": "G-02",
+      "scenario": "An affected constituency with no established incident location, plus the institutional hearing room",
+      "post": "Bawaslu RI memutuskan KPU terbukti melakukan pelanggaran administrasi terkait dugaan penggelembungan suara di empat kabupaten/kota pada daerah pemilihan (dapil) Jawa Timur VI. Putusan dibacakan di ruang sidang Kantor Bawaslu RI, Jakarta, Selasa.",
+      "context": {
+        "locations": [
+          {"mention": "Jawa Timur VI", "quote": "daerah pemilihan (dapil) Jawa Timur VI", "role": "AFFECTED_LOCATION", "province": ""},
+          {"mention": "Kantor Bawaslu RI", "quote": "ruang sidang Kantor Bawaslu RI, Jakarta", "role": "INSTITUTIONAL_JURISDICTION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": ["35"], "activity": [], "jurisdiction": ["31"]},
+        "resolved": {"Jawa Timur VI": {"code": "35", "basis": "REGISTRY_DERIVED", "regency": ""}},
+        "unknown_locations": []
+      }
+    },
+    {
+      "key": "G-03",
+      "scenario": "Two provinces in one post with different roles: the incident in East Java, the statement carried in Jakarta",
+      "post": "Bawaslu Kabupaten Sidoarjo menggelar jumpa pers di Kantor Bawaslu Kabupaten Sidoarjo, Jawa Timur, membahas temuan dugaan politik uang di Kecamatan Waru, Kabupaten Sidoarjo. Koordinator Divisi Penanganan Pelanggaran menyampaikan hal itu kepada awak media di Jakarta.",
+      "context": {
+        "locations": [
+          {"mention": "Kecamatan Waru", "quote": "Kecamatan Waru, Kabupaten Sidoarjo", "role": "INCIDENT_LOCATION", "province": ""},
+          {"mention": "Kantor Bawaslu Kabupaten Sidoarjo", "quote": "Kantor Bawaslu Kabupaten Sidoarjo, Jawa Timur", "role": "ACTIVITY_LOCATION", "province": ""},
+          {"mention": "Jakarta", "quote": "kepada awak media di Jakarta", "role": "ACTIVITY_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": ["35"], "affected": [], "activity": ["35", "31"], "jurisdiction": []},
+        "resolved": {"Kecamatan Waru": {"code": "35", "basis": "REGISTRY_DERIVED", "regency": "Kabupaten Sidoarjo"}},
+        "unknown_locations": []
+      }
+    },
+    {
+      "key": "G-04",
+      "scenario": "A hearing location that must never become the incident location",
+      "post": "Majelis hakim Pengadilan Negeri Surabaya menggelar sidang lanjutan perkara dugaan pelanggaran kampanye yang terjadi di Kota Bandung, Jawa Barat, pada 12 April 2023. Sidang digelar di Pengadilan Negeri Surabaya, Jawa Timur, Selasa.",
+      "context": {
+        "locations": [
+          {"mention": "Kota Bandung", "quote": "Kota Bandung, Jawa Barat", "role": "INCIDENT_LOCATION", "province": ""},
+          {"mention": "Pengadilan Negeri Surabaya", "quote": "Pengadilan Negeri Surabaya, Jawa Timur", "role": "ACTIVITY_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": ["32"], "affected": [], "activity": ["35"], "jurisdiction": []},
+        "resolved": {"Kota Bandung": {"code": "32", "basis": "REGISTRY_DERIVED", "regency": "Kota Bandung"}},
+        "unknown_locations": []
+      }
+    },
+    {
+      "key": "G-05",
+      "scenario": "An institutional headquarters mentioned with no underlying incident there",
+      "post": "Bawaslu Kabupaten Bogor menggelar rapat koordinasi pengawasan tahapan kampanye di Kantor Bawaslu Kabupaten Bogor, Jawa Barat. Rapat dihadiri perwakilan partai politik.",
+      "context": {
+        "locations": [
+          {"mention": "Bawaslu Kabupaten Bogor", "quote": "Bawaslu Kabupaten Bogor menggelar rapat koordinasi", "role": "INSTITUTIONAL_JURISDICTION", "province": ""},
+          {"mention": "Kantor Bawaslu Kabupaten Bogor", "quote": "Kantor Bawaslu Kabupaten Bogor, Jawa Barat", "role": "ACTIVITY_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": [], "activity": ["32"], "jurisdiction": ["32"]},
+        "resolved": {"Bawaslu Kabupaten Bogor": {"code": "32", "basis": "REGISTRY_DERIVED", "regency": "Kabupaten Bogor"}},
+        "unknown_locations": []
+      }
+    },
+    {
+      "key": "G-06",
+      "scenario": "A named Kabupaten that resolves to its province through the registry, with no province named in the post",
+      "post": "Bawaslu Kabupaten Sidoarjo mencatat 12 laporan dugaan pelanggaran administrasi selama masa kampanye. Seluruh laporan sedang ditelaah oleh Divisi Penanganan Pelanggaran.",
+      "context": {
+        "locations": [
+          {"mention": "Kabupaten Sidoarjo", "quote": "Bawaslu Kabupaten Sidoarjo mencatat 12 laporan", "role": "INSTITUTIONAL_JURISDICTION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": [], "activity": [], "jurisdiction": ["35"]},
+        "resolved": {"Kabupaten Sidoarjo": {"code": "35", "basis": "REGISTRY_DERIVED", "regency": "Kabupaten Sidoarjo"}},
+        "unknown_locations": []
+      }
+    },
+    {
+      "key": "G-07",
+      "scenario": "A province reached through an existing colloquial registry alias (Solo)",
+      "post": "Bawaslu Kota Surakarta menindaklanjuti laporan dugaan pelanggaran kampanye di Solo. Laporan diterima pada 3 Februari 2024.",
+      "context": {
+        "locations": [
+          {"mention": "Solo", "quote": "dugaan pelanggaran kampanye di Solo", "role": "ACTIVITY_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": [], "activity": ["33"], "jurisdiction": []},
+        "resolved": {"Solo": {"code": "33", "basis": "REGISTRY_DERIVED", "regency": "Kota Surakarta"}},
+        "unknown_locations": []
+      }
+    },
+    {
+      "key": "G-08",
+      "scenario": "Several unnamed Kabupaten/Kota: the province is supported by the post, the regencies must stay unknown",
+      "post": "Bawaslu RI mencatat dugaan penggelembungan suara di empat kabupaten/kota pada daerah pemilihan (dapil) Jawa Timur VI. Identitas kabupaten/kota tersebut belum diungkap.",
+      "context": {
+        "locations": [
+          {"mention": "empat kabupaten/kota", "quote": "dugaan penggelembungan suara di empat kabupaten/kota", "role": "AFFECTED_LOCATION", "province": ""},
+          {"mention": "Jawa Timur VI", "quote": "daerah pemilihan (dapil) Jawa Timur VI", "role": "AFFECTED_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": ["35"], "activity": [], "jurisdiction": []},
+        "resolved": {"empat kabupaten/kota": {"code": "35", "basis": "REGISTRY_DERIVED", "regency": "", "derived_from": "POST_LEVEL"}},
+        "unknown_locations": []
+      }
+    }
+  ]
+}

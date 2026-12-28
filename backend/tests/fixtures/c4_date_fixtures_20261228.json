@@ -1,0 +1,87 @@
+{
+  "fixture_version": "C4_DATE_FIXTURES_20261228_1",
+  "evidence_status": "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE",
+  "contract": "PHASE1_CONTEXT_20261225_C4",
+  "note": "Hand-written Indonesian posts with hand-written date rows, run through the frozen C4 date vocabulary offline. No provider is called. D-06 and D-09 document forms the frozen vocabulary cannot represent at all; they are not desired behaviour.",
+  "cases": [
+    {
+      "key": "D-01",
+      "scenario": "INCIDENT_DATE: the post dates the conduct itself",
+      "post": "Peristiwa itu terjadi di Kota Bandung pada 12 April 2023.",
+      "dates": [
+        {"value": "12 April 2023", "quote": "Kota Bandung pada 12 April 2023", "kind": "INCIDENT_DATE"}
+      ],
+      "expect": {"kinds": {"12 April 2023": "INCIDENT_DATE"}, "incident_iso": ["2023-04-12"]}
+    },
+    {
+      "key": "D-02",
+      "scenario": "EVENT_DATE: the date of the electoral event the post reports",
+      "post": "KPU menetapkan hasil Pemilu 2024 pada 20 Maret 2024.",
+      "dates": [
+        {"value": "20 Maret 2024", "quote": "KPU menetapkan hasil Pemilu 2024 pada 20 Maret 2024", "kind": "EVENT_DATE"}
+      ],
+      "expect": {"kinds": {"20 Maret 2024": "EVENT_DATE"}, "incident_iso": []}
+    },
+    {
+      "key": "D-03",
+      "scenario": "HEARING_DATE: the date of the court proceeding",
+      "post": "Sidang lanjutan digelar di Pengadilan Negeri Jakarta Pusat pada 7 September 2023.",
+      "dates": [
+        {"value": "7 September 2023", "quote": "Sidang lanjutan digelar di Pengadilan Negeri Jakarta Pusat pada 7 September 2023", "kind": "HEARING_DATE"}
+      ],
+      "expect": {"kinds": {"7 September 2023": "HEARING_DATE"}, "incident_iso": []}
+    },
+    {
+      "key": "D-04",
+      "scenario": "STATEMENT_DATE: the date a statement was made, quoted day-first",
+      "post": "Hal itu disampaikan dalam jumpa pers di Jakarta, Selasa(20/2/2024).",
+      "dates": [
+        {"value": "20/2/2024", "quote": "Selasa(20/2/2024)", "kind": "STATEMENT_DATE"}
+      ],
+      "expect": {"kinds": {"20/2/2024": "STATEMENT_DATE"}, "incident_iso": []}
+    },
+    {
+      "key": "D-05",
+      "scenario": "PUBLICATION_DATE: the date a report was released",
+      "post": "Laporan pengawasan dirilis pada 5 Januari 2024.",
+      "dates": [
+        {"value": "5 Januari 2024", "quote": "Laporan pengawasan dirilis pada 5 Januari 2024", "kind": "PUBLICATION_DATE"}
+      ],
+      "expect": {"kinds": {"5 Januari 2024": "PUBLICATION_DATE"}, "incident_iso": []}
+    },
+    {
+      "key": "D-06",
+      "scenario": "A weekday-only reference such as Selasa: unrepresentable in the frozen date vocabulary",
+      "post": "Sidang digelar pada Selasa.",
+      "dates": [
+        {"value": "Selasa", "quote": "pada Selasa", "kind": "HEARING_DATE"}
+      ],
+      "expect": {"rejected": true, "kinds": {}, "incident_iso": []}
+    },
+    {
+      "key": "D-07",
+      "scenario": "A date belonging to a different reported event, wrongly typed as the incident date",
+      "post": "Sidang perdana digelar pada 7 September 2023.",
+      "dates": [
+        {"value": "7 September 2023", "quote": "Sidang perdana digelar pada 7 September 2023", "kind": "INCIDENT_DATE"}
+      ],
+      "expect": {"kinds": {"7 September 2023": "HEARING_DATE"}, "incident_iso": []}
+    },
+    {
+      "key": "D-08",
+      "scenario": "A date the post does not state: nothing is invented",
+      "post": "Bawaslu mencatat laporan dugaan pelanggaran administrasi.",
+      "dates": [],
+      "expect": {"kinds": {}, "incident_iso": []}
+    },
+    {
+      "key": "D-09",
+      "scenario": "A weekday-prefixed date such as Rabu, 20 Maret 2024: unrepresentable in the frozen date vocabulary",
+      "post": "KPU menetapkan hasil Pemilu 2024 pada Rabu, 20 Maret 2024.",
+      "dates": [
+        {"value": "Rabu, 20 Maret 2024", "quote": "pada Rabu, 20 Maret 2024", "kind": "EVENT_DATE"}
+      ],
+      "expect": {"rejected": true, "kinds": {}, "incident_iso": []}
+    }
+  ]
+}

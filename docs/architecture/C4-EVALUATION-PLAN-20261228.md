@@ -22,7 +22,7 @@ support an accuracy rate, and no result from this batch may be reported as one.
 
 | Precondition | Why |
 | --- | --- |
-| The batch's references are confirmed and frozen by a developer | The canary refuses an unfrozen post; a proposal is never a scoring reference |
+| ~~The batch's references are confirmed and frozen by a developer~~ — **done 2026-12-28** | The canary refuses an unfrozen post; a proposal is never a scoring reference. See the freeze record below |
 | The V5-079 reference is unchanged | It is the regression example, not a calibration label |
 | `pytest tests/test_c4_calibration_preparation_20261228.py` and the C4 regression set pass | A drifting identifier or a duplicated instruction invalidates the batch |
 | Diagnostics on (`BAWASLU_ASSESSMENT_DIAGNOSTICS=1`) | A paid answer that cannot be re-read is not evidence — the canary now sets this itself |
@@ -33,8 +33,8 @@ support an accuracy rate, and no result from this batch may be reported as one.
 ## Batch design
 
 **Selected first batch: `V5-103`, `V5-043`, `V5-096` — one request each, 3 paid calls.** The
-selection is decided; the batch itself still does not run until those three references are
-confirmed and frozen.
+three references were confirmed by a developer and **frozen on 2026-12-28**; the batch is ready
+to send and has not been sent.
 
 * 3 calls takes the lifetime counter from 44 to **47 of 60** and the day from 1 to 4 of 30,
   leaving 13 calls for a later batch and for a repair round if a post fails technically.
@@ -53,6 +53,45 @@ confirmed and frozen.
 
 If the first three show a systematic failure that a validator fix could address, stop and report;
 do not spend the remaining calls on a second batch before that decision.
+
+## Freeze record — Batch 1, 2026-12-28
+
+Confirmed by a developer under `SINGLE_DEVELOPER_CONFIRMATION` with basis `HUMAN_DEVELOPER`, and
+frozen under `AI_TEST_SET_V5_GROUND_TRUTH_20261225_1` at `2026-12-28T08:45:49Z`. Each post's
+grounding check reported no problems, and the frozen `expected` block and its evidence match the
+confirmed reference exactly.
+
+| Post | Reference fingerprint (labels, sha256) | Content fingerprint (source snapshot) |
+| --- | --- | --- |
+| `V5-103` | `f02d68dcd3fc0a461603836eccf2c070700c024577b6042e3d139a4b8b4c3a86` | `bd063672a59266878f42748754032459e4114a5b1e546b4907f6964a06e92999` |
+| `V5-043` | `ebfe57524d5461db8dc1f42ef07ddea7aab5c11e80400e2c3a18780fe9c0ecd6` | `e90c512f58c70acf6d902fab300139e093313237d07f4d6df14d068a48c722bb` |
+| `V5-096` | `2aefa665bdaf2e5ff3c1eeaade76ce0f3d75acf615855d28e7173e9c7eb0cec5` | `0c57188d5549a16240576ed3aaaa3765e7317013069d662d141b44e66dd4f2e3` |
+
+The frozen records, their confirmation records and the assembled three-post dataset are held
+**outside the public repository**, in `/data/uploads/v5-review/c4-calibration-20261228-frozen/`:
+
+* `<key>_durable_ground_truth_20261228.json` — one per post, carrying the confirmation record,
+  the frozen record, the reference fingerprint and an artifact fingerprint;
+* `v5_frozen_C4_BATCH1_20261228.json` — the dataset the canary is pointed at with `--dataset`;
+* `C4-BATCH1-FREEZE-RECORD-20261228.json` — the batch's confirmation basis and fingerprints.
+
+No reference label, post body or frozen record is committed. `V5-030`, `V5-140` and `V5-028`
+remain unfrozen, and the `V5-079` reference is unchanged.
+
+Three consistency corrections were applied before freezing, none of which moved a retained
+classification:
+
+* `V5-096` — the date precision is **known** (`YEAR`); only the month and day are unavailable.
+  `unknown_outcome.fields` now carries `incident_date_month_and_day` instead of
+  `incident_date_precision`, which had misdescribed the precision itself as unknown.
+* `V5-043` — the headline establishes the general training topic (money politics and electoral
+  clientelism), so `activity_purpose` was removed from the unknown fields and replaced by
+  `activity_outcomes`. Venue, date and detailed outcomes stay unknown.
+* `V5-103` — both geographic warning codes are recorded as **expected false positives** outside
+  the labels. `INSTITUTION_AS_INCIDENT` fires because the mention carries the institution cue
+  `bawaslu`, and `ROLE_UNSUPPORTED` fires because the incident cue list has no verb for
+  "menyerbu"; in this post the office genuinely is the reported incident location, so neither
+  warning contradicts the reference. `INCIDENT_LOCATION` and province 73 are preserved.
 
 ## Preflight — verified 2026-12-28, nothing sent
 
@@ -75,7 +114,9 @@ which reports `identifier_drift: {}` and empty `prompt_problems`, `preflight_pro
 | Phase 2 | disabled |
 | Reference labels in the request | none — no post key, fingerprint, stratum, label or ground-truth block appears in the assembled user message |
 | V5-079 | unchanged: `FROZEN`, 12 fields, `content_fingerprint 1adcf378…`, not rescored |
-| Lifetime paid usage | 44 of 60 used, 1 of 30 today — reconciled against the durable canary rows and the append-only audit rows the ceiling reads |
+| Lifetime paid usage | 44 of 60 used, 1 of 30 today — reconciled against the durable canary rows and the append-only audit rows the ceiling reads; 47 of 60 and 4 of 30 after the batch |
+| Ground truth the canary sees | `FROZEN`, scope `POST`, `SINGLE_DEVELOPER_CONFIRMATION`, 12 fields, for each of the three |
+| Dry run against the frozen dataset | `READY_NOT_SENT` for all three, with `preflight_problems: []`, `identifier_drift: {}` and `strict_schema_problems: []`; nothing was sent |
 
 ## Procedure, per post
 

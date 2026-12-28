@@ -61,7 +61,7 @@ reference is factually right — it only says the frozen contract can express it
   reported as a hashtag-splitting difference, stays in the scored denominator, and no schema or
   resolver change is made. Full convention: `C4-REFERENCE-LIMITS-20261228.md` §2.
 
-## 5. Selected first paid batch (decided; still not authorised to run)
+## 5. Selected first paid batch (frozen 2026-12-28; not yet sent)
 
 **`V5-103`, `V5-043`, `V5-096`** — one request each, 3 calls, decided on 2026-12-28. Three calls
 take the lifetime counter from 44 to **47 of 60** and the day from 1 to 4 of 30.
@@ -70,9 +70,10 @@ take the lifetime counter from 44 to **47 of 60** and the day from 1 to 4 of 30.
 existing five-class event-anchor taxonomy, and the proposed sixth class is not introduced in this
 milestone. It keeps its proposal and is not scored.
 
-The batch still needs the developer's explicit confirmation of the three references, their
-freezing, and a separate authorisation to send. `BAWASLU_ASSESSMENT_DIAGNOSTICS=1` is set by the
-canary itself.
+The three references were confirmed by a developer and **frozen on 2026-12-28** under
+`AI_TEST_SET_V5_GROUND_TRUTH_20261225_1`, with the frozen records held outside the repository.
+What remains is a separate authorisation to send. `BAWASLU_ASSESSMENT_DIAGNOSTICS=1` is set by
+the canary itself.
 
 Final reference quality gate for the three, replayed offline against the current engine with no
 provider call: all twelve fields present, every evidence excerpt verbatim, `proposal_problems`
@@ -103,12 +104,11 @@ corrected in review3:
 
 ## 7. Still open
 
-1. Developer confirmation or correction of the three batch references (`V5-103`, `V5-043`,
-   `V5-096`) — all six remain unfrozen, and the confirmation sheet is in the private review3
-   package.
+1. ~~Developer confirmation of the three batch references~~ — **done 2026-12-28.** `V5-103`,
+   `V5-043` and `V5-096` are frozen; `V5-030`, `V5-140` and `V5-028` remain unfrozen.
 2. ~~The V5-028 anchor-class decision~~ — **decided 2026-12-28: deferred.** No sixth class is
    introduced in this milestone; `V5-028` is not scored.
-3. Explicit authorisation for the first paid batch, after the three references are frozen.
+3. Explicit authorisation to send the first paid batch — the only remaining gate.
 4. The `unknown_outcome` field stays unscored for structured references until the answer carries
    a per-field unknown list (a schema and prompt change).
 5. The public repository still carries the V5-079 durable ground truth, review material and the

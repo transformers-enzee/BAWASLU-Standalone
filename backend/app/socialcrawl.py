@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 from sqlalchemy.orm import Session
 from .models import SocialListeningRule, SocialListeningRun, SocialListeningResult, SocialListeningProviderUsage, IntelligenceItem, IssueCategory, WatchlistItem, User
-from .access import has, audit, allowed
+from .access import has, audit, allowed, can_manage_social_listening
 from .domain import source_identity, create_intelligence
 from .geography import normalize_assignment, province_code_for, regency_code_for
 
@@ -774,7 +774,7 @@ def _rule_view(db:Session,p,rule):
     return data
 
 def _can_manage_rule(p,rule):
-    return bool(rule) and (str(rule.created_by or '')==str(p.get('id') or '') or p.get('role')=='National Administrator')
+    return can_manage_social_listening(p) and bool(rule) and (str(rule.created_by or '')==str(p.get('id') or '') or p.get('role')=='National Administrator')
 
 def _visible_rules(db:Session,p):
     if not has(p,'view_intelligence'): raise PermissionError('Not permitted')
@@ -805,6 +805,8 @@ def serialize_result(x):
 def social_listening_action(db,p,action,data,id=None,provider_client=None):
     # Fail closed before routing any collection, inspection or mutation action.
     if not has(p,'view_intelligence'): raise PermissionError('Not permitted')
+    if action in {'preflight','search','saveRule','deleteRule','runRule'} and not can_manage_social_listening(p):
+        raise PermissionError('Manage Social Listening permission required')
     if action in {'campaignDiscoverPreview','campaignDiscoverStart','campaignDiscoverReuse','campaignDiscoverRecover','campaignDiscoverQuarantine','campaignDiscoverStatus','campaignDiscoverLastRunDiagnostics','campaignCandidateSuggestions'}:
         from .prism_discover import action as prism_action
         return prism_action(db,p,action,data,id)

@@ -9,7 +9,7 @@ from .project_boolean import decode_project_query, encode_boolean_project_query,
 from datetime import date, datetime, timezone
 from sqlalchemy.orm import Session
 from .models import MonitoringCampaign, CampaignRun, CampaignEvidence
-from .access import has, allowed, audit
+from .access import has, allowed, audit, can_manage_social_listening
 from .socialcrawl import _scope_filters, AVAILABLE_PLATFORMS, DEFAULT_CAMPAIGN_PLATFORMS
 from threading import Lock
 from time import monotonic
@@ -566,6 +566,22 @@ def _classify_campaign_sentiment(db,p,c,data):
 
 def campaign_action(db:Session,p,action,data,id=None):
     if not has(p,'view_intelligence'): raise PermissionError('No intelligence access')
+    # Separate project management and paid operations from Human Review and
+    # casework. Do not change the existing _editable check used by review.
+    if action in {
+        'createCampaign','updateCampaign','deleteCampaign','campaignCostPreview',
+        'campaignRunReadiness','campaignManualPreflight','campaignManualRun',
+        'campaignLegacyCollectionQuarantine','campaignInsightGenerate',
+        'campaignSentimentClassify','campaignSentimentBatchPreview','campaignTopicRefresh',
+        'campaignThumbnailRecovery','campaignAuthorRecoveryApply',
+        'campaignSingleAssessmentPreview','campaignSingleAssessmentStart',
+        'campaignSingleReanalysisPreview','campaignSingleReanalysisStart',
+        'campaignAssessmentBacklogPreview','campaignAssessmentBacklogStart',
+        'campaignCentralAssessmentStart','campaignAssessmentAllStart','campaignAssessmentAllResume',
+        'campaignAssessmentPilotStart','campaignAssessmentJobReconcile',
+        'campaignAssessmentInterruptedQuarantine','campaignAssessmentSupersededApply'
+    } and not can_manage_social_listening(p):
+        raise PermissionError('Manage Social Listening permission required')
     if action in ('campaignFindingGroupsPreview','campaignFindingGroupsSave',
                   'campaignFindingGroupsList','campaignFindingGroupsReview','campaignFindingGroupsReadiness',
                   'campaignFindingGroupSources'):

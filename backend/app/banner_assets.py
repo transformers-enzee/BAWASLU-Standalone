@@ -124,7 +124,8 @@ def target(db, actor, kind, entity_id, write=False):
             raise HTTPException(404, 'Project not available')
         if write:
             from .campaigns import _editable
-            if not _editable(actor, row):
+            from .access import can_manage_social_listening
+            if not can_manage_social_listening(actor) or not _editable(actor, row):
                 raise HTTPException(403, 'Only the project owner or national administrator can change its banner')
     return row
 

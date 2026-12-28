@@ -8,7 +8,7 @@ from sqlalchemy import or_
 from .db import SessionLocal
 from .project_boolean import decode_project_query, discover_boolean_plan
 from types import SimpleNamespace
-from .access import has,allowed
+from .access import has,allowed,can_manage_social_listening
 from . import prism_collection_budget as collection_budget
 from .models import MonitoringCampaign,CampaignRun,CampaignEvidence,SocialListeningRun,SocialListeningResult,EvidenceAssessment,WatchlistItem
 from .collection_progress import update_collection_progress
@@ -35,6 +35,8 @@ STANCE={'positive':'POSITIVE','negative':'NEGATIVE','neutral':'NEUTRAL','no_opin
 def campaign(db,p,cid,write=False):
     c=db.get(MonitoringCampaign,int(cid)) if str(cid or '').isdigit() else None
     if not c or not allowed(p,c):raise ValueError('Campaign unavailable')
+    if write and not can_manage_social_listening(p):
+        raise PermissionError('Manage Social Listening permission required')
     if write and not (p.get('role')=='National Administrator' and has(p,'administration') or
                       c.created_by==p.get('id') and has(p,'add_intelligence')):
         raise PermissionError('Not authorized to run campaign Discover')

@@ -125,11 +125,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const context=useOutletContext()||{};
  const readOnlyDemo=Boolean(window.__BAWASLU_LIVE_DEMO__);
  const {assets:bannerAssets,onSaved:onBannerSaved,onRemoved:onBannerRemoved}=useBannerAssets();
- const canEditProjectBanner=c=>context.access?.status==='Active'&&(
+ const canManageSocial=context.access?.status==='Active'&&context.access?.permissions?.manage_social_listening===true;
+ const canEditProjectBanner=c=>canManageSocial&&(
   context.access?.role==='National Administrator'&&context.access?.permissions?.administration===true
   ||String(context.access?.id||'')===String(c.created_by||'')&&context.access?.permissions?.add_intelligence===true
  );
- const tools=useDev1Tools(),developerTools=tools.enabled;
+ const tools=useDev1Tools(),developerTools=tools.enabled&&canManageSocial;
  const [campaigns,setCampaigns]=useState([]);
  const [trackedCount,setTrackedCount]=useState(null);
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false);
@@ -915,14 +916,15 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  useEffect(()=>{if(campaignId||candidateCollection)return;let active=true;base44.functions.invoke('registry',{action:'list',data:{}}).then(r=>{if(active)setTrackedCount((r.data.items||[]).filter(x=>String(x.type||'').toLowerCase()==='candidate'&&x.status==='Active').length)}).catch(()=>{if(active)setTrackedCount(null)});return ()=>{active=false}},[campaignId,!!candidateCollection]);
  useEffect(()=>{if(candidateCollection)return;if(!campaignId){refresh();return}let active=true;setLoading(true);base44.functions.invoke('socialListening',{action:'getCampaign',id:campaignId,data:{}}).then(r=>{if(active)viewEvidence(r.data.campaign)}).catch(e=>{if(active)setError(e.response?.data?.detail||e.response?.data?.error||e.message)}).finally(()=>{if(active)setLoading(false)});return ()=>{active=false}},[campaignId,!!candidateCollection]);
- function newCampaign(mode='KEYWORDS'){setWizardStep(0);resetKeywordPreview();clearEstimate();setForm({...initial,search_mode:mode==='BOOLEAN'?'BOOLEAN':'KEYWORDS',platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
+ function newCampaign(mode='KEYWORDS'){if(!canManageSocial)return;setWizardStep(0);resetKeywordPreview();clearEstimate();setForm({...initial,search_mode:mode==='BOOLEAN'?'BOOLEAN':'KEYWORDS',platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
  // Open the existing setup wizard from the global Add Monitoring menu.
  useEffect(()=>{
-  if(readOnlyDemo||campaignId||candidateCollection||creationParams.get('create')!=='1')return;
+  if(!canManageSocial||campaignId||candidateCollection||creationParams.get('create')!=='1')return;
   newCampaign();
   setCreationParams(previous=>{const next=new URLSearchParams(previous);next.delete('create');return next},{replace:true});
- },[campaignId,candidateCollection,creationParams.get('create'),setCreationParams]);
+ },[campaignId,candidateCollection,creationParams.get('create'),setCreationParams,canManageSocial]);
  function editCampaign(c){
+  if(!canManageSocial)return;
   setWizardStep(0);resetKeywordPreview();clearEstimate();setForm({name:c.name,description:c.description||'',
    search_mode:c.search_mode||'KEYWORDS',boolean_query:c.boolean_query||'',
    primary_keywords:[...(c.primary_keywords||[])],
@@ -1029,6 +1031,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   }}
   booleanExpression={discoverCampaign.search_mode==='BOOLEAN'?discoverCampaign.boolean_query:''}
  />;
+ if(candidateCollection&&!canManageSocial)return null;
  if(candidateCollection)return <div className="space-y-3" aria-label="Candidate collection controls">
   {notice&&<p role="status" className="text-sm text-green-700">{notice}</p>}
   <div className="flex flex-wrap items-center gap-3">
@@ -1173,27 +1176,27 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       <div className="v18-project-footer">
        <button type="button" className="v18-open-button" onClick={()=>navigate('/social-listening/campaigns/'+c.id+(developerTools?'?dev1_qa=1':''))}>Open dashboard <span aria-hidden="true">→</span></button>
        {!readOnlyDemo&&<div className="v18-project-utilities">
-        <button type="button" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'||(!!c.candidate_project&&c.candidate_project.state!=='READY')} onClick={()=>{
+        {canManageSocial&&<><button type="button" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'||(!!c.candidate_project&&c.candidate_project.state!=='READY')} onClick={()=>{
          if(activationSaved&&String(activationSaved.campaign_id)===String(c.id)){
           setCollectionDialogOpen(true);setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
          }else checkDiscover(c)
         }}>Start Monitoring</button>
-        <button type="button" onClick={()=>editCampaign(c)}>Edit</button>
+        <button type="button" onClick={()=>editCampaign(c)}>Edit</button></>}
         <DropdownMenu.Root>
          <DropdownMenu.Trigger asChild><button type="button" className="v18-card-more-trigger" aria-label={'More actions for '+c.name} title="More actions"><span aria-hidden="true">⋯</span></button></DropdownMenu.Trigger>
          <DropdownMenu.Portal><DropdownMenu.Content side="bottom" align="end" sideOffset={6} collisionPadding={12} className="v18-card-more-popup">
           <DropdownMenu.Item asChild><button type="button" data-testid={'project-csv-export-'+c.id} onClick={()=>downloadProjectCsv(c)} disabled={exportingCampaign!==null} aria-label={'Export all captured posts to CSV for '+c.name}>{exportingCampaign===String(c.id)?'Preparing CSV…':'Export captured posts (CSV)'}</button></DropdownMenu.Item>
           {c.candidate_project?.watchlist_id&&<DropdownMenu.Item asChild><Link to={'/watchlist?person='+encodeURIComponent(c.candidate_project.watchlist_id)}>Watchlist profile</Link></DropdownMenu.Item>}
-          {c.status==='DRAFT'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>pause(c)}>Pause monitoring</button></DropdownMenu.Item>}
-          {c.status==='PAUSED'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button></DropdownMenu.Item>}
-          <DropdownMenu.Separator className="v18-card-more-separator"/>
-          <DropdownMenu.Item asChild><button type="button" className="v18-card-more-danger" disabled={saving} aria-label={'Remove project '+c.name} onClick={()=>openRemoveCampaign(c)}>Remove project</button></DropdownMenu.Item>
+          {canManageSocial&&c.status==='DRAFT'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>pause(c)}>Pause monitoring</button></DropdownMenu.Item>}
+          {canManageSocial&&c.status==='PAUSED'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button></DropdownMenu.Item>}
+          {canManageSocial&&<><DropdownMenu.Separator className="v18-card-more-separator"/>
+          <DropdownMenu.Item asChild><button type="button" className="v18-card-more-danger" disabled={saving} aria-label={'Remove project '+c.name} onClick={()=>openRemoveCampaign(c)}>Remove project</button></DropdownMenu.Item></>}
          </DropdownMenu.Content></DropdownMenu.Portal>
         </DropdownMenu.Root>
        </div>}
       </div>
      </article>)}
-     {!visible.length&&<div className="v18-empty">{displayCampaigns.length?'No projects match your search or status.':<div className="flex flex-col items-center gap-3"><p>No monitoring projects yet.</p>{context.access?.permissions?.add_intelligence===true&&<button type="button" className="intel-button" onClick={newCampaign}>Create your first project</button>}</div>}</div>}
+     {!visible.length&&<div className="v18-empty">{displayCampaigns.length?'No projects match your search or status.':<div className="flex flex-col items-center gap-3"><p>No monitoring projects yet.</p>{canManageSocial&&<button type="button" className="intel-button" onClick={newCampaign}>Create your first project</button>}</div>}</div>}
     </div>}
     {<Dialog.Root open={Boolean(removingCampaign)} onOpenChange={open=>{if(!open&&!saving){setRemovingCampaign(null);setRemoveTyped('');setRemoveError('')}}}>
       <Dialog.Portal>
@@ -1337,7 +1340,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       
       {(selected.date_from||selected.date_to)&&<div><dt>Collection timeframe</dt><dd>{selected.date_from||'Any start'} — {selected.date_to||'Present'}</dd></div>}
      </dl>
-     {!readOnlyDemo&&<><div className="v18-settings-simple-actions">
+     {!readOnlyDemo&&canManageSocial&&<><div className="v18-settings-simple-actions">
       <button type="button" className="intel-ghost" onClick={()=>editCampaign(selected)}>Edit project</button>
       {selected.status==='PAUSED'?<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(selected)}>Resume monitoring</button>:
       <button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(selected)}>Pause monitoring</button>}
@@ -1356,7 +1359,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details></>}
     </section>}
-    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey} onAnalyzePost={readOnlyDemo?undefined:previewSingleAuto} onAssessSelected={readOnlyDemo?undefined:previewSelectedPosts}
+    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey} onAnalyzePost={readOnlyDemo||!canManageSocial?undefined:previewSingleAuto} onAssessSelected={readOnlyDemo||!canManageSocial?undefined:previewSelectedPosts}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>
        setDashboardError(e.response?.data?.detail||e.message||'Sentiment was saved but dashboard refresh failed'))}/>}
     {campaignSection==='posts'&&<PostDetailsDrawer open={Boolean(singlePreview||singleNotice||singleResult||selectionPreview||selectionResults)} onClose={()=>{setSinglePreview(null);setSingleNotice('');setSingleResult(null);setSelectionPreview(null);setSelectionResults(null);setSelectionNotice('')}} title={singlePreview?'AI assessment · Post #'+singlePreview.result_id:selectionPreview||selectionResults?'AI assessment · selected posts':'AI assessment'} subtitle={selectionPreview||selectionResults?'Confirm the selection, then review each saved result':'Confirm one post, then review the saved result'}><SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/><ManualBatchAssessment preview={selectionPreview} results={selectionResults} busy={singleBusy} onConfirm={startSelectedPosts} onCancel={()=>{setSelectionPreview(null);setSelectionResults(null);setSelectionNotice('')}} notice={selectionNotice}/></PostDetailsDrawer>}
@@ -1389,11 +1392,11 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     <ProjectDashboardFilters active={dashboardFilters} busy={analyticsBusy} onDraftChange={updateDashboardDraft} onApply={applyProjectFilters}/>
     {/* Recreate result DOM on dataset switch; preserve the interactive filter form. */}
     {dashboardScopeReady&&!analyticsBusy&&<div key={JSON.stringify(canonicalScope(dashboardFilters))} className="space-y-4" data-testid="dashboard-results" data-filter-platforms={dashboardFilters.platforms.join(',')} data-filtered-post-count={dashboard.statistics?.messages}>
-    {!readOnlyDemo&&String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
+    {!readOnlyDemo&&canManageSocial&&String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
 {appliedKeyword&&<p className="text-xs font-medium text-teal-700">Showing results containing: “{appliedKeyword}”</p>}
     {!window.__BAWASLU_DEMO_REPLICA__&&<MonitoringInsightCard campaignId={selected.id} scope={dashboardFilters} dashboard={dashboard}
-      canGenerate={context.access?.status==='Active'&&context.access?.permissions?.add_intelligence===true}
+      canGenerate={canManageSocial}
       onOpenPosts={()=>setCampaignSection('posts')}/>}
 
     <section className="v18-overview-banner" aria-label="Project activity and evidence">

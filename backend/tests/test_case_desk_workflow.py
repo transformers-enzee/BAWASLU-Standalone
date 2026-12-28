@@ -16,7 +16,7 @@ def db():
     session=dataset()
     grant=session.query(AccessGrant).filter_by(user_id=4).one()
     grant.access_role="National Analyst"
-    grant.permissions_json=json.dumps(default_permissions("National Analyst"))
+    grant.permissions_json=json.dumps({**default_permissions("National Analyst"),"manage_social_listening":False,"manage_watchlist":False})
     session.add(User(id=5,email="coordinator-b@test.invalid",full_name="Coordinator B",password_hash="unused"))
     session.add(AccessGrant(user_id=5,access_role="National Administrator",geographic_scope="Nationwide",province="",status="Active",permissions_json=json.dumps(default_permissions("National Administrator"))))
     session.add(User(id=6,email="officer-b@test.invalid",full_name="Officer B",password_hash="unused"))

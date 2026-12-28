@@ -60,7 +60,7 @@ jobs:
         working-directory: backend
         env:
           PYTHONPATH: .
-        run: pytest -q tests/test_case_desk_workflow.py
+        run: pytest -q tests/test_case_desk_workflow.py tests/test_assigned_officer_monitoring_permissions_dev2.py
       - name: DEV2 Needs Attention priority tests
         working-directory: backend
         env:

@@ -8,9 +8,9 @@ from .geography import profile_region_codes, assignment_matches_profile, normali
 PERMISSION_LABELS={
  'view_intelligence':'View Intelligence','add_intelligence':'Add Intelligence','edit_intelligence':'Edit Intelligence',
  'review_ai_suggestions':'Review AI Suggestions','human_validation':'Human Validation','verify_evidence':'Verify Evidence',
- 'manage_watchlist':'Manage Watchlist','upload_evidence':'Upload Supporting Evidence','manage_users':'Manage Users & Access','administration':'Administration'
+ 'manage_watchlist':'Manage Watchlist','manage_social_listening':'Manage Social Listening','upload_evidence':'Upload Supporting Evidence','manage_users':'Manage Users & Access','administration':'Administration'
 }
-VIEW=['view_intelligence']; ANALYST=VIEW+['add_intelligence','edit_intelligence','review_ai_suggestions','upload_evidence']; MANAGER=ANALYST+['human_validation','verify_evidence','manage_watchlist','manage_users','administration']
+VIEW=['view_intelligence']; ANALYST=VIEW+['add_intelligence','edit_intelligence','review_ai_suggestions','upload_evidence','manage_social_listening']; MANAGER=ANALYST+['human_validation','verify_evidence','manage_watchlist','manage_users','administration']
 ROLE_DEFINITIONS={
  'National Administrator':{'scope':'Nationwide','permissions':list(PERMISSION_LABELS)},
  'National Leadership':{'scope':'Nationwide','permissions':VIEW},
@@ -39,6 +39,10 @@ def profile(db:Session,user:User):
     except (ValueError,TypeError):
         raw_permissions=None
     perms={key:raw_permissions.get(key) is True for key in PERMISSION_LABELS} if isinstance(raw_permissions,dict) else {}
+    # Old assignments did not have this independent permission. Preserve the
+    # previous editor grant until an administrator explicitly sets the new key.
+    if isinstance(raw_permissions,dict) and 'manage_social_listening' not in raw_permissions:
+        perms['manage_social_listening']=_legacy_social_management(role,raw_permissions)
     province=grant.province if grant else ''
     regency_city=grant.regency_city if grant else ''
     province_code,regency_city_code=profile_region_codes(province,regency_city)
@@ -49,7 +53,18 @@ def profile(db:Session,user:User):
       'permissions':perms
     }
 
+def _legacy_social_management(role,permissions):
+    return permissions.get('add_intelligence') is True or (
+        role=='National Administrator' and permissions.get('administration') is True)
+
 def has(p,key): return p.get('status')=='Active' and p.get('permissions',{}).get(key) is True
+
+def can_manage_social_listening(p):
+    if not has(p,'view_intelligence'): return False
+    permissions=p.get('permissions') or {}
+    if 'manage_social_listening' in permissions:
+        return permissions['manage_social_listening'] is True
+    return _legacy_social_management(p.get('role'),permissions)
 
 def allowed(p,record):
     if p.get('status')!='Active': return False

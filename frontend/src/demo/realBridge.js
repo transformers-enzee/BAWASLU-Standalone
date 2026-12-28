@@ -9,7 +9,7 @@ const response=(value,status=200)=>new Response(JSON.stringify(value),{status,he
 const original=window.fetch.bind(window);
 const user={id:'DEMO-OFFICER',full_name:'BAWASLU Demo Officer',email:'demo.invalid@localhost',status:'Active'};
 const permissions={view_intelligence:true,add_intelligence:true,human_validation:true,administration:true,
-  manage_watchlist:true,review_intelligence:true,manage_campaigns:true,view_raw_evidence:true};
+  manage_watchlist:true,manage_social_listening:true,review_intelligence:true,manage_campaigns:true,view_raw_evidence:true};
 const access={status:'Active',geographic_scope:'Nationwide',province:'',permissions,role:'Administrator'};
 const DEMO_VISIBLE_CAMPAIGN_IDS=new Set(['DEMO-CAMPAIGN-01','DEMO-CAMPAIGN-04']);
 const campaigns=demoCampaigns.filter(c=>DEMO_VISIBLE_CAMPAIGN_IDS.has(c.id)).map(c=>({

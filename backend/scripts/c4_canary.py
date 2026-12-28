@@ -98,6 +98,9 @@ def _ground_truth(dataset, key=None):
 def _prepare(key, dataset):
     """Everything the canary needs before a request, and no request itself."""
     os.environ["BAWASLU_LAYER1_STRICT_SCHEMA"] = "1"
+    # A canary always preserves its own raw answer. The V5-079 run lost the complete raw
+    # JSON because this switch was off, and a paid answer nobody can re-read is not evidence.
+    os.environ["BAWASLU_ASSESSMENT_DIAGNOSTICS"] = "1"
     from app import ai_test_set_v5_20261225 as v5
     from app import assessment_layer1_c4_20261225 as c4_layer
     preflight = c4_layer.preflight()
@@ -176,14 +179,24 @@ def _reserve(db, prepared):
             "lifetime_calls_before": calls_used, "started_at": datetime.utcnow()}
 
 
-def _log_durable(record, reserved):
+def _next_run_id():
+    """The durable run row this canary will write, known before the request is sent."""
+    from app import ai_test_set_v1 as testset
+    rows = list(testset._durable_runs())
+    version = 1 + max([int(row.get("run_version") or 0) for row in rows
+                       if row.get("dataset_id") == CANARY_DATASET] or [0])
+    return "%s/%06d" % (CANARY_DATASET, version), version
+
+
+def _log_durable(record, reserved, version=None):
     """Append the paid call to the durable history the ceilings read as a floor."""
     from app import ai_test_set_v1 as testset
     directory = Path(os.environ.get("BAWASLU_DURABLE_HISTORY_DIR") or "/data/uploads/history")
     path = directory / "ai_test_set_runs.jsonl"
     rows = list(testset._durable_runs())
-    version = 1 + max([int(row.get("run_version") or 0) for row in rows
-                       if row.get("dataset_id") == CANARY_DATASET] or [0])
+    if version is None:
+        version = 1 + max([int(row.get("run_version") or 0) for row in rows
+                           if row.get("dataset_id") == CANARY_DATASET] or [0])
     row = {"dataset_id": CANARY_DATASET, "run_version": version,
            "contract": record.get("contract"), "prompt_version": record.get("prompt_version"),
            "model": reserved["model"], "status": record.get("status"),
@@ -191,7 +204,8 @@ def _log_durable(record, reserved):
            "started_at": reserved["started_at"].isoformat(),
            "completed_at": datetime.utcnow().isoformat(),
            "comparison": record.get("comparison") or [], "results": [],
-           "report": {"schema_mode": record.get("schema_mode"),
+           "report": {"run_id": record.get("run_id"),
+                      "schema_mode": record.get("schema_mode"),
                       "provider_status": record.get("provider_status"),
                       "ok": record.get("ok"), "error": record.get("error"),
                       "anchor_vocabulary": EXPECTED["anchor_vocabulary"],
@@ -370,10 +384,14 @@ def _run(prepared, db):
     """Reserve, send the single request, then log the paid call durably."""
     from app import ai_test_set_v1 as testset
     from app import assessment_layer1_c4_20261225 as c4_layer
+    run_id, version = _next_run_id()
     reserved = _reserve(db, prepared)
     send = c4_layer.layer_sender()
-    out = c4_layer.run(prepared["text"], send, max_attempts=1)
-    record = {"schema_mode": out.get("schema_mode"),
+    out = c4_layer.run(prepared["text"], send, max_attempts=1,
+                       diagnostic_context={"run_id": run_id,
+                                           "test_key": prepared["plan"]["test_key"],
+                                           "dataset_id": CANARY_DATASET})
+    record = {"run_id": run_id, "schema_mode": out.get("schema_mode"),
               "provider_status": out.get("provider_status"),
               "contract": out.get("contract"), "prompt_version": out.get("prompt_version"),
               "ok": out.get("ok"), "error": out.get("error"), "detail": out.get("detail"),
@@ -401,7 +419,7 @@ def _run(prepared, db):
     record["reservation"] = {"daily_rounds_before": reserved["daily_rounds_before"],
                              "lifetime_calls_before": reserved["lifetime_calls_before"],
                              "caps": reserved["caps"]}
-    record["durable_usage"] = _log_durable(record, reserved)
+    record["durable_usage"] = _log_durable(record, reserved, version)
     record["lifetime_calls_after"] = testset._total_calls_used(db)
     record["daily_rounds_after"] = testset._used_today(db)
     return record

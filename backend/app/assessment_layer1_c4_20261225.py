@@ -183,6 +183,7 @@ def _run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEM
     usages = []
     diagnostics = []
     allowed = max(1, int(max_attempts))
+    content = None
     for attempt in range(allowed):
         try:
             raw = send(messages)
@@ -199,6 +200,7 @@ def _run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEM
                     "error": "TRUNCATED_OUTPUT",
                     "detail": "Provider stopped at the output-token limit; the JSON answer is "
                               "incomplete and was not parsed. Treated as a technical failure.",
+                    "raw_text": content,
                     "usage": _combined_usage(usages), "layer": None, "attempts": attempt + 1}
         try:
             body = _json_content(content) if isinstance(content, str) else content
@@ -212,6 +214,7 @@ def _run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEM
             if attempt + 1 >= allowed:
                 return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION,
                         "error": type(exc).__name__, "detail": str(exc)[:300],
+                        "raw_text": content,
                         "usage": _combined_usage(usages), "layer": None,
                         "attempts": attempt + 1, "diagnostics": diagnostics}
             messages = [messages[0], {"role": "user",
@@ -221,26 +224,38 @@ def _run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEM
         except Exception as exc:
             return {"ok": False, "contract": CONTRACT, "prompt_version": PROMPT_VERSION,
                     "error": type(exc).__name__, "detail": str(exc)[:300],
+                    "raw_text": content,
                     "usage": _combined_usage(usages), "layer": None}
         return {"ok": True, "contract": CONTRACT, "prompt_version": PROMPT_VERSION,
                 "error": None, "detail": None, "usage": _combined_usage(usages),
                 "result": result, "diagnostics": diagnostics, "raw": parsed,
+                "raw_text": content,
                 "layer": normalise(result, post_text, cache), "attempts": len(usages)}
 
 
-def run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMPTS):
-    """One C4 pass plus what a run record needs: schema mode, status, duration, diagnostics."""
+def run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMPTS,
+        diagnostic_context=None):
+    """One C4 pass plus what a run record needs: schema mode, status, duration, diagnostics.
+
+    ``diagnostic_context`` names the run a restricted diagnostic line belongs to
+    (``run_id``, ``test_key``, ``dataset_id``), so the preserved raw answer can always be
+    traced back to the record that produced it. It never changes the request.
+    """
     started = time.monotonic()
     out = _run(post_text, send, cache, system_prompt, max_attempts)
     out["schema_mode"] = getattr(send, "last_schema_mode", None) or schema_mode()
     out["provider_status"] = getattr(send, "last_status", None)
     out["duration_ms"] = int((time.monotonic() - started) * 1000)
+    context = dict(diagnostic_context or {})
     out["diagnostics_file"] = assessment_diagnostics.record(
         source=post_text, contract=out.get("contract"),
         prompt_version=out.get("prompt_version"), schema_mode=out["schema_mode"],
         ok=bool(out.get("ok")), error=out.get("error"), detail=out.get("detail"),
-        raw=out.get("raw"), validated=out.get("result") or out.get("layer"),
-        diagnostics=out.get("diagnostics") or [])
+        raw=out.get("raw"), raw_text=out.get("raw_text"),
+        validated=out.get("result") or out.get("layer"),
+        diagnostics=out.get("diagnostics") or [],
+        run_id=context.get("run_id"), test_key=context.get("test_key"),
+        dataset_id=context.get("dataset_id"))
     return out
 
 

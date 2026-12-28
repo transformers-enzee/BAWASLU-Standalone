@@ -106,18 +106,26 @@ def _prune(path):
 
 
 def record(*, source, contract, prompt_version, schema_mode, ok, error=None, detail=None,
-           raw=None, validated=None, diagnostics=None):
-    """Append one diagnostic line. Returns where it went, or None when disabled."""
+           raw=None, validated=None, diagnostics=None, raw_text=None, run_id=None,
+           test_key=None, dataset_id=None):
+    """Append one diagnostic line. Returns where it went, or None when disabled.
+
+    ``raw`` is the parsed answer and ``raw_text`` the provider's own content string, kept
+    beside each other so a reviewer can tell a re-serialisation artefact from a model
+    difference. ``run_id``, ``test_key`` and ``dataset_id`` tie the line to the run record
+    that produced it, so a raw answer is never an orphan.
+    """
     if not enabled():
         return None
     rejected, normalised = _fields(diagnostics)
     entry = {"recorded_at": datetime.utcnow().isoformat(),
+             "run_id": run_id, "test_key": test_key, "dataset_id": dataset_id,
              "contract": contract, "prompt_version": prompt_version,
              "schema_mode": schema_mode, "ok": bool(ok),
              "error": error, "detail": detail,
              "post_sha256": hashlib.sha256((source or "").encode("utf-8")).hexdigest(),
              "post_chars": len(source or ""),
-             "raw": raw, "validated": validated,
+             "raw": raw, "raw_text": raw_text, "validated": validated,
              "rejected": rejected, "normalised": normalised,
              "evidence_refs": evidence_refs(validated),
              "diagnostics": list(diagnostics or [])}

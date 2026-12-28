@@ -316,33 +316,65 @@ def answer_plan(question, focus_rows):
 
 
 def general_answer_contract(question, has_read_sources):
-    """Topic-neutral answer-quality requirements, never factual evidence.
+    """Topic-neutral guidance for useful, evidence-led AI6 explanations.
 
-    Every regular AI6 response receives these requirements regardless of
-    question category, specific QA case, number of sources or search method.
-    The original AI5 system instructions and response schema stay frozen.
+    Synthesis guidance only: it cannot add facts, grant source authority,
+    change the frozen AI5 brain, or act as a citation-verification pass.
+    The answer's depth follows the question, not a forced word count.
     """
     return {
         "status": "ANSWER_QUALITY_GUIDANCE_NOT_SOURCE_EVIDENCE",
         "latest_question": str(question or "")[:3200],
         "requirements": [
-            "Give a direct answer in the user's question language, then "
-            "explain relevant mechanisms, reasons, context and implications "
-            "at the appropriate depth. Do not merely paste quotations.",
-            "Address the actual subject and EVERY explicit requested "
-            "component (entities, locations, dates, examples, comparisons, "
-            "risks or recommendations). A cited answer about an institution "
-            "in general is NOT an answer about a named subsidiary, office "
-            "or group. Keep simple questions concise; do not invent tasks.",
-            "Cite the actual eligible READ passage for concrete factual "
-            "claims. Never promote a source title, URL or previous answer "
-            "to evidence. Distinguish proven facts from proposals.",
-            "For follow-ups, build on only the relevant owner-authorized "
-            "public READ evidence; keep the earlier assistant answer as "
-            "context but never as independent supporting evidence.",
-            "Prefer a coherent supported explanation over a list of "
-            "quotations. If evidence is missing, state the specific "
-            "limitation while preserving the answerable parts.",
+            "Answer the latest question directly in its own language. Lead "
+            "with the substantive finding and why it matters, rather than "
+            "a generic introduction, source list or system disclaimer.",
+            "Cover EVERY explicitly requested part at an appropriate depth. "
+            "For material conclusions, connect WHAT the READ evidence "
+            "establishes to HOW or WHY it works and WHAT that means for "
+            "the user's question. Do not merely enumerate facts, citations "
+            "or institutional responsibilities without explanation.",
+            "Anchor concrete facts, numbers, locations, legal provisions and "
+            "examples to the exact eligible READ passages. Cite each "
+            "material factual statement, explain what counts and dates "
+            "mean, and distinguish supported facts from clearly labelled "
+            "reasoned implications, proposals and hypothetical examples.",
+            "For follow-ups, answer the NEW requested aspect using only "
+            "topic-relevant, owner-authorized READ evidence. Earlier "
+            "assistant prose is context, not a new source. Maintain "
+            "language, scope and terminology unless the user changes them.",
+            "Make the answer pleasant to read: meaningful headings when "
+            "useful, clear connected paragraphs, concise tables for genuine "
+            "comparisons, concrete sourced examples when useful, and a "
+            "brief takeaway. Avoid formulaic sections, repetitive caveats, "
+            "filler and forced length. Where evidence is missing, disclose "
+            "the exact gap while retaining all independently supported parts.",
+        ],
+        "explanation_standard": {
+            "pattern": [
+                "FINDING: state a specific conclusion that answers the question.",
+                "SUPPORT: provide relevant READ evidence and source citation.",
+                "EXPLANATION: explain the mechanism, distinction or reason "
+                "supported by that evidence, without inventing causal links.",
+                "SIGNIFICANCE: explain a useful implication for this user "
+                "only when warranted; label interpretation or advice as such.",
+            ],
+            "not_a_fixed_template": True,
+            "simple_question_rule": "One or two well-supported paragraphs "
+                                    "may be enough; do not add empty sections.",
+            "complex_question_rule": "Treat each requested facet substantively "
+                                     "without repeating the introduction.",
+        },
+        "time_and_certainty": [
+            "Distinguish when a source was published from when the reported "
+            "event happened and from the status on the date of the question.",
+            "Do not present historical appointments, proposals, plans or "
+            "pilot findings as continuously active or current operations.",
+            "When laws or regulations matter, do not treat a historic "
+            "provision as currently governing without readable evidence "
+            "of its status. Do not invent an update when verification fails.",
+            "Say what evidence establishes and what it does not; present "
+            "a narrow precise uncertainty once rather than repeated warnings.",
         ],
         "available_evidence": ("READ_PUBLIC_EVIDENCE" if has_read_sources
                                else "NO_READ_PUBLIC_EVIDENCE"),

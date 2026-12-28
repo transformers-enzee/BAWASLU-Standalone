@@ -31,7 +31,7 @@
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
-    "backend/app/ai6/evidence_guidance.py": "d09b909b27a0bd81cfe5f4c2a041536a666e13d2",
+    "backend/app/ai6/evidence_guidance.py": "6c3a6e461ad1b2b2410db9e6d0440b8629a74d95",
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "8ddb76db6c04e492159a35738dca45d369a26539",
     ".github/workflows/ai6-qa03-no-deploy.yml": "73fa730f4b57c513fe56bdb8abd7d3a752069b17",
@@ -164,6 +164,19 @@
       "Full regression must pass when running on release-trigger commits; a synthetic GITHUB_SHA not equal to checkout HEAD must remain QA-only.",
       "Simulated provider HTTP 401 codes only expose allowlisted error labels, no raw provider response/key, preserve AI5 request contract; unknown 401 and non-401 HTTP statuses retain legacy fail-closed semantics."
     ],
-    "publish_or_deploy_authorized": false
+    "publish_or_deploy_authorized": false,
+    "answer_quality_stage_1": {
+      "status": "QA_ONLY_NOT_YET_LIVE_VERIFIED",
+      "authorization": "User requested answer-quality improvement first: meaningful, engaging, source-based AI6 responses. No image publication or Render deployment.",
+      "scope": "AI6-only topic-neutral synthesis guidance; existing frozen AI5 prompt, schema, retrieval, citation audit, specialist QA04 and AI5/DANIA left unchanged.",
+      "previous_branch_head": "a7bcf9ee4e8bcd8f2ecaeca043483b56ef0176c6",
+      "files": [
+        "backend/app/ai6/evidence_guidance.py",
+        "backend/tests/test_ai6_meaningful_answer_guidance.py",
+        "backend/app/ai6/quality_baseline.json"
+      ],
+      "qa": "New model-free contract tests and existing AI6 + AI5/DANIA QA required; live source-backed staging acceptance still pending.",
+      "rollback": "Revert this AI6-only commit to a7bcf9ee4e8bcd8f2ecaeca043483b56ef0176c6 if regressions are found."
+    }
   }
 }

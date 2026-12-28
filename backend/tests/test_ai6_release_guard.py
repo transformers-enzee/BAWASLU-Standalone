@@ -62,7 +62,11 @@ def test_normal_push_script_reports_false(tmp_path):
     result = subprocess.run([sys.executable, gate.__file__],
                             env=env, text=True, capture_output=True)
     assert result.returncode == 0
-    assert output.read_text() == "publish=false\n"
+    # A QA-only push must never publish, but the release guard now emits
+    # the exact source SHA as diagnostic metadata even for non-releases.
+    assert output.read_text().splitlines() == [
+        "publish=false", "source_sha=" + SHA,
+    ]
 
 
 def test_unapproved_tag_script_fails_closed(tmp_path):

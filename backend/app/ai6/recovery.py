@@ -268,7 +268,7 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
         # then replaces the entire AI5-style answer with a generic warning.
         # Qualify the surrounding ORIGINAL passage, but quote only a whole
         # short sentence actually present in that passage.
-        for paragraph in re.split(r"\\n{1,}", raw[:24000]):
+        for paragraph in re.split(r"\n{1,}", raw[:24000]):
             passage = " ".join(paragraph.split()).lower()
             passage_matches = [
                 i for i, aliases in enumerate(groups)

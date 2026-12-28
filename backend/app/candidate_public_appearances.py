@@ -155,9 +155,12 @@ def candidate_appearance_action(db, profile, action, data, candidate_id):
             CandidatePublicAppearance.id.desc()
         ).all()
         results = _latest(records)
+        from .candidate_geographic_signals import discover_candidate_geography_batch
+        signals = discover_candidate_geography_batch(db, profile, candidates, results)
         return {
             'available': True,
             'items': {str(value): results.get(str(value)) for value in ids},
+            'signals': {str(value): signals.get(str(value)) for value in ids},
             'historical_only': True, 'paid_provider_called': False
         }
 

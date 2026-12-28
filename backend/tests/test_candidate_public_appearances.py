@@ -105,3 +105,52 @@ def test_withdraw_a_record_returns_previous_verified_appearance():
                              'reason':'Wrong candidate'},'42')
     finally:
         db.close()
+
+
+def test_source_report_and_topic_are_distinct_and_never_live():
+    from app.candidate_geographic_signals import classify_saved_post
+    now=date(2026,12,28)
+    names=['Fictional Candidate A']
+    url='https://example.org/news/public-event'
+    activity=classify_saved_post(
+        'Fictional Candidate A menghadiri pertemuan masyarakat di Bali.',
+        names,'THIRD_PARTY_MENTION','2026-12-20T09:00:00Z',url,now)
+    assert activity['kind']=='REPORTED_PUBLIC_ACTIVITY'
+    assert activity['location']=='Bali'
+    assert activity['status']=='REPORTED'
+    assert activity['event_date'] is None
+    assert activity['source_published_at']=='2026-12-20'
+    assert activity['verification']=='SOURCE_REPORTED_NOT_VERIFIED'
+    topic=classify_saved_post(
+        'Fictional Candidate A membahas banjir di Bali, bukan kunjungan.',
+        names,'THIRD_PARTY_MENTION','2026-12-20T09:00:00Z',url,now)
+    assert topic['kind']=='GEOGRAPHIC_MENTION'
+    assert topic['status']=='CONTEXT_ONLY'
+    assert topic['location']=='Bali'
+    assert classify_saved_post('Fictional Candidate A akan menghadiri acara di Bali.',
+        names,'THIRD_PARTY_MENTION','2026-12-20',url,now)['kind']=='GEOGRAPHIC_MENTION'
+    assert classify_saved_post('Fictional Candidate A menghadiri acara di Bali.',
+        names,'THIRD_PARTY_MENTION','2026-12-28',url,now) is None
+    assert classify_saved_post('Fictional Candidate A menghadiri acara di Bali.',
+        names,'THIRD_PARTY_MENTION','2026-12-20','http://example.org/story',now) is None
+    assert classify_saved_post('Fictional Candidate A menghadiri acara di Bali dan Jakarta.',
+        names,'THIRD_PARTY_MENTION','2026-12-20',url,now) is None
+
+
+def test_overseas_country_and_unattributed_posts_are_not_presence():
+    from app.candidate_geographic_signals import classify_saved_post
+    now=date(2026,12,28)
+    names=['Fictional Candidate A']
+    url='https://example.org/public-event'
+    result=classify_saved_post(
+        'Fictional Candidate A visited a public meeting in Kuala Lumpur.',
+        names,'THIRD_PARTY_MENTION','2026-12-17',url,now)
+    assert result['location']=='Kuala Lumpur, Malaysia'
+    assert result['country']=='Malaysia'
+    assert result['status']=='REPORTED'
+    assert classify_saved_post('Banjir di Jakarta terjadi hari ini.',
+        names,'THIRD_PARTY_MENTION','2026-12-17',url,now) is None
+    own=classify_saved_post('Kami menghadiri kegiatan publik di Surabaya.',
+        names,'OWN_POST','2026-12-17',url,now)
+    assert own['location']=='Jawa Timur'
+    assert own['kind']=='REPORTED_PUBLIC_ACTIVITY'

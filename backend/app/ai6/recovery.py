@@ -141,6 +141,34 @@ _READ_TOPIC = (
      ("data", "angka", "statistik", "statistics")),
     (r"\b(?:source|citation|sumber|rujukan|citations)\b",
      ("sumber", "rujukan", "referensi", "source")),
+    # Generic location and organizational facets in English, Indonesian
+    # and Malay. Source content determines facts; these are only retrieval
+    # relevance hints, not a hard-coded answer to any QA question.
+    (r"\b(?:overseas|abroad|foreign|international|outside|"
+     r"luar\s+negeri|luar\s+negara|mancanegara)\b",
+     ("overseas", "abroad", "foreign", "international",
+      "luar negeri", "luar negara", "mancanegara")),
+    (r"\b(?:offices?|branches?|secretariats?|institutes?|"
+     r"committees?|kantor|pejabat|cabang|sekretariat|lembaga|"
+     r"jawatankuasa|panitia)\b",
+     ("office", "branch", "secretariat", "institute", "committee",
+      "kantor", "pejabat", "cabang", "sekretariat", "lembaga",
+      "jawatankuasa", "panitia")),
+    (r"\b(?:countries|country|cities|city|locations?|regions?|"
+     r"negara|kota|lokasi|wilayah|bandar|daerah)\b",
+     ("country", "countries", "city", "cities", "location", "region",
+      "negara", "kota", "lokasi", "wilayah", "bandar", "daerah")),
+    (r"\b(?:responsibilit(?:y|ies)|duties|mandates?|functions?|"
+     r"roles?|tugas|wewenang|kewenangan|kewajiban|fungsi|"
+     r"tanggungjawab|tanggung\s+jawab)\b",
+     ("responsibility", "responsibilities", "duties", "mandate",
+      "function", "role", "tugas", "bertugas", "wewenang",
+      "kewenangan", "kewajiban", "fungsi", "tanggungjawab",
+      "tanggung jawab")),
+    (r"\b(?:supervisors?|supervisory|oversight|pengawas|"
+     r"penyelia|penyeliaan|pemantau|pengawasan)\b",
+     ("supervis", "oversight", "pengawas", "penyelia",
+      "penyeliaan", "pemantau", "pengawasan", "mengawasi")),
 )
 _EXCERPT_SENTENCES = re.compile(
     r"(?<=[.!?])\s+(?=[\u201c\"'(A-Z0-9À-ÿ])")
@@ -191,6 +219,16 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
     groups = _recovery_terms(question)
     if not groups or not isinstance(sources, (list, tuple)):
         return None
+    # Most questions expose three or more facets, but short two-facet
+    # requests must not be impossible to support. One generic word alone
+    # is insufficient evidence for an excerpt.
+    minimum_facets = max(2, min(3, len(groups)))
+    # When a question specifically distinguishes international operations,
+    # do not substitute generic domestic institutional duties as evidence.
+    international_scope = re.search(
+        r"\b(?:overseas|abroad|foreign|international|outside|"
+        r"luar\s+negeri|luar\s+negara|mancanegara)\b",
+        str(question or ""), re.I)
     found = []
     seen_ids, seen_urls, seen_quotes = set(), set(), set()
     for row in sources:
@@ -214,9 +252,14 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
             low = sentence.lower()
             matching = [i for i, aliases in enumerate(groups)
                         if any(term in low for term in aliases)]
-            # Require at least TWO distinct question dimensions. Bawaslu's
-            # name alone or a generic election headline cannot qualify.
-            if len(matching) < 3:
+            # A directly read sentence must match multiple independent
+            # question facets, not just the organisation's name.
+            if len(matching) < minimum_facets:
+                continue
+            if international_scope and not any(
+                    term in low for term in (
+                        "overseas", "abroad", "foreign", "international",
+                        "luar negeri", "luar negara", "mancanegara")):
                 continue
             ranked.append((len(matching), len(sentence), sentence))
         if not ranked:

@@ -55,6 +55,21 @@ _CONCEPTS = (
      "privasi", "privacy", "perlindungan"),
     ("legal", "law", "regulation", "peraturan", "undang", "pasal",
      "hukum", "akta", "jurisdiction"),
+    ("overseas", "abroad", "foreign", "international", "outside",
+     "luar", "negeri", "mancanegara"),
+    ("office", "offices", "branches", "branch", "secretariat",
+     "institute", "institutes", "committee", "committees",
+     "kantor", "pejabat", "cabang", "sekretariat", "lembaga",
+     "jawatankuasa", "panitia"),
+    ("countries", "country", "cities", "city", "locations",
+     "location", "regions", "region", "negara", "kota",
+     "lokasi", "wilayah", "bandar", "daerah"),
+    ("responsibilities", "responsibility", "duties", "mandate",
+     "mandates", "functions", "function", "roles", "role",
+     "tugas", "bertugas", "wewenang", "kewenangan",
+     "kewajiban", "fungsi", "tanggungjawab", "tanggung", "jawab"),
+    ("supervisor", "supervisors", "supervisory", "oversight",
+     "pengawas", "penyelia", "penyeliaan", "pemantau", "mengawasi"),
 )
 _CONCEPT_SETS = [frozenset(w.lower() for w in group)
                  for group in _CONCEPTS]

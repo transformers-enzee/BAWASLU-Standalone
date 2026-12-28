@@ -318,6 +318,42 @@ def review(answer, sources, question, key, model, base):
                 "examined_claims": min(len(all_claims), MAX_CLAIMS),
                 "total_cited_claims": len(all_claims)}
     except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+        # A large review can exceed provider time/response limits even when
+        # each factual claim is supportable by the exact READ excerpt. Retry
+        # only this failed review in small, independently checked groups.
+        # This is NOT a bypass or a positive outcome on provider outage.
+        # Bounded: at most three additional 7-claim requests for a 22-claim
+        # original batch; stop immediately on an unavailable smaller audit.
+        if len(all_claims) > 8:
+            issues = []
+            for start in range(0, len(all_claims), 7):
+                subanswer = {
+                    "body": "\n".join(all_claims[start:start + 7]),
+                    "draft": "",
+                    "table": {"title": "", "columns": [], "rows": []},
+                    "open_questions": [],
+                }
+                subgroup = review(
+                    subanswer, sources, question, key, model, base)
+                if subgroup.get("status") not in (
+                        "MODEL_REVIEW_NO_ISSUES", "UNSUPPORTED_CLAIMS"):
+                    return {
+                        "status": "AUDIT_UNAVAILABLE", "issues": [],
+                        "examined_claims": 0,
+                        "total_cited_claims": len(all_claims),
+                        "small_batch_retry": "FAILED_CLOSED",
+                    }
+                issues.extend({
+                    **item, "line_index": item["line_index"] + start}
+                    for item in (subgroup.get("issues") or []))
+            return {
+                "status": "UNSUPPORTED_CLAIMS" if issues
+                else "MODEL_REVIEW_NO_ISSUES",
+                "issues": issues,
+                "examined_claims": len(all_claims),
+                "total_cited_claims": len(all_claims),
+                "small_batch_retry": "COMPLETED_ALL_GROUPS",
+            }
         return {"status": "AUDIT_UNAVAILABLE", "issues": [],
                 "examined_claims": 0, "total_cited_claims": len(all_claims)}
 

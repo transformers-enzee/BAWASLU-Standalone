@@ -172,7 +172,15 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
     # Focus the original generation on the strongest actual READ passages,
     # rather than asking the model to reason across every retrieved page
     # without a claim-to-source plan. No new or invented evidence is created.
-    focused_evidence = evidence_guidance.focus(cfg["question"], sources)
+    # Preserve the already-approved specialist primary-law paths byte-for-
+    # byte in their synthesis input; the new guidance addresses GENERAL
+    # source-grounded answering, not locked QA04/QA04B procedure behavior.
+    specialist_law = bool(
+        cfg.get("qa04_plenary_comparison")
+        or qa04_full_process.wants_full_report_process(cfg["question"]))
+    focused_evidence = (
+        [] if specialist_law
+        else evidence_guidance.focus(cfg["question"], sources))
     context = {
         "user_request": cfg["question"], "today_indonesia": cfg["today"],
         "conversation_mode": cfg["mode"],
@@ -190,11 +198,13 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "answer_revision": cfg.get("answer_revision"),
         "prior_conversation_not_independent_evidence": authorized_history,
         "sources": _evidence_packet(cfg, sources),
-        "read_passage_focus_not_independent_evidence": focused_evidence,
-        "source_grounded_answer_plan": evidence_guidance.answer_plan(
-            cfg["question"], focused_evidence),
         "approval_required": True,
     }
+    if focused_evidence:
+        context["read_passage_focus_not_independent_evidence"] = focused_evidence
+        context["source_grounded_answer_plan"] = (
+            evidence_guidance.answer_plan(
+                cfg["question"], focused_evidence))
     # If a verified dual-plenary source pair exists, provide its article
     # identifiers as research organization hints, never as a substitute for
     # the READ passages. AI5's original system prompt remains unmodified.

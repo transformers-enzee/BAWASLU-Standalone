@@ -131,6 +131,11 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
             for status in qa04_retrieval["plenary_source_groups"].values())
     cfg["ai6_qa04_retrieval"] = qa04_retrieval
     cfg["source_support_audit_required"] = synthesizer is None and search and bool(sources)
+    # Mirror AI5's read-only multi-part answer-completeness review in actual
+    # AI6 WWW synthesis. Do not run on injected offline synthesizers or on
+    # no-source turns; protected legal flows are gated inside the replica.
+    cfg["ai6_ai5_scope_review"] = bool(
+        synthesizer is None and search and sources)
     cfg["recent"] = fresh_request
     status = "CURRENT_EVIDENCE_UNAVAILABLE" if cfg["recent"] and not sources else ""
     answer = None

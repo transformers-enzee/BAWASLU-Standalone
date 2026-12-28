@@ -33,7 +33,7 @@ OFFICE = row(
     "administrative work in foreign jurisdictions. These supervisory "
     "offices also handle communications during election monitoring.")
 CITY = row(
-    "WEB-CITY", "Overseas monitoring teams have recorded their "
+    "WEB-CITY", "Overseas election monitoring teams have recorded their "
     "activities in several named cities and foreign countries. "
     "Each published geographic record describes its reporting location.")
 DUTIES = row(

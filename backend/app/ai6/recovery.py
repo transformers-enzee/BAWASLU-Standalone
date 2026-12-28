@@ -109,6 +109,7 @@ def limited_answer(question, language, cause):
 from urllib.parse import urlsplit
 
 from app.ai5 import engine
+from . import evidence_guidance
 
 
 _READ_TOPIC = (
@@ -180,10 +181,23 @@ _UNSAFE_PAGE_TEXT = re.compile(
 
 
 def _recovery_terms(question):
+    """Extract multilingual question facets without restricting recovery to Bawaslu.
+
+    Keep the older domain aliases for compatibility, but use the shared
+    topic-neutral READ-passage concepts for science, technology and other
+    general research questions. Do not double-count synonym families.
+    """
     groups = []
     for pattern, aliases in _READ_TOPIC:
         if re.search(pattern, str(question or ""), re.I):
             groups.append(aliases)
+    concepts, literal = evidence_guidance._query_groups(question)
+    for concept in concepts:
+        if not any(set(concept) & set(group) for group in groups):
+            groups.append(tuple(sorted(concept)))
+    for word in sorted(literal):
+        if len(word) >= 5 and not any(word in group for group in groups):
+            groups.append((word,))
     return groups
 
 
@@ -248,20 +262,37 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
                 or sid in seen_ids or url in seen_urls):
             continue
         ranked = []
-        for sentence in _extract_short_sentences(raw):
-            low = sentence.lower()
-            matching = [i for i, aliases in enumerate(groups)
-                        if any(term in low for term in aliases)]
-            # A directly read sentence must match multiple independent
-            # question facets, not just the organisation's name.
-            if len(matching) < minimum_facets:
+        # A real READ paragraph often distributes its subject, method and
+        # outcome across different sentences. Demanding all query facets
+        # inside one <=24-word sentence silently rejects relevant pages,
+        # then replaces the entire AI5-style answer with a generic warning.
+        # Qualify the surrounding ORIGINAL passage, but quote only a whole
+        # short sentence actually present in that passage.
+        for paragraph in re.split(r"\\n{1,}", raw[:24000]):
+            passage = " ".join(paragraph.split()).lower()
+            passage_matches = [
+                i for i, aliases in enumerate(groups)
+                if any(term in passage for term in aliases)]
+            if len(passage_matches) < minimum_facets:
                 continue
             if international_scope and not any(
-                    term in low for term in (
+                    term in passage for term in (
                         "overseas", "abroad", "foreign", "international",
                         "luar negeri", "luar negara", "mancanegara")):
                 continue
-            ranked.append((len(matching), len(sentence), sentence))
+            for sentence in _extract_short_sentences(paragraph):
+                low = sentence.lower()
+                matching = [
+                    i for i, aliases in enumerate(groups)
+                    if any(term in low for term in aliases)]
+                if not matching:
+                    continue
+                # Prefer a sentence covering several facets and a passage
+                # relevant to the CURRENT request. Neither URL nor title
+                # establishes support, and this never certifies model claims.
+                ranked.append((
+                    len(matching) * 10 + len(passage_matches),
+                    len(sentence), sentence))
         if not ranked:
             continue
         score, _len, selected = max(ranked, key=lambda x: (x[0], x[1]))

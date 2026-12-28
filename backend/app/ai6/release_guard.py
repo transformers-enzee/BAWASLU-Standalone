@@ -68,7 +68,16 @@ def _only_approved_ci_changes(source, release):
     return control_changes.issubset(RELEASE_DIFF_ALLOWLIST)
 
 
-def _release_source_from_commit():
+def _release_source_from_commit(expected_sha=""):
+    # A simulated QA push must not inherit the RELEASE_SUBJECT from an
+    # unrelated checked-out commit. Production release requests must bind
+    # the event SHA to the actual HEAD before parsing commit metadata.
+    if expected_sha:
+        actual = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True,
+            text=True, check=False)
+        if actual.returncode or actual.stdout.strip() != expected_sha:
+            return ""
     result = subprocess.run(
         ["git", "log", "-1", "--format=%B"], capture_output=True,
         text=True, check=False)
@@ -123,7 +132,7 @@ def main():
     ref = os.environ.get("GITHUB_REF", "")
     sha = os.environ.get("GITHUB_SHA", "")
     try:
-        source = (_release_source_from_commit()
+        source = (_release_source_from_commit(sha)
                   if event == "push" and ref == FEATURE else "")
         publish = authorized(
             event, ref, sha,

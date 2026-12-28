@@ -159,3 +159,21 @@ def test_pinned_source_release_rejects_unapproved_workflow_not_newer_app(monkeyp
 
     monkeypatch.setattr(gate.subprocess, "run", malicious_workflow)
     assert not gate._only_approved_ci_changes(SHA, "c" * 40)
+
+
+
+def test_release_request_cannot_inherit_another_checked_out_commit(monkeypatch):
+    class Response:
+        returncode = 0
+        def __init__(self, message):
+            self.stdout = message
+
+    def fake_git(args, **kwargs):
+        if args[:3] == ["git", "rev-parse", "HEAD"]:
+            return Response("c" * 40 + "\n")
+        return Response(
+            gate.RELEASE_SUBJECT + "\n\nAI6-STAGING-APPROVED-COMMIT: " + SHA)
+
+    monkeypatch.setattr(gate.subprocess, "run", fake_git)
+    assert gate._release_source_from_commit(SHA) == ""
+    assert gate._release_source_from_commit("c" * 40) == SHA

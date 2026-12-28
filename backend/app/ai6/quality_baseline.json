@@ -35,7 +35,7 @@
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "8ddb76db6c04e492159a35738dca45d369a26539",
     ".github/workflows/ai6-qa03-no-deploy.yml": "73fa730f4b57c513fe56bdb8abd7d3a752069b17",
-    "backend/app/ai6/release_guard.py": "b1c5f2660345df1a8d5e8a5478fc7814160f0d4a"
+    "backend/app/ai6/release_guard.py": "2894a1ebde81fbf7907026ff4189218b49b5c750"
   },
   "configuration_contract": {
     "source_mode": "WEB_ONLY",
@@ -103,7 +103,8 @@
       "Long READ public sources were reduced to three globally scored excerpts shared across unrelated cited claims, omitting support for lower-frequency claims.",
       "Citation audit previously required one readable source but did not reject other unread/nonpublic cited IDs in the same candidate.",
       "The GitHub connector lacks tag creation and manual dispatch although it can push commits; a tag-only staging release forced unnecessary local Git Bash steps.",
-      "Generic AI6 READ-passage fallback required several requested facets inside a single short sentence even when the same independently READ paragraph contained those facets across adjacent sentences; unrelated scientific topics also lacked shared concept and literal query matching."
+      "Generic AI6 READ-passage fallback required several requested facets inside a single short sentence even when the same independently READ paragraph contained those facets across adjacent sentences; unrelated scientific topics also lacked shared concept and literal query matching.",
+      "On an approved release-trigger commit, the old simulated normal-push subprocess test inherited the real release commit message while supplying a synthetic GITHUB_SHA, causing release-guard refusal and one full regression failure."
     ],
     "affected_components": [
       "AI6 source-review citation preservation and bounded source batching",
@@ -123,7 +124,8 @@
       "AI6 verification only: claim-balanced READ excerpts, explicit cited-line-to-source mapping, complete small-batch audits for long reports, and fail-closed mixed unread citations.",
       "AI6 release-only GPT commit path: exact user-approved source SHA and preconfigured GitHub secret, strict CI-only source diff, full regression and immutable image build from original approved commit.",
       "AI6-only last-resort READ passage topic matching and evidence recovery across paragraphs, retaining verbatim source provenance and original AI5 generation contract.",
-      "Release-only source checkout ensures image contents remain at exact user-approved SHA even if subsequent AI6 QA-only application commits exist on the branch; unauthorized release-control workflow edits still rejected."
+      "Release-only source checkout ensures image contents remain at exact user-approved SHA even if subsequent AI6 QA-only application commits exist on the branch; unauthorized release-control workflow edits still rejected.",
+      "AI6 CI release parser binds actual checked-out Git HEAD to event GITHUB_SHA before considering the release trailer, eliminating simulated cross-commit confusion."
     ],
     "explicitly_unchanged": [
       "AI5 engine, API, web research and saved state",
@@ -156,7 +158,8 @@
       "After fixture/lexical correction, all requested-part cross-topic tests and full regressions must pass; preserve the public READ-source 75-character minimum.",
       "Noncontiguous official report evidence, mixed public/private citation rejection, duplicate source exclusion, source-specific cited-line indexes, unchanged legal primary PDF excerpt behavior, broad backend and AI5/DANIA regression.",
       "Release-marker subject/trailer, missing/wrong approval SHA, branch ancestry, application-diff exclusion, unchanged legacy tag/DANIA branches and normal QA-only pushes.",
-      "Fail-closed external workflow edits and verify later QA-only app commits are excluded from image built from approved SHA."
+      "Fail-closed external workflow edits and verify later QA-only app commits are excluded from image built from approved SHA.",
+      "Full regression must pass when running on release-trigger commits; a synthetic GITHUB_SHA not equal to checkout HEAD must remain QA-only."
     ],
     "publish_or_deploy_authorized": false
   }

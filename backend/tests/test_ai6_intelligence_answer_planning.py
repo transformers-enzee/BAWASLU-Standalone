@@ -267,8 +267,11 @@ def test_locked_plenary_synthesis_input_does_not_gain_general_evidence_guidance(
     monkeypatch.setattr(ai5_replica, "_generate_request", generate)
     monkeypatch.setattr(verification, "review", lambda *args: {
         "status": "MODEL_REVIEW_NO_ISSUES", "issues": []})
-    cfg = config("Apa perbedaan rapat pleno hasil kajian awal dan rapat pleno "
-                 "hasil pemeriksaan menurut Perbawaslu 7 Tahun 2022?")
+    # The synthetic generator below speaks English; use an English
+    # specialist question so this test isolates input compatibility rather
+    # than testing the separate language-enforcement contract.
+    cfg = config("What is the difference between the initial review plenary "
+                 "and the later substantive plenary for Bawaslu reports?")
     cfg["qa04_plenary_comparison"] = True
     result, status = ai5_replica.synthesize(
         cfg, sources(), "READ_SOURCES_AVAILABLE", {},

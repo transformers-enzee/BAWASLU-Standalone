@@ -1,0 +1,187 @@
+"""AI6-only evidence-led generation guidance; never itself a verification pass.
+
+Rank ACTUALLY READ PUBLIC passages by the user's current question, with small
+cross-language concept groups. Do not use history prose, source titles, URLs,
+unread snippets or model-generated statements as independently verified facts.
+The frozen AI5 prompt and model configuration remain untouched.
+"""
+import re
+
+from app.ai5 import engine
+
+_WORD = re.compile(r"[A-Za-zÀ-ÿ0-9]{4,}", re.I)
+_IGNORE = frozenset({
+    "about", "after", "against", "antara", "apakah", "are", "based",
+    "because", "berdasarkan", "bagaimana", "bagi", "bukan", "dalam",
+    "dari", "dengan", "does", "explain", "give", "how", "indonesia",
+    "jelaskan", "kepada", "lebih", "main", "mereka", "oleh", "pada",
+    "please", "provide", "question", "reliable", "sebagai", "serta",
+    "some", "their", "these", "those", "untuk", "what", "when", "where",
+    "which", "with", "yang", "your", "sources", "sumber", "could",
+    "should", "berikan", "apakah", "dapat", "boleh", "dalam", "kita",
+    "kenapa", "mengapa", "bagaimanakah", "them", "through",
+})
+# Shared general research concepts; not keyed to a QA question, brand,
+# institution, city, candidate, or hard-coded expected answer.
+_CONCEPTS = (
+    ("technology", "technologies", "teknologi", "digital", "digitisasi",
+     "digitization", "sistem", "systems", "system", "aplikasi",
+     "application", "applications", "platform", "perangkat"),
+    ("detect", "detection", "monitor", "monitoring", "pantau", "pemantauan",
+     "pengawasan", "deteksi", "pengesanan", "meninjau"),
+    ("prevent", "prevention", "pencegahan", "mencegah", "mitigation",
+     "mitigasi", "pencegah", "menangkal"),
+    ("limitations", "limitation", "limitations", "challenges", "challenge",
+     "kendala", "tantangan", "halangan", "kekurangan", "kelemahan",
+     "risiko", "risk", "risk", "gangguan", "hambatan", "masalah"),
+    ("improve", "improvement", "improvements", "enhance", "evaluation",
+     "perbaikan", "peningkatan", "pengembangan", "evaluasi",
+     "penambahbaikan", "pengukuhan", "penguatan", "meningkatkan"),
+    ("election", "electoral", "elections", "pemilu", "pilkada",
+     "pemilihan", "pilihanraya", "pilihan", "voting"),
+    ("violation", "violations", "pelanggaran", "dugaan",
+     "kesalahan", "infringement"),
+    ("example", "examples", "contoh", "ilustrasi", "kasus",
+     "kes", "case", "cases", "kejadian"),
+    ("outcome", "outcomes", "results", "result", "keputusan",
+     "hasil", "putusan", "tindaklanjut", "dampak", "kesan"),
+    ("evidence", "proof", "bukti", "rekod", "records", "data",
+     "testimony", "keterangan"),
+    ("social", "media", "sosial", "siber", "cyber", "online", "daring",
+     "hoax", "hoaks", "disinformation", "disinformasi"),
+    ("access", "akses", "accessibility", "keterjangkauan",
+     "connectivity", "konektivitas", "jaringan", "internet"),
+    ("security", "cybersecurity", "keamanan", "keselamatan",
+     "privasi", "privacy", "perlindungan"),
+    ("legal", "law", "regulation", "peraturan", "undang", "pasal",
+     "hukum", "akta", "jurisdiction"),
+)
+_CONCEPT_SETS = [frozenset(w.lower() for w in group)
+                 for group in _CONCEPTS]
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-ZÀ-ÿ0-9\"“(])")
+
+
+def _tokens(text):
+    return {t.lower() for t in _WORD.findall(str(text or ""))
+            if t.lower() not in _IGNORE}
+
+
+def _query_groups(question):
+    tokens = _tokens(question)
+    groups = [group for group in _CONCEPT_SETS
+              if bool(group & tokens)]
+    literal = tokens - set().union(*groups) if groups else tokens
+    return groups, literal
+
+
+def _score(text, groups, literal):
+    lowered = _tokens(text)
+    concepts = sum(1 for group in groups if group & lowered)
+    direct = len(literal & lowered)
+    return concepts * 4 + min(direct, 6), concepts
+
+
+def _paragraph_candidates(raw):
+    """Return bounded real passages, never assemble fictitious quotations."""
+    for paragraph in re.split(r"\n+", str(raw or "")[:26000]):
+        paragraph = " ".join(paragraph.split()).strip()
+        if not paragraph:
+            continue
+        sentences = _SENTENCE_SPLIT.split(paragraph)
+        if len(sentences) == 1:
+            for offset in range(0, min(len(paragraph), 12000), 800):
+                yield paragraph[offset:offset + 1150]
+        else:
+            for i in range(len(sentences)):
+                window = " ".join(sentences[i:i + 3])
+                if 45 <= len(window) <= 1500:
+                    yield window
+
+
+def _eligible(source):
+    if not isinstance(source, dict):
+        return False
+    sid = source.get("id")
+    return (
+        isinstance(sid, str)
+        and bool(engine.SOURCE_TAG.fullmatch("[[" + sid + "]]"))
+        and str(source.get("type") or "").startswith("PUBLIC_")
+        and source.get("read_status") == "READ"
+        and not source.get("duplicate_of")
+        and isinstance(source.get("excerpt"), str)
+        and len(source["excerpt"].strip()) >= 75
+    )
+
+
+def focus(question, sources, *, max_sources=7, max_chars=1200):
+    """Prioritize exact excerpts for generation; never certify their claims.
+
+    Strict provenance: only passages already obtained through AI6's
+    authorized read boundary, with original source IDs. No new browsing.
+    Ranking is a relevance hint, not evidence-quality verification.
+    """
+    groups, literal = _query_groups(question)
+    if not groups and not literal:
+        return []
+    ranked = []
+    used = set()
+    for index, source in enumerate(sources or []):
+        if not _eligible(source):
+            continue
+        sid = source["id"]
+        url = str(source.get("resolved_url") or source.get("url") or "")
+        if (sid in used or (url and url in used)):
+            continue
+        best = None
+        for passage in _paragraph_candidates(source["excerpt"]):
+            score, concepts = _score(passage, groups, literal)
+            if score <= 0:
+                continue
+            if best is None or score > best[0]:
+                best = (score, concepts, passage)
+        if not best:
+            continue
+        score, concepts, passage = best
+        if groups and concepts == 0:
+            continue
+        ranked.append((score, source.get("type") == "PUBLIC_OFFICIAL",
+                       -index, {
+                           "id": sid,
+                           "source_role": "READ_PUBLIC_PASSAGE_NOT_A_VERIFICATION",
+                           "read_excerpt": passage[:max_chars],
+                       }))
+        used.add(sid)
+        if url:
+            used.add(url)
+    ranked.sort(key=lambda x: (-x[0], -int(x[1]), -x[2]))
+    return [item[3] for item in ranked[:max_sources]]
+
+
+def answer_plan(question, focus_rows):
+    """Small general composition contract. Only READ evidence may add facts."""
+    if not focus_rows:
+        return None
+    return {
+        "status": "GUIDANCE_NOT_INDEPENDENT_EVIDENCE",
+        "goal": "Answer the user's actual question; do not dump quotations.",
+        "composition": [
+            "Lead with a direct answer. Explain why and how the evidence "
+            "matters, including mechanisms, limitations, and implications "
+            "appropriate to the question.",
+            "Use concrete names, dated examples, and figures ONLY where "
+            "the exact cited READ passage supports them. Distinguish "
+            "allegations from proven findings and proposed features "
+            "from deployed tools.",
+            "Build short, self-contained factual statements. Cite the "
+            "supporting original source ID immediately after each "
+            "material factual statement.",
+            "When a specific requested part lacks evidence, identify "
+            "that precise gap while answering the supported parts.",
+            "Use earlier conversation turns only for context, never "
+            "as independent factual evidence. Respond in the question's "
+            "language; translate faithful explanations while retaining "
+            "original source identifiers.",
+        ],
+        "source_ids_eligible_for_focus": [row["id"] for row in focus_rows],
+        "suggested_cited_claim_lines": "6 to 12, adjusted to the question",
+    }

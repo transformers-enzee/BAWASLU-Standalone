@@ -418,3 +418,85 @@ def test_qa05_authenticated_four_turn_public_context_and_topic_switch(
     assert outputs[4]["sources"][0]["url"] == unrelated["url"]
     assert law_sources.JDIH_PDF not in str(outputs[4])
     assert "excerpt" not in outputs[3]["sources"][0]
+
+
+def test_saved_public_followup_uses_the_same_audit_and_scope_gates(
+        fixture, monkeypatch):
+    """Live chat path: search-free follow-ups must not evade verification.
+
+    The preceding publicly READ evidence is reused only for a matched
+    owner-authorized Bawaslu topic, not for an independent or fresh query.
+    """
+    client, _db_engine, users = fixture
+    cid = str(uuid.uuid4())
+    first = ("How does Bawaslu use technology to detect and prevent "
+             "election violations in Indonesia?")
+    followup = ("What are the limitations of these technologies and "
+                "how can Bawaslu improve them?")
+    unrelated = "Explain customer retention strategies in English."
+    fresh = "What are the latest election monitoring developments today?"
+    observed = []
+    research_calls = []
+
+    def research(query, *args, **kwargs):
+        research_calls.append(query)
+        return {
+            "status": "READ_SOURCES_AVAILABLE",
+            "sources": [{
+                "id": "WEB-FIXTURE-1",
+                "type": "PUBLIC_OFFICIAL", "read_status": "READ",
+                "title": "Bawaslu technology supervision",
+                "url": "https://www.bawaslu.go.id/technology-supervision",
+                "excerpt": ("Bawaslu reports use of public reporting and "
+                            "digital supervision to identify election issues."),
+            }],
+        }
+
+    def synthesize(cfg, sources, status, scope, key, model, base, *,
+                   history=()):
+        ids = [row["id"] for row in sources]
+        observed.append({
+            "question": cfg["question"],
+            "ids": ids,
+            "audit": cfg["source_support_audit_required"],
+            "scope": cfg["ai6_ai5_scope_review"],
+            "history_size": len(history),
+        })
+        return {
+            "title": "Synthetic verified-routing fixture",
+            "body": ("The official source describes digital supervision. "
+                     "[[WEB-FIXTURE-1]]" if ids else
+                     "This unrelated topic has no inherited evidence."),
+            "draft": "",
+            "table": {"title": "", "columns": [], "rows": []},
+            "open_questions": [],
+            "source_ids": ids,
+        }, "COMPLETE"
+
+    monkeypatch.setattr(chat, "needs_tools",
+                        lambda cfg, *args: cfg["question"] == first)
+    monkeypatch.setattr(chat.research, "collect_public", research)
+    monkeypatch.setattr(chat.reasoning, "synthesize", synthesize)
+    results = []
+    for prompt in (first, followup, unrelated, fresh):
+        req = question(cid=cid)
+        req["question"] = prompt
+        response = client.post("/api/ai-6/chat",
+                               headers=auth(users[0]), json=req)
+        assert response.status_code == 200, response.text
+        results.append(response.json())
+
+    assert len(research_calls) == 1
+    assert observed[0]["ids"] == ["WEB-FIXTURE-1"]
+    assert observed[1]["ids"] == ["WEB-FIXTURE-1"]
+    assert observed[1]["history_size"] >= 1
+    assert observed[1]["audit"] is True
+    assert observed[1]["scope"] is True
+    assert results[1]["research_status"] == "PRIOR_READ_SNAPSHOT"
+    assert observed[2]["ids"] == []
+    assert observed[2]["audit"] is False
+    assert observed[2]["scope"] is False
+    assert results[2]["sources"] == []
+    assert results[3]["synthesis_status"] == "CURRENT_EVIDENCE_UNAVAILABLE"
+    assert results[3]["sources"] == []
+    assert len(observed) == 3

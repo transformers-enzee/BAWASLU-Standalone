@@ -74,7 +74,11 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
         public = (researcher or research.collect_public)(
             public_query, as_of=cfg["today"], key=key, model=model, base=base)
     else:
-        old_sources = (previous or {}).get("sources", [])
+        # No-search follow-ups may reuse only the immediate, owner-authorized
+        # and topic-matched PUBLIC READ antecedent. Never supply unrelated
+        # or stale previous-turn evidence to a new/current question.
+        old_sources = ((antecedent or {}).get("sources", [])
+                       if not fresh_request else [])
         public = {"status": "PRIOR_READ_SNAPSHOT" if old_sources else "NOT_NEEDED",
                   "sources": old_sources, "read_count": len(old_sources)}
     sources = [s for s in public.get("sources", []) if isinstance(s, dict)
@@ -130,12 +134,16 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
             status == "VERIFIED_READ"
             for status in qa04_retrieval["plenary_source_groups"].values())
     cfg["ai6_qa04_retrieval"] = qa04_retrieval
-    cfg["source_support_audit_required"] = synthesizer is None and search and bool(sources)
-    # Mirror AI5's read-only multi-part answer-completeness review in actual
-    # AI6 WWW synthesis. Do not run on injected offline synthesizers or on
-    # no-source turns; protected legal flows are gated inside the replica.
+    # A no-search answer using previously READ public passages is still a
+    # factual synthesis. It needs the same independent source-content audit
+    # as a fresh WWW answer; search activity is not evidence quality.
+    cfg["source_support_audit_required"] = synthesizer is None and bool(sources)
+    # Mirror AI5's read-only multi-part completeness review even when the
+    # current turn reuses owner-authorized READ evidence without new WWW.
+    # Injected offline synthesizers and no-source turns remain excluded;
+    # protected QA04/QA04B legal flows are gated inside the replica.
     cfg["ai6_ai5_scope_review"] = bool(
-        synthesizer is None and search and sources)
+        synthesizer is None and sources)
     cfg["recent"] = fresh_request
     status = "CURRENT_EVIDENCE_UNAVAILABLE" if cfg["recent"] and not sources else ""
     answer = None

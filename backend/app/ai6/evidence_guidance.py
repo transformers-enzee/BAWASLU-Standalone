@@ -186,7 +186,10 @@ _PARTS = (
                 r"countries|cities|locations|negara|kota|lokasi|wilayah|"
                 r"bandar|di\s+mana|mana\s+saja|senaraikan|sebutkan)\b", re.I),
      re.compile(r"\b(?:countries|country|cities|city|locations?|regions?|"
-                r"negara|kota|lokasi|wilayah|bandar|daerah)\b", re.I)),
+                r"negara|kota|lokasi|wilayah|bandar|daerah|"
+                r"berkedudukan|berlokasi|bertempat|berbasis)\b|"
+                r"\b(?:Panwaslu\s+(?:LN|Luar\s+Negeri)|"
+                r"KBRI|KJRI|PPLN)\s+[A-ZÀ-Ý][A-Za-zÀ-ÿ-]+", re.I)),
     ("institutional_presence",
      re.compile(r"\b(?:offices?|branches?|institutes?|committees?|"
                 r"kantor|pejabat|cabang|sekretariat|lembaga|panitia)\b", re.I),
@@ -239,7 +242,8 @@ _INTERNATIONAL = re.compile(
 _SCOPE_SOURCE = re.compile(
     r"\b(?:overseas|abroad|foreign|international|"
     r"luar\s+negeri|luar\s+negara|mancanegara|"
-    r"countries|country|cities|city|negara|kota|bandar)\b", re.I)
+    r"countries|country|cities|city|negara|kota|bandar|"
+    r"Panwaslu\s+(?:LN|Luar\s+Negeri)|PPLN|KBRI|KJRI)\b", re.I)
 
 
 def requested_part_evidence(question, sources, *, max_parts=5,

@@ -11,6 +11,7 @@ import re
 import httpx
 
 from app.ai5 import engine
+from . import evidence_guidance
 
 MAX_CLAIMS = 22
 MAX_TOTAL_CLAIMS = 66  # Three independently audited batches maximum.
@@ -575,6 +576,31 @@ def claim_aligned_excerpt(source, cited_lines, limit=3300):
         if selected is not None:
             selected_positions.add(selected[1])
             chosen.append((selected[1], selected[2]))
+
+        # A cited English/Malay answer can faithfully paraphrase a READ
+        # Indonesian passage without sharing enough literal tokens for the
+        # ranking above to retrieve its supporting paragraph. Include a
+        # high-relevance ORIGINAL source window for the independent reviewer
+        # whenever literal alignment is weak. This never certifies a fact,
+        # changes a citation, or bypasses the reviewer.
+        best_lexical_score = ranked[0][0] if ranked else 0
+        if best_lexical_score < 6:
+            concepts, literal = evidence_guidance._query_groups(line)
+            if len(concepts) >= 2:
+                semantic = []
+                for index, original_window in windows:
+                    score, matching = evidence_guidance._score(
+                        original_window, concepts, literal)
+                    if matching >= 2:
+                        semantic.append((matching, score, index,
+                                         original_window))
+                semantic.sort(key=lambda row: (-row[0], -row[1], row[2]))
+                best = next(
+                    (entry for entry in semantic
+                     if entry[2] not in selected_positions), None)
+                if best is not None:
+                    selected_positions.add(best[2])
+                    chosen.append((best[2], best[3]))
 
     chosen.sort(key=lambda row: row[0])
     segments = []

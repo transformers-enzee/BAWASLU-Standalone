@@ -12,11 +12,11 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "164918a24a8f26729c0abb99e18c76a53442c94a",
+    "backend/app/ai6/ai5_replica.py": "9170e0edb3cc47214a095b5ca5a26c253764ca2d",
     "backend/app/ai6/chat.py": "80aeb9079152b790ff6207c33a14c8f71e43e70a",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
-    "backend/app/ai6/verification.py": "d0a603d3632ae868ba2ef0ef52c8c0db1171613b",
+    "backend/app/ai6/verification.py": "03c5adb687ad7a0afe6e60e37a7e6bfbb001848a",
     "backend/app/ai6/context.py": "8f5c5f82a24ed84a15c0ccc4476b618e42917b28",
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
     "backend/app/ai6/language.py": "6ca4e51b74727f5a15583bb00fe49590b58b145d",
@@ -31,7 +31,7 @@
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
-    "backend/app/ai6/evidence_guidance.py": "d9ac10d4328b42068d193fe6b0b96a08c4d24690",
+    "backend/app/ai6/evidence_guidance.py": "1d8c6dc1695135c40f24fbfc0da784ff3bf8bd25",
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "8ddb76db6c04e492159a35738dca45d369a26539",
     ".github/workflows/ai6-qa03-no-deploy.yml": "73fa730f4b57c513fe56bdb8abd7d3a752069b17",
@@ -210,5 +210,22 @@
     "image_policy": "No GHCR publication or Render deployment. Keep last approved live image until separate explicit approval.",
     "expected_qa": "AI6 isolated model-free tests, protected specialist and AI5/DANIA full regression; live QA required to determine whether actual responses improved.",
     "rollback": "Revert only this Phase 3 QA-only commit to 79a0ebac934b8a5f049a4a999dc344f94933a0d9 if regressions occur."
+  },
+  "answer_quality_stage_3_1": {
+    "status": "QA_ONLY_AWAITING_BROAD_CI_AND_LIVE_ANSWER_ACCEPTANCE",
+    "authorization": "User requested technical root-cause troubleshooting and further AI6 answer-quality improvements after live Phase 3 failure; no new GHCR/Render approval.",
+    "finding": "The existing claim-aligned audit passage selector relies mainly on literal overlap. For translated English/Malay claims against long Indonesian READ documents, supporting paragraphs may not reach the independent reviewer. The evidence planner also misses actual named places when official READ text uses Panwaslu LN + location rather than the generic word city/country. These are verified code gaps, not a claim that they alone explain the exact rejected live statements.",
+    "modification": "For general location evidence, accept source-text geographic organization-location constructions as unverified evidence hints. Enrich auditor with extra original READ cross-lingual concept-matched windows only when lexical alignment is weak; independent claim audit remains mandatory. Retain bounded per-stage issue counts in fallback diagnostics without exposing draft/source text.",
+    "files": [
+      "backend/app/ai6/evidence_guidance.py",
+      "backend/app/ai6/verification.py",
+      "backend/app/ai6/ai5_replica.py",
+      "backend/tests/test_ai6_phase31_claim_alignment.py",
+      "backend/app/ai6/quality_baseline.json"
+    ],
+    "baseline_commit": "3f2b1d461df1819e0bc047d1fd671dabe9fff724",
+    "publish_or_deploy_authorized": false,
+    "required_qa": "AI6 focused, full backend, original AI5/DANIA, protected law QA04/QA04B, EN/MY/ID cross-lingual, unread/private proof-exclusion and live WWW after separate image approval.",
+    "rollback": "Revert only this stage3.1 QA-only commit to 3f2b1d461df1819e0bc047d1fd671dabe9fff724 if regression fails."
   }
 }

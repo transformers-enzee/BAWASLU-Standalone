@@ -739,6 +739,32 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 "read_focus_count": len(focused_evidence),
             }
 
+    # Preserve bounded reasons for failed evidence attempts. Previously the
+    # last-resort status overwrote the initial and post-rewrite audit results,
+    # making the recurring live failure impossible to diagnose from /chat.
+    # Never expose raw drafts, passages, provider messages, or secrets.
+    safe_failure_diagnostics = {}
+    if not specialist_law:
+        observed_parts = context.get(
+            "read_evidence_for_requested_parts_not_verification") or []
+        safe_failure_diagnostics = {
+            "initial_audit_status": initial_verdict.get("status"),
+            "initial_audit_issue_count": len(
+                initial_verdict.get("issues") or []),
+            "post_correction_audit_status": verdict.get("status"),
+            "post_correction_audit_issue_count": len(
+                verdict.get("issues") or []),
+            "requested_part_evidence_count": sum(
+                x.get("evidence_status") == "READ_PASSAGE_FOUND"
+                for x in observed_parts if isinstance(x, dict)),
+            "requested_part_missing_evidence_count": sum(
+                x.get("evidence_status") == "NO_MATCHING_READ_PASSAGE"
+                for x in observed_parts if isinstance(x, dict)),
+            "evidence_rebuild_attempted": bool(
+                (cfg.get("evidence_rebuild_diagnostics") or {}).get(
+                    "attempted")),
+        }
+
     # Restrict factual claims when no verified/read source can substantiate
     # the proposed draft. Prefer existing READ official-source explanations
     # to blanket "cannot verify" boilerplate.
@@ -761,7 +787,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 "reason": verdict.get("status", "UNVERIFIED"),
                 "brain_profile": PROFILE,
                 "recovery_scope_review": fallback_scope.get("status"),
-                "independently_model_verified": False}
+                "independently_model_verified": False,
+                **safe_failure_diagnostics}
             return grounded, "COMPLETE"
         cfg["recovery_scope_rejection"] = {
             "status": "GAPS_FOUND",
@@ -776,7 +803,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 "recovery_scope_review": "GAPS_FOUND",
                 "remaining_scope_count": len(
                     fallback_scope.get("missing_requests") or []),
-                "independently_model_verified": False}
+                "independently_model_verified": False,
+                **safe_failure_diagnostics}
             return retained, "COMPLETE"
     # Generic public questions (technology, science, policy and their
     # follow-ups) previously had NO usable last-resort path: after the
@@ -802,7 +830,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                     "recovery_scope_review": "GAPS_FOUND",
                     "remaining_scope_count": len(
                         quote_scope.get("missing_requests") or []),
-                    "independently_model_verified": False}
+                    "independently_model_verified": False,
+                    **safe_failure_diagnostics}
                 return retained, "COMPLETE"
             cfg["source_verification"] = {
                 "status": "RECOVERY_SCOPE_MISMATCH",
@@ -810,6 +839,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 "brain_profile": PROFILE,
                 "recovery_scope_review": quote_scope.get("status"),
                 "independently_model_verified": False,
+                **safe_failure_diagnostics,
             }
             return recovery.limited_answer(
                 cfg["question"], language, "unverified_sources"), "COMPLETE"
@@ -824,7 +854,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             "initial_audit_status": initial_verdict.get("status"),
             "post_correction_audit_status": verdict.get("status"),
             "rebuild_diagnostics": cfg.get(
-                "evidence_rebuild_diagnostics", {"attempted": False})}
+                "evidence_rebuild_diagnostics", {"attempted": False}),
+            **safe_failure_diagnostics}
         return quoted, "COMPLETE"
     cfg["source_verification"] = {
         "status": "EVIDENCE_LIMITED",
@@ -833,6 +864,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         "initial_audit_status": initial_verdict.get("status"),
         "post_correction_audit_status": verdict.get("status"),
         "rebuild_diagnostics": cfg.get(
-            "evidence_rebuild_diagnostics", {"attempted": False})}
+            "evidence_rebuild_diagnostics", {"attempted": False}),
+        **safe_failure_diagnostics}
     return recovery.limited_answer(
         cfg["question"], language, "unverified_sources"), "COMPLETE"

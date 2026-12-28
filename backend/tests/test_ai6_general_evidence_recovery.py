@@ -68,6 +68,48 @@ def test_broad_questions_have_relevant_direct_read_passages(question, source):
     assert not verification.has_invalid_citation_marker(answer)
 
 
+
+def test_recovery_keeps_read_evidence_when_question_facets_span_sentences():
+    """The previous sentence-level gate discarded relevant READ paragraphs."""
+    passage = (
+        "An election oversight authority uses a digital reporting platform "
+        "during elections to document field observations. "
+        "Officers monitor activity with the collected reports and "
+        "manually review evidence for suspected violations."
+    )
+    page = public_source(passage=passage)
+    result = recovery.bounded_read_excerpts(Q1, [page], "English")
+    assert result is not None
+    assert result["source_ids"] == [page["id"]]
+    assert "digital reporting platform" in result["body"]
+    assert "[[WEB-DIGITAL-01]]" in result["body"]
+
+
+def test_general_science_question_recovers_public_read_paragraph():
+    """Recovery must not require the Bawaslu-specific keyword dictionary."""
+    question = ("How do earthquake sensors detect ground motion "
+                "and help researchers assess seismic risk?")
+    page = public_source(
+        passage=(
+            "Researchers use sensors and signal processing to measure "
+            "small changes in ground motion during seismic events. "
+            "Scientists review earthquake signals and compare their "
+            "measurements to assess possible risks."
+        ))
+    result = recovery.bounded_read_excerpts(question, [page], "English")
+    assert result is not None
+    assert "ground motion" in result["body"]
+
+
+def test_unrelated_read_page_still_cannot_create_factual_recovery():
+    """A read page without genuine topic support must not be promoted."""
+    question = "Explain how ocean currents influence marine ecosystems."
+    page = public_source(passage=(
+        "The museum offers guided tours of its collection each morning. "
+        "Visitors can review the opening hours and purchase tickets."
+    ))
+    assert recovery.bounded_read_excerpts(question, [page], "English") is None
+
 def test_three_dimensions_required_not_just_bawaslu_or_source_title():
     shallow = public_source(passage=(
         "Bawaslu supervises elections across the region. "

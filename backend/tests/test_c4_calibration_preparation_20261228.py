@@ -73,9 +73,9 @@ def test_the_frozen_baseline_still_matches_the_live_c4_objects():
 
 def test_the_baseline_pins_the_completed_milestone_versions():
     assert calibration.EXPECTED["prompt_version"] == "LAYER1_PROMPT_20261225_9"
-    assert calibration.EXPECTED["anchor_checks"] == "C4_ANCHOR_CHECKS_20261228_3"
+    assert calibration.EXPECTED["anchor_checks"] == "C4_ANCHOR_CHECKS_20261228_4"
     assert calibration.EXPECTED["date_checks"] == "C4_DATE_CHECKS_20261228_2"
-    assert calibration.EXPECTED["geo_checks"] == "C4_GEO_CHECKS_20261228_1"
+    assert calibration.EXPECTED["geo_checks"] == "C4_GEO_CHECKS_20261228_2"
     assert calibration.EXPECTED["resolver"] == "BAWASLU_GEO_RESOLVER_20261225_1"
 
 

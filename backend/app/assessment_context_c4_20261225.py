@@ -95,7 +95,7 @@ ANCHOR_VOCABULARY = "C4_EVENT_ANCHOR_20261225_1"
 # The deterministic anchor checks are versioned apart from the vocabulary: a cue or negation
 # change alters what validation accepts without touching the prompt, the schema or the
 # classes, so every run has to record which checks produced its result.
-ANCHOR_CHECKS_VERSION = "C4_ANCHOR_CHECKS_20261228_3"
+ANCHOR_CHECKS_VERSION = "C4_ANCHOR_CHECKS_20261228_4"
 # The deterministic date checks are versioned the same way, and for the same reason: what a
 # date row can represent is a validation decision, not a schema or prompt one, so a run made
 # before the weekday correction keeps its own version and its own recorded result.
@@ -103,7 +103,7 @@ DATE_CHECKS_VERSION = "C4_DATE_CHECKS_20261228_2"
 # The geographic evidence checks are versioned the same way and for the same reason: they
 # change what a run reports about a role, never the role itself, so a run made before them
 # keeps its own version and its own recorded findings.
-GEO_CHECKS_VERSION = "C4_GEO_CHECKS_20261228_1"
+GEO_CHECKS_VERSION = "C4_GEO_CHECKS_20261228_2"
 
 # --- the anchor vocabulary ------------------------------------------------------------
 
@@ -195,6 +195,18 @@ SCOPE_GATED_CUES = CONDUCT_VERBS + ("suap", "korupsi")
 TOPIC_CUES = ("seminar", "pelatihan", "bimtek", "sosialisasi", "pendalaman materi", "diskusi",
               "workshop", "lokakarya", "kuliah", "indeks")
 TOPIC_GATED_CUES = ("suap", "korupsi")
+# Physical conduct reported as an event. The nouns and verbs above name conduct in the
+# abstract; these name something that happened to a place, so they are accepted only when the
+# same clause names a physical venue - "menyerang kebijakan pemilu" is criticism, "menyerbu
+# kantor Bawaslu" is conduct. Electoral or BAWASLU scope is still required, a clause that
+# frames the act as a topic does not report it, and a clause that frames it as hypothetical
+# ("akan menyerbu", "jika massa menyerbu") does not report it either.
+PHYSICAL_CONDUCT_VERBS = ("menyerbu", "menyerang", "menggempur")
+PHYSICAL_VENUE_CUES = ("kantor", "gedung", "markas", "posko", "sekretariat", "tps",
+                       "tempat pemungutan suara", "arena", "panggung", "lokasi")
+HYPOTHETICAL_CUES = frozenset(("akan", "berpotensi", "potensi", "potensial", "direncanakan",
+                               "rencana", "diusulkan", "usulan", "jika", "apabila", "bila",
+                               "kalau", "seandainya", "andaikan", "misalnya", "seolah"))
 ELECTORAL_SCOPE_CUES = tuple(sorted(ELECTION_WORDS)) + (
     "pemilu", "pemilihan", "pilkada", "pilpres", "pileg", "tahapan", "kampanye",
     "pemungutan suara", "penghitungan suara", "perhitungan suara", "rekapitulasi",
@@ -463,6 +475,34 @@ def _conduct_cue(text):
     return ""
 
 
+def _physical_conduct_cue(text):
+    """The first reported physical-conduct verb in a text, or "".
+
+    Reported, not proposed and not merely discussed: the clause must carry electoral or
+    BAWASLU scope and name a physical venue, the verb must appear whole, and neither a negator
+    nor a hypothetical marker may stand immediately before it. The window is the same six
+    tokens the negation rule uses, so a "jika" or an "akan" in another statement never reaches
+    this verb.
+    """
+    if not _has(text, ELECTORAL_SCOPE_CUES):
+        return ""
+    for clause in _clauses(text):
+        if not _has(clause, PHYSICAL_VENUE_CUES) or _has(clause, TOPIC_CUES):
+            continue
+        tokens = re.findall(r"[^\W_]+", clause)
+        for cue in PHYSICAL_CONDUCT_VERBS:
+            index = _find_words(tokens, _plain(cue).split())
+            if index < 0:
+                continue
+            window = tokens[max(0, index - 6):index]
+            if _negated(window):
+                continue
+            if any(token in HYPOTHETICAL_CUES for token in window):
+                continue
+            return cue
+    return ""
+
+
 def _sentence_containing(quote, value):
     """The sentence of a quote that carries the value, so a long quote is not judged whole."""
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", quote):
@@ -492,7 +532,7 @@ def is_generic_reference(value):
 
 # --- row validators -----------------------------------------------------------------------
 
-def _location_row(row, source):
+def _location_row(row, source, diagnostics=None):
     if not isinstance(row, dict):
         raise ValueError("location row must be an object")
     unexpected = sorted(set(row) - {"mention", "quote", "role", "province"})
@@ -506,8 +546,17 @@ def _location_row(row, source):
     if role not in ROLE_ORDER:
         raise ValueError("unknown geographic role: %r" % (role,))
     province = row.get("province") or ""
-    if not isinstance(province, str) or (province and province not in quote):
-        raise ValueError("province must be empty or a verbatim part of its quote")
+    if not isinstance(province, str):
+        raise ValueError("province must be a string")
+    if province and province not in quote:
+        # The mention and its role stand on their own evidence; only the province claim does
+        # not. Dropping the claim keeps a supported place - and lets the resolver attribute
+        # the province with its own provenance - instead of discarding the whole row.
+        _diag(diagnostics, "C4_PROVINCE_UNSUPPORTED", "locations",
+              "province %r is not a verbatim part of its quote; the claim is dropped and "
+              "the mention and role are kept" % province,
+              mention=mention, province=province)
+        province = ""
     return {"mention": mention, "quote": quote, "role": role, "province": province}
 
 
@@ -658,11 +707,11 @@ def anchor_checks(anchor, activities):
     add("NOT_A_COMMUNICATION_ACTIVITY", FAIL if cue else PASS,
         ("the anchor value names the reporting act: %r" % cue) if cue else "")
     if anchor_class == ALLEGED_CONDUCT:
-        declared = _conduct_cue(value)
+        declared = _conduct_cue(value) or _physical_conduct_cue(value)
         if declared:
             add("CLASS_SUPPORTED_BY_EVIDENCE", PASS, "cue %r in the anchor value" % declared)
         else:
-            quote_cue = _conduct_cue(quote)
+            quote_cue = _conduct_cue(quote) or _physical_conduct_cue(quote)
             add("CLASS_SUPPORTED_BY_EVIDENCE", WARN if quote_cue else FAIL,
                 ("class cue %r appears only in the quote" % quote_cue) if quote_cue
                 else "no %s cue in the anchor value or its quote" % anchor_class)
@@ -940,7 +989,8 @@ def validate_context_c4(raw_context, source, tolerant=True, diagnostics=None):
         return kept
 
     locations = keep("locations", raw_context.get("locations"), MAX_LOCATIONS,
-                     _location_row, "C4_LOCATION_REJECTED")
+                     lambda row, source: _location_row(row, source, diagnostics),
+                     "C4_LOCATION_REJECTED")
     activities = keep("activities", raw_context.get("activities"), MAX_ACTIVITIES,
                       _activity_row, "C4_ACTIVITY_REJECTED")
     dates = keep("dates", raw_context.get("dates"), MAX_DATES,

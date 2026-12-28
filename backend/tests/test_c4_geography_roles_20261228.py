@@ -32,7 +32,7 @@ FROZEN_V5_079 = Path("/data/uploads/v5-review/v5_frozen_V5-079.json")
 
 SUMMARY = {"summary_en": "Synthetic fixture summary.",
            "summary_id": "Ringkasan fixture sintetis."}
-GEO_VERSION = "C4_GEO_CHECKS_20261228_1"
+GEO_VERSION = "C4_GEO_CHECKS_20261228_2"
 
 
 def load(path):
@@ -81,7 +81,10 @@ def test_the_fixture_set_is_marked_synthetic_and_complete():
     document = load(ROLES)
     assert document["evidence_status"] == "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE"
     assert document["contract"] == "PHASE1_CONTEXT_20261225_C4"
-    assert document["geo_checks"] == GEO_VERSION
+    # The fixture was authored under the earlier geographic checks. ``GEO_CHECKS_20261228_2``
+    # changed only how an unsupported province claim is handled, never a role check, so the
+    # fixture's expectations still hold and its own recorded version is left as written.
+    assert document["geo_checks"] == "C4_GEO_CHECKS_20261228_1"
     assert len(document["cases"]) == 12
     assert len({case["key"] for case in document["cases"]}) == 12
     assert document["note"].strip()

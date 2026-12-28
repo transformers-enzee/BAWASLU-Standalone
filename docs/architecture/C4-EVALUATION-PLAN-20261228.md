@@ -221,3 +221,15 @@ waits for approval.
   stopped;
 * a result that suggests the reference itself is wrong: stop scoring and put the post back to
   the developer rather than adjusting the reference to fit the model.
+
+## After Batch 1 — deterministic corrections (2026-12-28)
+
+The batch completed at 17 of 21 comparable fields. Four deterministic problems - a missing
+physical-conduct cue, a screening fold that turned an undecided question into `NONE`, an
+order-sensitive date comparison and a location row dropped for an unsupported province - were
+corrected offline under `C4_ANCHOR_CHECKS_20261228_4`, `C4_SCREENING_DERIVATION_20261228_1`,
+`C4_COMPARISON_20261228_3` and `C4_GEO_CHECKS_20261228_2`. An offline replay of the stored
+answers, with no provider request, scores the same 21 comparable fields at 20 of 21; the one
+remaining miss is a model error. Details, the replay table and what stays open:
+`C4-DETERMINISTIC-CORRECTIONS-20261228.md`. The batch's own paid records and its 17/21 result
+are unchanged.

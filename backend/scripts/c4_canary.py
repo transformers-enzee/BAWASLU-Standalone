@@ -8,9 +8,10 @@ Prepares - and only with an explicit authorisation flag sends - exactly one C4 r
     prompt             LAYER1_PROMPT_20261225_9
     resolver           BAWASLU_GEO_RESOLVER_20261225_1
     anchor vocabulary  C4_EVENT_ANCHOR_20261225_1
-    anchor checks      C4_ANCHOR_CHECKS_20261228_3
+    anchor checks      C4_ANCHOR_CHECKS_20261228_4
     date checks        C4_DATE_CHECKS_20261228_2
-    comparison         C4_COMPARISON_20261228_2
+    comparison         C4_COMPARISON_20261228_3
+    screening fold     C4_SCREENING_DERIVATION_20261228_1
     schema             STRICT_JSON_SCHEMA (enforced by the provider, never degraded)
     requests           1  (max_attempts=1: no repair re-ask, no seed retry, no mode fallback)
     phase 2            disabled
@@ -65,9 +66,9 @@ EXPECTED = {"contract": "LAYER1_20261225_COMPACT_5",
             "wire_contract": "PHASE1_CONTEXT_20261225_C4",
             "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
             "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
-            "anchor_checks": "C4_ANCHOR_CHECKS_20261228_3",
+            "anchor_checks": "C4_ANCHOR_CHECKS_20261228_4",
             "date_checks": "C4_DATE_CHECKS_20261228_2",
-            "geo_checks": "C4_GEO_CHECKS_20261228_1"}
+            "geo_checks": "C4_GEO_CHECKS_20261228_2"}
 
 
 def _load(path=None):
@@ -216,6 +217,8 @@ def _log_durable(record, reserved, version=None):
                       "date_checks_version": EXPECTED["date_checks"],
                       "geo_checks_version": EXPECTED["geo_checks"],
                       "comparison_version": record.get("comparison_version"),
+                      "screening_derivation_version":
+                          record.get("screening_derivation_version"),
                       "score": (record.get("report") or {}).get("score"),
                       "diagnostics": record.get("diagnostics") or [],
                       "quality": record.get("report") or {}}}
@@ -237,14 +240,10 @@ def _actual(result):
     geography = context.get("geography") or {}
     anchor = context.get("event_anchor") or {}
     assessment = result.get("assessment") or {}
-    screening = assessment.get("screening") or {}
-    possible = assessment.get("possible_types") or []
-    if possible:
-        violation = "POSSIBLE"
-    elif any(value == "NEEDS_CONTEXT" for value in screening.values()):
-        violation = "NEEDS_CONTEXT"
-    else:
-        violation = "NONE"
+    from app import c4_screening_derivation_20261228 as screening_derivation
+    derivation = screening_derivation.derive(assessment.get("screening"),
+                                             assessment.get("possible_types"),
+                                             assessment.get("relevance"))
     return {"provinces": [row.get("province_code") for row in geography.get("provinces") or []],
             "basis": {row.get("province_code"): row.get("basis")
                       for row in geography.get("provinces") or []},
@@ -255,7 +254,8 @@ def _actual(result):
             "anchor_value": anchor.get("value"),
             "unknown": not (geography.get("provinces") or []),
             "relevance": (assessment.get("relevance") or {}).get("relevance"),
-            "violation": violation,
+            "violation": derivation["status"],
+            "violation_derivation": derivation,
             "dates": [{"value": row.get("value"), "kind": row.get("kind")}
                       for row in context.get("dates") or []],
             "incident_dates": [row.get("iso") for row in context.get("incident_dates") or []],
@@ -296,7 +296,11 @@ def _compare(expected, actual):
         check("unknown_outcome", actual.get("unknown"))
     check("relevance", actual.get("relevance"))
     check("violation_screening", actual.get("violation"))
-    check("dates", actual.get("dates"))
+    if "dates" in expected:
+        checks.append(comparison.compare_dates(expected["dates"], actual.get("dates")))
+    else:
+        checks.append({"field": "dates", "status": comparison.NO_GROUND_TRUTH,
+                       "actual": actual.get("dates")})
     return checks
 
 
@@ -304,6 +308,12 @@ def comparison_version():
     """The comparison definition this script scores under, recorded with every result."""
     from app import c4_comparison_20261228 as comparison
     return comparison.COMPARISON_VERSION
+
+
+def screening_derivation_version():
+    """The fold from screening states to POSSIBLE / NEEDS_CONTEXT / NONE."""
+    from app import c4_screening_derivation_20261228 as screening_derivation
+    return screening_derivation.DERIVATION_VERSION
 
 
 def _score(checks):
@@ -380,6 +390,7 @@ def _report(expected, out, actual):
     checks = _compare(expected, actual)
     return {
         "comparison_version": comparison_version(),
+        "screening_derivation_version": screening_derivation_version(),
         "views": _views(checks),
         "comparison": checks,
         "score": _score(checks),
@@ -437,7 +448,8 @@ def _run(prepared, db):
               "anchor_checks_version": EXPECTED["anchor_checks"],
               "date_checks_version": EXPECTED["date_checks"],
               "geo_checks_version": EXPECTED["geo_checks"],
-              "comparison_version": comparison_version()}
+              "comparison_version": comparison_version(),
+              "screening_derivation_version": screening_derivation_version()}
     result = out.get("result") or {}
     record["phase2_plan"] = result.get("phase2_plan")
     record["phase2_enabled"] = result.get("phase2_enabled")

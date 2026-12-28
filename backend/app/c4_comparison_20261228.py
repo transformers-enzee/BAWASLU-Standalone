@@ -25,12 +25,26 @@ structured reference was a guaranteed ``MISMATCH`` - a measurement artefact, not
   ``NOT_COMPARABLE`` as well. No MATCH is ever awarded for missing information, and no
   field-level value is ever invented from the boolean.
 
+A second field needed its own comparison. ``dates`` is a collection, and the earlier comparison
+serialised the two lists, so the same entries in a different order were a guaranteed
+``MISMATCH``. ``C4_COMPARISON_20261228_3`` compares the collection as a multiset of
+``(value, kind)`` pairs:
+
+* order never decides the verdict;
+* multiplicity is preserved, so a date reported twice is not equal to the same date reported
+  once;
+* the kind is part of the key, so the same value classified differently is a mismatch;
+* values are compared as written (case and spacing normalised only), so two different dates
+  are never equal because their years match, and no partial or unknown date is turned into a
+  known one.
+
 The comparison's own version travels with every result it produces, so a row scored under the
 earlier definition keeps its own numbers. The preserved V5-079 canary row - 4 match, 4 mismatch,
 one ``unknown_outcome`` artefact - is historical and is not rescored by this module.
 """
+from collections import Counter
 
-COMPARISON_VERSION = "C4_COMPARISON_20261228_2"
+COMPARISON_VERSION = "C4_COMPARISON_20261228_3"
 
 MATCH = "MATCH"
 MISMATCH = "MISMATCH"
@@ -94,6 +108,36 @@ def compare_unknown_outcome(expected, actual):
     row["status"] = NOT_COMPARABLE
     row["reason"] = ("the reference's unknown_outcome is neither a boolean nor a "
                      "{provinces, fields} object")
+    return row
+
+
+def _date_key(row):
+    """One date entry's comparison key: its written value and its kind, nothing derived."""
+    value = " ".join(str((row or {}).get("value") or "").casefold().split())
+    kind = str((row or {}).get("kind") or "").upper()
+    return value, kind
+
+
+def compare_dates(expected, actual):
+    """One comparison row for ``dates``: an order-independent multiset of (value, kind).
+
+    Entries are compared as written. A different kind for the same value is a mismatch, a
+    duplicated entry is not equal to a single one, and nothing is normalised beyond case and
+    spacing - a partial date is never read as a fuller one.
+    """
+    left = Counter(_date_key(row) for row in (expected or []))
+    right = Counter(_date_key(row) for row in (actual or []))
+    row = {"field": "dates", "comparison_version": COMPARISON_VERSION,
+           "expected": expected, "actual": actual}
+    if left == right:
+        row.update(status=MATCH, reason="the same date values and kinds, in any order")
+        return row
+    row.update(status=MISMATCH,
+               missing=[{"value": value, "kind": kind}
+                        for value, kind in sorted((left - right).elements())],
+               unexpected=[{"value": value, "kind": kind}
+                           for value, kind in sorted((right - left).elements())],
+               reason="date entries differ by value or kind, or by how often they occur")
     return row
 
 

@@ -327,7 +327,13 @@ test('all-candidate sentiment deduplicates shared source identities and follows 
  await expect(dash.getByTestId('candidate-trend-prototype')).not.toContainText('Blank dates: no classified posts');
  await expect(dash.getByLabel('Select candidate for sentiment trend')).toHaveCount(1);
  const bars=dash.getByTestId('candidate-trend-chart');
- await expect(bars.getByTestId('candidate-net-zero').first()).toBeVisible();
+ // Aggregated candidate evidence is balanced across the full reporting period.
+ // Calendar weeks may split the positive and negative source dates, so a zero
+ // *weekly bar* is not guaranteed even when the overall net sentiment is zero.
+ await expect(dash.getByTestId('candidate-sentiment-summary-net')).toHaveText('0.0%');
+ await expect(dash.getByTestId('candidate-sentiment-summary-positive')).toHaveText('33.3%');
+ await expect(dash.getByTestId('candidate-sentiment-summary-neutral')).toHaveText('33.3%');
+ await expect(dash.getByTestId('candidate-sentiment-summary-negative')).toHaveText('33.3%');
  // Shared source contributes once, not once per candidate.
  await expect(dash.getByTestId('candidate-sentiment-period-details')).toContainText('Net sentiment');
  await dash.getByLabel('Reporting period').selectOption('7');

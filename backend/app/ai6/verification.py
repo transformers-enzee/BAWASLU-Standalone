@@ -15,6 +15,8 @@ from app.ai5 import engine
 MAX_CLAIMS = 22
 MAX_TOTAL_CLAIMS = 66  # Three independently audited batches maximum.
 MAX_SOURCES = 20
+# Preserve entire short cited paragraphs; never erase a trailing citation.
+MAX_CITED_LINE_CHARS = 4000
 
 # The inherited AI5 sanitizer deliberately emits this visible token when
 # a model invents a citation identifier. AI6 must treat that as evidence
@@ -182,7 +184,7 @@ def claims_to_check(answer):
         for line in section.splitlines():
             line = line.strip()
             if engine.SOURCE_TAG.search(line) and line not in lines:
-                lines.append(line[:850])
+                lines.append(line)
     return lines
 
 
@@ -195,7 +197,10 @@ def review(answer, sources, question, key, model, base):
     # Never call a 22-line partial audit a verified answer. Audit every
     # cited line in bounded, independent batches, using the SAME READ
     # passages and returning absolute indexes for safe targeted deletion.
-    if len(all_claims) > MAX_TOTAL_CLAIMS:
+    if len(all_claims) > MAX_TOTAL_CLAIMS or any(
+            len(line) > MAX_CITED_LINE_CHARS for line in all_claims):
+        # A long cited paragraph cannot be partially checked safely.
+        # Ask synthesis to split it into shorter atomic cited statements.
         return {"status": "AUDIT_LIMIT_EXCEEDED", "issues": [],
                 "examined_claims": 0, "total_cited_claims": len(all_claims)}
     if len(all_claims) > MAX_CLAIMS:
@@ -220,6 +225,49 @@ def review(answer, sources, question, key, model, base):
     cited = set()
     for line in all_claims[:MAX_CLAIMS]:
         cited.update(engine.SOURCE_TAG.findall(line))
+    if len(cited) > MAX_SOURCES:
+        # Previously the first 20 READ pages were sent and the remaining
+        # CITED pages silently omitted: the reviewer then rejected sound
+        # claims for lack of the very passage they cited. Partition by
+        # actual cited-ID coverage, keeping all claims and absolute indexes.
+        batches = []
+        start, current_ids = 0, set()
+        for i, line in enumerate(all_claims):
+            line_ids = set(engine.SOURCE_TAG.findall(line))
+            if len(line_ids) > MAX_SOURCES:
+                return {"status": "AUDIT_LIMIT_EXCEEDED", "issues": [],
+                        "examined_claims": 0,
+                        "total_cited_claims": len(all_claims)}
+            if current_ids and len(current_ids | line_ids) > MAX_SOURCES:
+                batches.append((start, all_claims[start:i]))
+                start, current_ids = i, set()
+            current_ids.update(line_ids)
+        if start < len(all_claims):
+            batches.append((start, all_claims[start:]))
+        issues = []
+        for start, lines in batches:
+            subanswer = {
+                "body": "\n".join(lines), "draft": "",
+                "table": {"title": "", "columns": [], "rows": []},
+                "open_questions": [],
+            }
+            report = review(subanswer, sources, question, key, model, base)
+            if report.get("status") not in (
+                    "MODEL_REVIEW_NO_ISSUES", "UNSUPPORTED_CLAIMS"):
+                return {
+                    **report, "total_cited_claims": len(all_claims),
+                    "reviewed_source_batches": len(batches),
+                }
+            issues.extend({
+                **issue, "line_index": issue["line_index"] + start}
+                for issue in report.get("issues", []))
+        return {
+            "status": "UNSUPPORTED_CLAIMS" if issues
+            else "MODEL_REVIEW_NO_ISSUES",
+            "issues": issues, "examined_claims": len(all_claims),
+            "total_cited_claims": len(all_claims),
+            "reviewed_source_batches": len(batches),
+        }
     read = [s for s in sources
             if isinstance(s, dict)
             and s.get("id") in cited

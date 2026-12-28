@@ -15,6 +15,7 @@ The versions a run records and caches under are fixed and named:
     prompt          LAYER1_PROMPT_20261225_8
     resolver        BAWASLU_GEO_RESOLVER_20261225_1
     anchor classes  C4_EVENT_ANCHOR_20261225_1
+    date checks     C4_DATE_CHECKS_20261228_1
 
 :func:`preflight` reads back the objects a request would actually use - the schema's
 contract enum and anchor vocabulary, the assembled prompt and the resolver version - and
@@ -31,7 +32,8 @@ from . import ai_provider_config
 from .assessment_context_c4_20261225 import (
     ANCHOR_CHECKS_VERSION, ANCHOR_VOCABULARY, ANCHORABLE_CLASSES, ANCHOR_NOTE,
     ANCHOR_STATUSES, COMPACT_CONTRACT,
-    DATE_KINDS, DATE_NOTE, PROVINCE_NOTE, PROMPT_VERSION, ROLE_NOTE, WIRE_CONTRACT,
+    DATE_CHECKS_VERSION, DATE_KINDS, DATE_NOTE, PROVINCE_NOTE, PROMPT_VERSION, ROLE_NOTE,
+    WIRE_CONTRACT,
     identifiers as context_identifiers, strict_wire_schema, system_prompt as context_prompt,
     validate_phase1_c4, wire_schema,
 )
@@ -58,6 +60,7 @@ EXPECTED_WIRE = "PHASE1_CONTEXT_20261225_C4"
 EXPECTED_RESOLVER = "BAWASLU_GEO_RESOLVER_20261225_1"
 EXPECTED_ANCHOR_VOCABULARY = "C4_EVENT_ANCHOR_20261225_1"
 EXPECTED_ANCHOR_CHECKS = "C4_ANCHOR_CHECKS_20261228_2"
+EXPECTED_DATE_CHECKS = "C4_DATE_CHECKS_20261228_1"
 
 # The compact system prompt names ``incident_date``, which C4 replaces with a typed
 # ``dates`` list and a typed anchor. The wording is swapped rather than duplicated so the
@@ -334,6 +337,7 @@ def preflight():
               "wire_contract": WIRE_CONTRACT, "resolver": RESOLVER_VERSION,
               "aliases": ALIAS_VERSION, "anchor_vocabulary": ANCHOR_VOCABULARY,
               "anchor_checks": ANCHOR_CHECKS_VERSION,
+              "date_checks": DATE_CHECKS_VERSION,
               "schema_contract": list(contract_enum),
               "strict_schema_contract": list(strict_enum),
               "schema_anchor_classes": sorted(anchor_enum),
@@ -363,6 +367,8 @@ def preflight():
         problems.append("anchor vocabulary %s" % loaded["anchor_vocabulary"])
     if loaded["anchor_checks"] != EXPECTED_ANCHOR_CHECKS:
         problems.append("anchor checks %s" % loaded["anchor_checks"])
+    if loaded["date_checks"] != EXPECTED_DATE_CHECKS:
+        problems.append("date checks %s" % loaded["date_checks"])
     if loaded["schema_contract"] != [EXPECTED_WIRE]:
         problems.append("schema enum %s" % ",".join(loaded["schema_contract"]))
     if loaded["strict_schema_contract"] != [EXPECTED_WIRE]:

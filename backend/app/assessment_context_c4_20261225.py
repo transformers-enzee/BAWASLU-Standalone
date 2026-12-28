@@ -29,6 +29,15 @@ What C4 changes, and only this:
   statement from an electoral event, a hearing and a publication. A date quoted from a
   statement, a hearing or a bare election reference is never an INCIDENT_DATE: the row is
   kept and its kind is demoted with a diagnostic.
+* **A weekday is a date reference.** A source that writes ``Rabu, 20 Maret 2024`` states a
+  weekday and a calendar date; a source that writes ``Selasa`` states a weekday alone. C4's
+  own parser keeps the stated weekday beside the calendar date, and a weekday alone gets
+  precision ``WEEKDAY`` with no date invented for it. A weekday that contradicts its own
+  date is reported (``C4_DATE_WEEKDAY_MISMATCH``), never repaired. C3's
+  ``parse_source_date`` is untouched and is what reads the calendar portion. No date kind is
+  ever rewritten so a form fits the canonical shape: an unsupported row keeps the kind the
+  answer gave it and is reported, and only a supported calendar date reaches
+  ``incident_dates``.
 * **A proposed action is not an incident.** With a PROPOSED_ELECTORAL_ACTION anchor, an
   INCIDENT_LOCATION row is demoted to AFFECTED_LOCATION and an INCIDENT_DATE to OTHER_DATE,
   both with diagnostics. The place and the date are preserved; neither claims the action
@@ -43,6 +52,7 @@ Phase 2 stays disabled: the result carries no plan and no permission.
 import copy
 import re
 import unicodedata
+from datetime import date
 
 from .assessment_context_c3_20261225 import (
     MAX_ACTIVITIES, MAX_DATES, MAX_LOCATIONS, PROVINCE_NOTE, ROLE_NOTE, ROLE_ORDER,
@@ -65,6 +75,10 @@ ANCHOR_VOCABULARY = "C4_EVENT_ANCHOR_20261225_1"
 # change alters what validation accepts without touching the prompt, the schema or the
 # classes, so every run has to record which checks produced its result.
 ANCHOR_CHECKS_VERSION = "C4_ANCHOR_CHECKS_20261228_2"
+# The deterministic date checks are versioned the same way, and for the same reason: what a
+# date row can represent is a validation decision, not a schema or prompt one, so a run made
+# before the weekday correction keeps its own version and its own recorded result.
+DATE_CHECKS_VERSION = "C4_DATE_CHECKS_20261228_1"
 
 # --- the anchor vocabulary ------------------------------------------------------------
 
@@ -88,6 +102,23 @@ ANCHOR_STATUSES = (ANCHORED, NO_QUALIFYING, UNRESOLVED)
 # C3's five kinds plus STATEMENT_DATE, so a press conference is never an electoral event.
 DATE_KINDS = ("INCIDENT_DATE", "EVENT_DATE", "STATEMENT_DATE", "HEARING_DATE",
               "PUBLICATION_DATE", "OTHER_DATE")
+
+# --- the date vocabulary ---------------------------------------------------------------
+
+# How precisely a source-verbatim date is resolved. WEEKDAY is a weekday the source states
+# without its calendar date: it is a date reference, and it is never expanded into a day.
+DATE_PRECISIONS = ("DAY", "MONTH", "YEAR", "WEEKDAY")
+WEEKDAYS = {"senin": "MONDAY", "selasa": "TUESDAY", "rabu": "WEDNESDAY",
+            "kamis": "THURSDAY", "jumat": "FRIDAY", "jum'at": "FRIDAY",
+            "sabtu": "SATURDAY", "minggu": "SUNDAY", "ahad": "SUNDAY",
+            "monday": "MONDAY", "tuesday": "TUESDAY", "wednesday": "WEDNESDAY",
+            "thursday": "THURSDAY", "friday": "FRIDAY", "saturday": "SATURDAY",
+            "sunday": "SUNDAY"}
+# ``minggu`` alone is the ordinary word for "week", so it is accepted only as a prefix; a
+# weekday-only reference that reads as a common noun would be a false date.
+WEEKDAY_ONLY_EXCLUDED = frozenset(("minggu",))
+WEEKDAY_ORDER = ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY",
+                 "SUNDAY")
 
 # --- deterministic cue lists ------------------------------------------------------------
 
@@ -206,7 +237,7 @@ def identifiers():
     return {"contract": COMPACT_CONTRACT, "wire_contract": WIRE_CONTRACT,
             "prompt_version": PROMPT_VERSION, "resolver": RESOLVER_VERSION,
             "aliases": ALIAS_VERSION, "anchor_vocabulary": ANCHOR_VOCABULARY,
-            "anchor_checks": ANCHOR_CHECKS_VERSION}
+            "anchor_checks": ANCHOR_CHECKS_VERSION, "date_checks": DATE_CHECKS_VERSION}
 
 
 def system_prompt(base=""):
@@ -403,7 +434,49 @@ def _activity_row(row, source):
             "activity_quote": detail}
 
 
-def _date_row(row, source):
+def _split_weekday(text):
+    """(weekday, remainder) for a weekday-prefixed value, (weekday, None) for a weekday alone.
+
+    ``Rabu, 20 Maret 2024`` is a weekday and a date; ``Selasa`` is a weekday and nothing
+    else. An unrecognised first word is not a weekday, so the whole text is the remainder.
+    """
+    match = re.fullmatch(r"([A-Za-z']+)[,]?\s+(.+)", text)
+    if match and match[1].casefold() in WEEKDAYS:
+        return WEEKDAYS[match[1].casefold()], match[2]
+    key = text.casefold()
+    if key in WEEKDAYS and key not in WEEKDAY_ONLY_EXCLUDED:
+        return WEEKDAYS[key], None
+    return "", text
+
+
+def parse_c4_date(value, quote):
+    """A source-verbatim date -> canonical fields, or None. Never invents a day.
+
+    The calendar portion is C3's own parser, unchanged, so a form C3 reads is read here
+    identically. This wrapper adds what C3 has no field for: an explicitly stated weekday,
+    kept beside the calendar date, and a weekday-only reference, which has no calendar date
+    at all. A weekday that contradicts its own date is recorded as inconsistent rather than
+    repaired, because the source is what disagrees.
+    """
+    text = str(value or "").strip()
+    if not text or not isinstance(quote, str) or text not in quote:
+        return None
+    weekday, rest = _split_weekday(text)
+    if rest is None:
+        return {"iso": "", "precision": "WEEKDAY", "weekday": weekday}
+    parsed = parse_source_date(rest, quote)
+    if parsed is None:
+        return None
+    out = dict(parsed)
+    if weekday:
+        out["weekday"] = weekday
+        if out["precision"] == "DAY":
+            out["weekday_consistent"] = (
+                WEEKDAY_ORDER[date.fromisoformat(out["iso"]).weekday()] == weekday)
+    return out
+
+
+def _date_row(row, source, diagnostics=None):
     if not isinstance(row, dict):
         raise ValueError("date row must be an object")
     unexpected = sorted(set(row) - {"value", "quote", "kind"})
@@ -416,10 +489,17 @@ def _date_row(row, source):
     kind = row.get("kind")
     if kind not in DATE_KINDS:
         raise ValueError("unknown date kind: %r" % (kind,))
-    parsed = parse_source_date(value, quote)
+    parsed = parse_c4_date(value, quote)
     if parsed is None:
-        raise ValueError("date value is not a day, a month with a year, or a year: %r" % (value,))
-    return {"value": value, "quote": quote, "kind": kind, **parsed}
+        raise ValueError("date value is not a stated weekday, a day, a month with a year, "
+                         "or a year: %r" % (value,))
+    kept = {"value": value, "quote": quote, "kind": kind, **parsed}
+    if kept.get("weekday_consistent") is False:
+        _diag(diagnostics, "C4_DATE_WEEKDAY_MISMATCH", "dates",
+              "the weekday the post states is not the weekday of the date it states; both "
+              "are kept as written and the expression is not validated as consistent",
+              value=value, iso=kept["iso"], weekday=kept["weekday"])
+    return kept
 
 
 def _anchor_row(row, source):
@@ -590,6 +670,38 @@ def demote_incident_dates(dates, anchor, diagnostics=None):
     return out
 
 
+def supported_incident_dates(dates, diagnostics=None):
+    """The incident dates that are sufficiently supported to be read as calendar dates.
+
+    The model's own kind is never rewritten: a weekday-only INCIDENT_DATE, or one whose
+    stated weekday contradicts its date, keeps its prediction in ``dates`` and is reported
+    here as a warning. What it cannot do is reach ``incident_dates``, which is the derived
+    field downstream code reads as the incident's calendar date.
+    """
+    out = []
+    for row in dates:
+        if row["kind"] != "INCIDENT_DATE":
+            continue
+        if row.get("precision") == "WEEKDAY":
+            _diag(diagnostics, "C4_INCIDENT_DATE_UNSUPPORTED", "dates",
+                  "a weekday alone is not a calendar incident date; the row is kept and its "
+                  "kind is left as the answer gave it", value=row["value"],
+                  reason="WEEKDAY_ONLY")
+            continue
+        if row.get("weekday_consistent") is False:
+            _diag(diagnostics, "C4_INCIDENT_DATE_UNSUPPORTED", "dates",
+                  "the stated weekday contradicts the parsed date, so the expression is not "
+                  "validated as a consistent incident date", value=row["value"],
+                  reason="WEEKDAY_MISMATCH")
+            continue
+        if not row.get("iso"):
+            _diag(diagnostics, "C4_INCIDENT_DATE_UNSUPPORTED", "dates",
+                  "the row carries no calendar date", value=row["value"], reason="NO_ISO")
+            continue
+        out.append(row)
+    return out
+
+
 def demote_incident_locations(locations, anchor, diagnostics=None):
     """A place a proposed action would affect is never an incident location."""
     if not anchor or anchor["anchor_class"] != PROPOSED_ACTION:
@@ -640,7 +752,8 @@ def validate_context_c4(raw_context, source, tolerant=True, diagnostics=None):
                      _location_row, "C4_LOCATION_REJECTED")
     activities = keep("activities", raw_context.get("activities"), MAX_ACTIVITIES,
                       _activity_row, "C4_ACTIVITY_REJECTED")
-    dates = keep("dates", raw_context.get("dates"), MAX_DATES, _date_row, "C4_DATE_REJECTED")
+    dates = keep("dates", raw_context.get("dates"), MAX_DATES,
+                 lambda row, source: _date_row(row, source, diagnostics), "C4_DATE_REJECTED")
 
     status = raw_context.get("anchor_status")
     if status is None:
@@ -683,10 +796,11 @@ def validate_context_c4(raw_context, source, tolerant=True, diagnostics=None):
         if clue not in kept_clues:
             kept_clues.append(clue)
     context = {"locations": locations, "activities": activities, "dates": dates,
-               "incident_dates": [row for row in dates if row["kind"] == "INCIDENT_DATE"],
+               "incident_dates": supported_incident_dates(dates, diagnostics),
                "event_anchor": anchor, "anchor_status": status, "anchor_note": note,
                "anchor_checks": checks,
                "anchor_checks_version": ANCHOR_CHECKS_VERSION,
+               "date_checks_version": DATE_CHECKS_VERSION,
                "summary_en": _text(raw_context.get("summary_en"), 800),
                "summary_id": _text(raw_context.get("summary_id"), 800),
                "clues": kept_clues,

@@ -2,7 +2,7 @@
   "fixture_version": "C4_DATE_FIXTURES_20261228_1",
   "evidence_status": "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE",
   "contract": "PHASE1_CONTEXT_20261225_C4",
-  "note": "Hand-written Indonesian posts with hand-written date rows, run through the frozen C4 date vocabulary offline. No provider is called. D-06 and D-09 document forms the frozen vocabulary cannot represent at all; they are not desired behaviour.",
+  "note": "Hand-written Indonesian posts with hand-written date rows, run through the C4 date vocabulary offline. No provider is called. D-06 and D-09 were corrected on 2026-12-28 by C4_DATE_CHECKS_20261228_1: a weekday-only reference and a weekday-prefixed date are now representable, so the two cases assert the corrected behaviour instead of recording the defect.",
   "cases": [
     {
       "key": "D-01",
@@ -51,12 +51,12 @@
     },
     {
       "key": "D-06",
-      "scenario": "A weekday-only reference such as Selasa: unrepresentable in the frozen date vocabulary",
+      "scenario": "A weekday-only reference such as Selasa: a date reference with no calendar date",
       "post": "Sidang digelar pada Selasa.",
       "dates": [
         {"value": "Selasa", "quote": "pada Selasa", "kind": "HEARING_DATE"}
       ],
-      "expect": {"rejected": true, "kinds": {}, "incident_iso": []}
+      "expect": {"kinds": {"Selasa": "HEARING_DATE"}, "incident_iso": []}
     },
     {
       "key": "D-07",
@@ -76,12 +76,12 @@
     },
     {
       "key": "D-09",
-      "scenario": "A weekday-prefixed date such as Rabu, 20 Maret 2024: unrepresentable in the frozen date vocabulary",
+      "scenario": "A weekday-prefixed date such as Rabu, 20 Maret 2024: the weekday is kept beside the date",
       "post": "KPU menetapkan hasil Pemilu 2024 pada Rabu, 20 Maret 2024.",
       "dates": [
         {"value": "Rabu, 20 Maret 2024", "quote": "pada Rabu, 20 Maret 2024", "kind": "EVENT_DATE"}
       ],
-      "expect": {"rejected": true, "kinds": {}, "incident_iso": []}
+      "expect": {"kinds": {"Rabu, 20 Maret 2024": "EVENT_DATE"}, "incident_iso": []}
     }
   ]
 }

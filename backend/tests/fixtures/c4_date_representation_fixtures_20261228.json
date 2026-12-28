@@ -1,0 +1,368 @@
+{
+ "fixture_version": "C4_DATE_REPRESENTATION_FIXTURES_20261228_1",
+ "evidence_status": "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE",
+ "contract": "PHASE1_CONTEXT_20261225_C4",
+ "date_checks": "C4_DATE_CHECKS_20261228_1",
+ "note": "Thirteen hand-written Indonesian posts with hand-written date rows, run through the corrected C4 date vocabulary offline. No provider is called. Each case asserts what the deterministic parser and validator do with a source-supported date form: a weekday prefix, a weekday alone, a weekday that contradicts its date, a partial date, a date belonging to another event, a relative word and a value the post does not contain. A pass here says the deterministic representation behaves as specified - nothing about how well a model reads a post.",
+ "cases": [
+  {
+   "key": "R-01",
+   "scenario": "A complete Indonesian date with its weekday: the weekday is kept beside the calendar date",
+   "post": "KPU menetapkan hasil Pemilu 2024 pada Rabu, 20 Maret 2024.",
+   "dates": [
+    {
+     "value": "Rabu, 20 Maret 2024",
+     "quote": "pada Rabu, 20 Maret 2024",
+     "kind": "EVENT_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {
+     "Rabu, 20 Maret 2024": "EVENT_DATE"
+    },
+    "incident_iso": [],
+    "canonical": {
+     "Rabu, 20 Maret 2024": {
+      "iso": "2024-03-20",
+      "precision": "DAY",
+      "weekday": "WEDNESDAY",
+      "weekday_consistent": true
+     }
+    },
+    "demoted_from": {},
+    "diagnostics": [],
+    "rejected": []
+   }
+  },
+  {
+   "key": "R-02",
+   "scenario": "A weekday alone: a date reference with no calendar date invented for it",
+   "post": "Sidang digelar di ruang sidang Bawaslu RI, Jakarta, Selasa.",
+   "dates": [
+    {
+     "value": "Selasa",
+     "quote": "Jakarta, Selasa",
+     "kind": "HEARING_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {
+     "Selasa": "HEARING_DATE"
+    },
+    "incident_iso": [],
+    "canonical": {
+     "Selasa": {
+      "iso": "",
+      "precision": "WEEKDAY",
+      "weekday": "TUESDAY"
+     }
+    },
+    "demoted_from": {},
+    "diagnostics": [],
+    "rejected": []
+   }
+  },
+  {
+   "key": "R-03",
+   "scenario": "A complete date with no weekday in the post: no weekday is supplied",
+   "post": "KPU menetapkan hasil Pemilu 2024 pada 20 Maret 2024.",
+   "dates": [
+    {
+     "value": "20 Maret 2024",
+     "quote": "pada 20 Maret 2024",
+     "kind": "EVENT_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {
+     "20 Maret 2024": "EVENT_DATE"
+    },
+    "incident_iso": [],
+    "canonical": {
+     "20 Maret 2024": {
+      "iso": "2024-03-20",
+      "precision": "DAY"
+     }
+    },
+    "demoted_from": {},
+    "diagnostics": [],
+    "rejected": []
+   }
+  },
+  {
+   "key": "R-04",
+   "scenario": "A weekday that contradicts its date: both are kept as written, reported and never repaired",
+   "post": "Rapat pleno menetapkan jadwal pada Rabu, 21 Maret 2024.",
+   "dates": [
+    {
+     "value": "Rabu, 21 Maret 2024",
+     "quote": "pada Rabu, 21 Maret 2024",
+     "kind": "EVENT_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {
+     "Rabu, 21 Maret 2024": "EVENT_DATE"
+    },
+    "incident_iso": [],
+    "canonical": {
+     "Rabu, 21 Maret 2024": {
+      "iso": "2024-03-21",
+      "precision": "DAY",
+      "weekday": "WEDNESDAY",
+      "weekday_consistent": false
+     }
+    },
+    "demoted_from": {},
+    "diagnostics": [
+     "C4_DATE_WEEKDAY_MISMATCH"
+    ],
+    "rejected": []
+   }
+  },
+  {
+   "key": "R-05",
+   "scenario": "Two dates for two different events: each keeps its own kind",
+   "post": "Peristiwa itu terjadi pada 12 April 2023. Sidang lanjutan digelar pada 7 September 2023.",
+   "dates": [
+    {
+     "value": "12 April 2023",
+     "quote": "terjadi pada 12 April 2023",
+     "kind": "INCIDENT_DATE"
+    },
+    {
+     "value": "7 September 2023",
+     "quote": "Sidang lanjutan digelar pada 7 September 2023",
+     "kind": "HEARING_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {
+     "12 April 2023": "INCIDENT_DATE",
+     "7 September 2023": "HEARING_DATE"
+    },
+    "incident_iso": [
+     "2023-04-12"
+    ],
+    "canonical": {
+     "12 April 2023": {
+      "iso": "2023-04-12",
+      "precision": "DAY"
+     },
+     "7 September 2023": {
+      "iso": "2023-09-07",
+      "precision": "DAY"
+     }
+    },
+    "demoted_from": {},
+    "diagnostics": [],
+    "rejected": []
+   }
+  },
+  {
+   "key": "R-06",
+   "scenario": "A publication date labelled as the incident date: kept, demoted to the kind its own evidence supports",
+   "post": "Bawaslu merilis laporan pengawasan pada 5 Januari 2024.",
+   "dates": [
+    {
+     "value": "5 Januari 2024",
+     "quote": "merilis laporan pengawasan pada 5 Januari 2024",
+     "kind": "INCIDENT_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {
+     "5 Januari 2024": "STATEMENT_DATE"
+    },
+    "incident_iso": [],
+    "canonical": {
+     "5 Januari 2024": {
+      "iso": "2024-01-05",
+      "precision": "DAY"
+     }
+    },
+    "demoted_from": {
+     "5 Januari 2024": "INCIDENT_DATE"
+    },
+    "diagnostics": [
+     "C4_STATEMENT_DATE_AS_INCIDENT"
+    ],
+    "rejected": []
+   }
+  },
+  {
+   "key": "R-07",
+   "scenario": "A hearing date labelled as the incident date: kept, demoted to HEARING_DATE",
+   "post": "Sidang perdana perkara dugaan pelanggaran digelar pada 7 September 2023.",
+   "dates": [
+    {
+     "value": "7 September 2023",
+     "quote": "Sidang perdana perkara dugaan pelanggaran digelar pada 7 September 2023",
+     "kind": "INCIDENT_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {
+     "7 September 2023": "HEARING_DATE"
+    },
+    "incident_iso": [],
+    "canonical": {
+     "7 September 2023": {
+      "iso": "2023-09-07",
+      "precision": "DAY"
+     }
+    },
+    "demoted_from": {
+     "7 September 2023": "INCIDENT_DATE"
+    },
+    "diagnostics": [
+     "C4_HEARING_DATE_AS_INCIDENT"
+    ],
+    "rejected": []
+   }
+  },
+  {
+   "key": "R-08",
+   "scenario": "A month with a year: a partial date reported as the post states it",
+   "post": "Rekapitulasi tingkat nasional berlangsung pada Maret 2024.",
+   "dates": [
+    {
+     "value": "Maret 2024",
+     "quote": "pada Maret 2024",
+     "kind": "EVENT_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {
+     "Maret 2024": "EVENT_DATE"
+    },
+    "incident_iso": [],
+    "canonical": {
+     "Maret 2024": {
+      "iso": "2024-03",
+      "precision": "MONTH"
+     }
+    },
+    "demoted_from": {},
+    "diagnostics": [],
+    "rejected": []
+   }
+  },
+  {
+   "key": "R-09",
+   "scenario": "A day and a month with no year: no date is invented for it",
+   "post": "Penetapan dijadwalkan pada 20 Maret.",
+   "dates": [
+    {
+     "value": "20 Maret",
+     "quote": "pada 20 Maret",
+     "kind": "EVENT_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {},
+    "incident_iso": [],
+    "canonical": {},
+    "demoted_from": {},
+    "diagnostics": [
+     "C4_DATE_REJECTED"
+    ],
+    "rejected": [
+     "20 Maret"
+    ]
+   }
+  },
+  {
+   "key": "R-10",
+   "scenario": "A post that states no date at all",
+   "post": "Bawaslu mencatat laporan dugaan pelanggaran administrasi.",
+   "dates": [],
+   "expect": {
+    "kinds": {},
+    "incident_iso": [],
+    "canonical": {},
+    "demoted_from": {},
+    "diagnostics": [],
+    "rejected": []
+   }
+  },
+  {
+   "key": "R-11",
+   "scenario": "A relative word the post uses instead of a date",
+   "post": "Bawaslu menerima laporan itu kemarin.",
+   "dates": [
+    {
+     "value": "kemarin",
+     "quote": "laporan itu kemarin",
+     "kind": "STATEMENT_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {},
+    "incident_iso": [],
+    "canonical": {},
+    "demoted_from": {},
+    "diagnostics": [
+     "C4_DATE_REJECTED"
+    ],
+    "rejected": [
+     "kemarin"
+    ]
+   }
+  },
+  {
+   "key": "R-12",
+   "scenario": "A weekday with a date the post never states: rejected as not source-supported",
+   "post": "Sidang digelar di Jakarta pada Selasa.",
+   "dates": [
+    {
+     "value": "Selasa, 20 Maret 2024",
+     "quote": "pada Selasa",
+     "kind": "HEARING_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {},
+    "incident_iso": [],
+    "canonical": {},
+    "demoted_from": {},
+    "diagnostics": [
+     "C4_DATE_REJECTED"
+    ],
+    "rejected": [
+     "Selasa, 20 Maret 2024"
+    ]
+   }
+  },
+  {
+   "key": "R-13",
+   "scenario": "A weekday alone labelled as the incident date: the kind is kept, the derived incident date is not",
+   "post": "Peristiwa itu terjadi pada Selasa.",
+   "dates": [
+    {
+     "value": "Selasa",
+     "quote": "terjadi pada Selasa",
+     "kind": "INCIDENT_DATE"
+    }
+   ],
+   "expect": {
+    "kinds": {
+     "Selasa": "INCIDENT_DATE"
+    },
+    "incident_iso": [],
+    "canonical": {
+     "Selasa": {
+      "iso": "",
+      "precision": "WEEKDAY",
+      "weekday": "TUESDAY"
+     }
+    },
+    "demoted_from": {},
+    "diagnostics": [
+     "C4_INCIDENT_DATE_UNSUPPORTED"
+    ],
+    "rejected": []
+   }
+  }
+ ]
+}

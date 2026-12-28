@@ -1,5 +1,11 @@
 # C4 date representation and classification — proposal (2026-12-28)
 
+**Status: approved and implemented** on `feat/dev1-intelligence-engine` as
+`C4_DATE_CHECKS_20261228_1`, with one deliberate change to §4 and §5 below: a weekday-only
+row is **not** demoted to `OTHER_DATE`. The approved instruction forbids reclassifying an
+AI-predicted kind to make a date fit the canonical shape, so the row keeps its predicted kind
+and is reported instead. See `C4-DATE-REPRESENTATION-20261228.md` for what was built.
+
 Analysis only. Nothing here is implemented: the parser, the schema, the validator, the scoring,
 the frozen V5-079 reference and every recorded canary result are unchanged. No provider was
 called.

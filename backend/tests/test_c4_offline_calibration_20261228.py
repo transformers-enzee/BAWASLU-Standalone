@@ -14,9 +14,11 @@ resolver and the frozen anchor checks:
 context block is written by hand, and no provider is called. A pass says the frozen
 validator and resolver behave as specified - nothing about how well a model reads a post.
 
-D-06, D-09 and A-07 record behaviour of the frozen vocabulary that is a defect in the
-reference representation, not a rule to preserve: they assert what the validator does today
-so a later fix is visible as a deliberate change.
+A-07 records behaviour of the anchor vocabulary that is a defect in the reference
+representation, not a rule to preserve: it asserts what the validator does today so a later
+fix is visible as a deliberate change. D-06 and D-09 recorded the same kind of defect for
+dates and were corrected on 2026-12-28 by ``C4_DATE_CHECKS_20261228_1``; they now assert the
+corrected behaviour.
 """
 import json
 from pathlib import Path
@@ -268,11 +270,13 @@ def test_each_date_kind_lands_where_the_fixture_declares(case):
     assert [row["iso"] for row in context["incident_dates"]] == expected["incident_iso"]
 
 
-def test_a_weekday_only_reference_cannot_be_a_date_row_at_all():
-    """D-06: the frozen vocabulary accepts only a day, a month with a year, or a year."""
-    with pytest.raises(ValueError):
-        c4._date_row({"value": "Selasa", "quote": "pada Selasa", "kind": "HEARING_DATE"},
-                     "Sidang digelar pada Selasa.")
+def test_a_weekday_only_reference_is_a_date_row_with_no_calendar_date():
+    """D-06, corrected: a weekday the post states is a date reference, not a day."""
+    row = c4._date_row({"value": "Selasa", "quote": "pada Selasa", "kind": "HEARING_DATE"},
+                       "Sidang digelar pada Selasa.")
+    assert row["precision"] == "WEEKDAY"
+    assert row["weekday"] == "TUESDAY"
+    assert row["iso"] == ""
 
 
 def test_a_date_belonging_to_another_event_is_demoted_not_deleted():
@@ -304,29 +308,29 @@ def frozen_reference():
     return next(t for t in frozen["tests"] if t["key"] == "V5-079")["expected"]
 
 
-def test_the_reference_date_forms_cannot_be_produced_by_the_frozen_vocabulary():
-    """Reported, not desired: the frozen expectation uses forms the validator rejects.
+def test_the_reference_date_forms_are_representable_in_c4_and_still_not_in_c3():
+    """Corrected 2026-12-28: the reference's two date forms are now C4 date rows.
 
-    "Rabu, 20 Maret 2024" carries a weekday prefix and "Selasa" is a weekday alone, so
-    neither can be a C4 date row. The reference's semantics (an event date and a hearing
-    weekday) are reasonable; its representation is unreachable by any schema-valid answer.
+    "Rabu, 20 Maret 2024" carries a weekday prefix and "Selasa" is a weekday alone. C3's
+    parser still rejects both, which is what keeps the correction C4-local; C4's own parser
+    reads them, so the reference's representation is reachable by a schema-valid answer.
     """
     expected = frozen_reference()
     post = next(t for t in load(V5_DATASET)["tests"]
                 if t["key"] == "V5-079")["snapshot"]["text_content"]
     for row in expected["dates"]:
         assert c4.parse_source_date(row["value"], post) is None, row["value"]
-        with pytest.raises(ValueError):
-            c4._date_row({"value": row["value"], "quote": row["value"],
-                          "kind": row["kind"]}, post)
+        assert c4.parse_c4_date(row["value"], post) is not None, row["value"]
+        assert c4._date_row({"value": row["value"], "quote": row["value"],
+                             "kind": row["kind"]}, post)["kind"] == row["kind"]
 
 
 def test_the_reference_anchor_is_accepted_when_quoted_from_the_adjudication_sentence():
     """Corrected 2026-12-28: the frozen expected anchor now passes its own class-cue check.
 
     The sentence states the violation with the verb "melanggar", so the conduct cue list now
-    sees it and the reference answer is representable. Its date forms are still unreachable
-    (the test above): that is the next milestone, not part of this correction.
+    sees it and the reference answer is representable. Its date forms became representable on
+    2026-12-28 with the C4 date correction (the test above).
     """
     expected = frozen_reference()
     post = next(t for t in load(V5_DATASET)["tests"]
@@ -347,7 +351,7 @@ def test_the_reference_anchor_is_accepted_when_quoted_from_the_adjudication_sent
 
 # --- the frozen contract is untouched ----------------------------------------------------
 
-def test_the_fixtures_change_no_c4_identifier():
+def test_the_fixtures_leave_every_c4_identifier_unchanged_apart_from_the_date_checks():
     assert c4.identifiers() == {
         "contract": "LAYER1_20261225_COMPACT_5",
         "wire_contract": "PHASE1_CONTEXT_20261225_C4",
@@ -355,7 +359,8 @@ def test_the_fixtures_change_no_c4_identifier():
         "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
         "aliases": "BAWASLU_GEO_ALIASES_20261225_1",
         "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
-        "anchor_checks": "C4_ANCHOR_CHECKS_20261228_2"}
+        "anchor_checks": "C4_ANCHOR_CHECKS_20261228_2",
+        "date_checks": "C4_DATE_CHECKS_20261228_1"}
 
 
 def test_the_review_taxonomy_is_not_wired_into_the_frozen_c4_modules():

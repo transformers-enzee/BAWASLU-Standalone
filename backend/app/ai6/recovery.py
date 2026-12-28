@@ -305,7 +305,32 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
                       selected, sid))
     if not found:
         return None
-    selected = sorted(found, key=lambda x: (-x[0], -int(x[1])))[:max_sources]
+    # Source-bounded last resort: prefer different requested facets to four
+    # similarly ranked extracts about one generic topic. This is still NOT
+    # a verified prose summary; each displayed sentence remains verbatim.
+    ranked = sorted(found, key=lambda x: (-x[0], -int(x[1])))
+    parts = evidence_guidance.requested_part_evidence(question, sources)
+    selected, selected_ids = [], set()
+    for part in parts:
+        if len(selected) >= max_sources:
+            break
+        candidates = {
+            item.get("id")
+            for item in part.get("candidate_passages_not_verified_claims", [])
+            if isinstance(item, dict)
+        }
+        chosen = next(
+            (row for row in ranked
+             if row[3] in candidates and row[3] not in selected_ids), None)
+        if chosen:
+            selected.append(chosen)
+            selected_ids.add(chosen[3])
+    for row in ranked:
+        if len(selected) >= max_sources:
+            break
+        if row[3] not in selected_ids:
+            selected.append(row)
+            selected_ids.add(row[3])
     if language == "Indonesian":
         title = "Keterangan langsung dari sumber yang berhasil dibaca"
         lead = ("**Jawaban parsial:** Sintesis lengkap belum lulus pemeriksaan "
@@ -339,12 +364,27 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
         ids.append(sid)
         body.append('“' + sentence + '” [[' + sid + ']]')
     body.append(last)
+    # An evidence omission is not permission to assume a source proves the
+    # missing fact. Surface precise unanswered parts in the correct language.
+    missing = [
+        str(part.get("requested_part"))
+        for part in parts if part.get("evidence_status") == (
+            "NO_MATCHING_READ_PASSAGE")
+    ][:4]
+    label = (
+        "Bagian yang belum didukung bukti terbaca"
+        if language == "Indonesian" else
+        "Bahagian yang belum disokong bukti dibaca"
+        if language == "Malay" else
+        "Parts without matching readable evidence"
+    )
     return {
         "title": title,
         "body": "\n\n".join(body),
         "draft": "",
         "table": {"title": "", "columns": [], "rows": []},
-        "open_questions": [],
+        "open_questions": ([label + ": " + ", ".join(missing)]
+                           if missing else []),
         "source_ids": ids,
         "human_review_required": True,
         "actions_executed": False,

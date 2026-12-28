@@ -493,6 +493,14 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             "limitations."
             if full_pair else ""),
     }
+    # AI6-only per-facet repair guidance. Do not change the protected
+    # QA04/QA04B synthesis context or frozen AI5 system/schema.
+    if not specialist_law:
+        correction["source_grounded_repair_plan_not_verification"] = (
+            evidence_guidance.source_grounded_repair_plan(
+                cfg["question"], sources, verdict,
+                parts=context.get(
+                    "read_evidence_for_requested_parts_not_verification")))
     revised, revised_status = _generate_request(
         correction, key, model, base)
     if revised_status == "COMPLETE" and not strongly_mismatched(revised, language):
@@ -645,6 +653,11 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                     cfg["question"]))):
         rebuilt_context = {
             **context,
+            "source_grounded_repair_plan_not_verification": (
+                evidence_guidance.source_grounded_repair_plan(
+                    cfg["question"], sources, verdict,
+                    parts=context.get(
+                        "read_evidence_for_requested_parts_not_verification"))),
             "answer_revision": (
                 "REBUILD the answer directly from independently READ public "
                 "passages, not from either previous draft. Start with a "
@@ -658,8 +671,11 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 "and hypothetical suggestions. Do not invent statistics, "
                 "outcomes, dates, legal rules or technology deployments. "
                 "Never cite a URL, title or another model draft as evidence. "
-                "Use the provided source-grounded answer plan and focus "
-                "passages to select only the best sources. Answer in the "
+                "Use the per-request READ evidence map to cover the "
+                "supported question parts and explicitly disclose missing "
+                "parts; do not treat general or historic evidence as "
+                "proof of current or permanent operations. Use the "
+                "source-grounded plan and focus passages. Answer in the "
                 "original question language. Return the required schema."
             ),
             "prior_failed_drafts_not_evidence": True,

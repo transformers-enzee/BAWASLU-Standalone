@@ -70,6 +70,11 @@ _CONCEPTS = (
      "kewajiban", "fungsi", "tanggungjawab", "tanggung", "jawab"),
     ("supervisor", "supervisors", "supervisory", "oversight",
      "pengawas", "penyelia", "penyeliaan", "pemantau", "mengawasi"),
+    ("permanent", "permanence", "temporary", "temporarily", "current",
+     "currently", "active", "historical", "historic", "periodic",
+     "seasonal", "appointed", "established", "permanen", "tetap",
+     "sementara", "semasa", "terkini", "masih", "aktif", "berkala",
+     "dibentuk", "dilantik", "ditubuhkan"),
 )
 _CONCEPT_SETS = [frozenset(w.lower() for w in group)
                  for group in _CONCEPTS]
@@ -194,6 +199,19 @@ _PARTS = (
      re.compile(r"\b(?:responsib\w*|duties|mandates?|roles?|functions?|"
                 r"tugas|bertugas|wewenang|kewajiban|fungsi|"
                 r"tanggung\s*j[aá]wab)\b", re.I)),
+    ("operational_status",
+     re.compile(r"\b(?:permanent|permanence|temporary|temporarily|"
+                r"current(?:ly)?|still\s+(?:active|operat\w*)|"
+                r"active|historic(?:al)?|seasonal|periodic|"
+                r"permanen|tetap|sementara|semasa|terkini|"
+                r"masih\s+aktif|berkala|status\s+semasa)\b", re.I),
+     re.compile(r"\b(?:permanent|permanen|tetap|temporary|"
+                r"temporarily|sementara|current(?:ly)?|active|"
+                r"masih\s+aktif|historic(?:al)?|seasonal|"
+                r"periodic|berkala|masa\s+jabatan|periode|"
+                r"tempoh|dilantik|ditubuhkan|dibentuk|"
+                r"appointed|established|terminated|berakhir|"
+                r"berakhirnya|dibubarkan)\b", re.I)),
     ("mechanisms",
      re.compile(r"\b(?:how|why|process|mechanisms?|steps?|"
                 r"bagaimana|mengapa|kenapa|proses|langkah|cara)\b", re.I),
@@ -280,6 +298,67 @@ def requested_part_evidence(question, sources, *, max_parts=5,
             "candidate_passages_not_verified_claims": chosen,
         })
     return plan
+
+
+def source_grounded_repair_plan(question, sources, audit=None, *, parts=None):
+    """Bounded recovery contract based ONLY on eligible READ source hints.
+
+    This does not approve any draft, source or legal assertion. It instructs
+    the existing correction/rebuild model pass to prefer factual coverage with
+    one claim-to-passage match per sentence, and to disclose genuine gaps.
+    """
+    if parts is None:
+        parts = requested_part_evidence(question, sources)
+    supported, missing = [], []
+    for row in parts or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("requested_part") or "")[:55]
+        excerpts = row.get("candidate_passages_not_verified_claims") or []
+        ids = [
+            e["id"] for e in excerpts if isinstance(e, dict)
+            and isinstance(e.get("id"), str)
+        ][:2]
+        if ids:
+            supported.append({
+                "requested_part": name,
+                "candidate_read_source_ids_not_verified": ids,
+            })
+        elif name:
+            missing.append(name)
+    audit = audit if isinstance(audit, dict) else {}
+    issues = []
+    for item in (audit.get("issues") or [])[:6]:
+        if not isinstance(item, dict):
+            continue
+        n = item.get("line_index")
+        if type(n) is int and 0 <= n <= 60:
+            issues.append({
+                "line_index": n,
+                "reason": str(item.get("reason") or "")[:180],
+            })
+    return {
+        "status": "REPAIR_GUIDANCE_NOT_CLAIM_VERIFICATION",
+        "requested_parts_with_candidate_read_evidence": supported,
+        "requested_parts_without_matching_read_evidence": missing,
+        "audit_issues_to_correct_not_evidence": issues,
+        "rules": [
+            "Answer each requested part in the question language. For each "
+            "material assertion select the exact eligible READ passage and "
+            "cite its original ID at the end of the same short sentence.",
+            "Do not use a passage about general institutional duties to "
+            "prove a different entity's location, operation or legal status.",
+            "Separate historical dates or appointments from currently active "
+            "operations. A named office or consular location does not by "
+            "itself establish permanent staffing or permanent legal status.",
+            "When no relevant READ passage supports a requested part, state "
+            "that specific evidence gap; never turn a location list, a "
+            "proposal or an inference into an independently verified fact.",
+            "Keep complete, useful explanations and supported examples; "
+            "remove unsupported assertions instead of dropping every "
+            "explanatory paragraph. Do not quote or cite earlier drafts.",
+        ],
+    }
 
 
 def answer_plan(question, focus_rows):

@@ -12,7 +12,7 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "84adad0d82b188e4cce0d079c7c10894ab9f2721",
+    "backend/app/ai6/ai5_replica.py": "164918a24a8f26729c0abb99e18c76a53442c94a",
     "backend/app/ai6/chat.py": "80aeb9079152b790ff6207c33a14c8f71e43e70a",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
@@ -25,13 +25,13 @@
     "backend/app/ai6/procedure.py": "561a42cd5d00aaaf0107406bb80232035df95618",
     "backend/app/ai6/plenary_recovery.py": "d90ebf73d053558647341996929846b6d67aa3e8",
     "backend/app/ai6/legal.py": "d88db70449973e8bf0923debfc8946f9c17f5f91",
-    "backend/app/ai6/recovery.py": "6fab3acafaccb9e57bd3889849873ed780557f56",
+    "backend/app/ai6/recovery.py": "0131d3d941fb852a7da4886f517f7a67f5a5c725",
     "backend/app/ai5/engine.py": "08dfc3ff9ee0fce7aecaa114963aa0062c6eb12d",
     "backend/app/ai5/web.py": "50117b4e9a514e1b727752636564dbb3882ed572",
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
-    "backend/app/ai6/evidence_guidance.py": "6c3a6e461ad1b2b2410db9e6d0440b8629a74d95",
+    "backend/app/ai6/evidence_guidance.py": "d9ac10d4328b42068d193fe6b0b96a08c4d24690",
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "8ddb76db6c04e492159a35738dca45d369a26539",
     ".github/workflows/ai6-qa03-no-deploy.yml": "73fa730f4b57c513fe56bdb8abd7d3a752069b17",
@@ -192,5 +192,23 @@
       "required_qa": "Run AI6, AI5, DANIA offline and protected regression; real staging prompts and source citation audit before calling answer quality PASS.",
       "rollback": "Revert the Stage2 AI6-only commit to 0a303edaec32e623988130b153e30393398d5f5f if regression fails."
     }
+  },
+  "answer_quality_stage_3": {
+    "status": "QA_ONLY_AWAITING_CI_AND_LIVE_ACCEPTANCE",
+    "authorization": "User approved AI6 Answer Quality Phase 3 development and QA-only commit; explicitly prohibited Docker publication or Render deployment.",
+    "reported_live_qa": "General Research read 16 public pages but unsupported claims and three uncovered requested parts led to SOURCE_BOUNDED_PARTIAL_UNAUDITED.",
+    "implementation": "Topic-neutral temporary/permanent/current/history facet; per-request claim-support repair planning passed only to AI6 general correction and rebuild; diversified verbatim last-resort evidence coverage with missing-part disclosure.",
+    "important_boundaries": "Do not bypass verification; source snippets are unverified hints; protected QA04/QA04B synthesis guidance unchanged; frozen AI5 prompt/schema/sanitizer and AI5/DANIA files unchanged.",
+    "files": [
+      "backend/app/ai6/evidence_guidance.py",
+      "backend/app/ai6/ai5_replica.py",
+      "backend/app/ai6/recovery.py",
+      "backend/tests/test_ai6_phase3_source_grounded_recovery.py",
+      "backend/app/ai6/quality_baseline.json"
+    ],
+    "previous_head": "79a0ebac934b8a5f049a4a999dc344f94933a0d9",
+    "image_policy": "No GHCR publication or Render deployment. Keep last approved live image until separate explicit approval.",
+    "expected_qa": "AI6 isolated model-free tests, protected specialist and AI5/DANIA full regression; live QA required to determine whether actual responses improved.",
+    "rollback": "Revert only this Phase 3 QA-only commit to 79a0ebac934b8a5f049a4a999dc344f94933a0d9 if regressions occur."
   }
 }

@@ -5,7 +5,7 @@ is wired into a frozen contract: a run has to select this pair explicitly.
 
     wire contract   PHASE1_CONTEXT_20261225_C4
     contract        LAYER1_20261225_COMPACT_5
-    prompt          LAYER1_PROMPT_20261225_8
+    prompt          LAYER1_PROMPT_20261225_9
     resolver        BAWASLU_GEO_RESOLVER_20261225_1   (unchanged from C3)
 
 What C4 changes, and only this:
@@ -43,9 +43,24 @@ What C4 changes, and only this:
   both with diagnostics. The place and the date are preserved; neither claims the action
   happened.
 
-Geography is untouched: the six roles, the registry-derived provinces, the Kabupaten/Kota
-resolution, multi-province preservation, affected-versus-incident buckets, explicit versus
-registry-derived attribution and the UNKNOWN handling are all C3's own code and resolver.
+* **A geographic-role clarification.** ``GEO_NOTE`` states what C3's own ``ROLE_NOTE`` leaves
+  open: ``AFFECTED_LOCATION`` also covers a place or an electoral constituency affected by
+  reported, alleged or anticipated conduct; a ``daerah pemilihan`` is a constituency and not a
+  physical place; a hearing venue and an institution's jurisdiction never establish where the
+  underlying conduct happened. A constituency stays eligible for ``INCIDENT_LOCATION`` when the
+  source does establish the conduct there, so no role is fixed by the name of a place. C3's
+  ``ROLE_NOTE`` is not edited; C4 adds its own block.
+* **Warning-only geographic evidence checks.** ``geo_role_checks`` reports, per location row,
+  where the role is not supported by the row's own evidence: a constituency given as the
+  incident place with no named place inside it, a judicial venue given as the place of the
+  conduct, an institution given as an incident place, a role with none of its own evidence
+  cues, and two nested mentions carrying different roles. **No check changes a role.** The
+  answer's role is kept as ``role_raw`` beside the validated ``role``, every finding is a WARN,
+  and nothing is invented, demoted or suppressed on a keyword.
+
+The six roles, the registry-derived provinces, the Kabupaten/Kota resolution, multi-province
+preservation, affected-versus-incident buckets, explicit versus registry-derived attribution
+and the UNKNOWN handling are all still C3's own code and resolver, unchanged.
 
 Phase 2 stays disabled: the result carries no plan and no permission.
 """
@@ -63,12 +78,17 @@ from .assessment_layer1_compact_20261223 import (
     COMPACT_CONTRACT as WIRE_CONTRACT_C1, expand, wire_schema as wire_schema_c1,
 )
 from .assessment_phase1_contract_20261207 import _diag, _object, validate_phase1
-from .geography_resolution_20261225 import ALIAS_VERSION, RESOLVER_VERSION, attribute_geography
+# ``_matches`` is the resolver's own administrative-name matcher, read here so the geographic
+# checks can tell a named regency inside a constituency from an unnamed one. The resolver is
+# not modified and its results are unchanged: the checks only read what it already returns.
+from .geography_resolution_20261225 import (
+    ALIAS_VERSION, RESOLVER_VERSION, _matches as _geo_matches, attribute_geography,
+)
 from .incident_context_v13 import ACTIVITY_TYPES
 
 WIRE_CONTRACT = "PHASE1_CONTEXT_20261225_C4"
 COMPACT_CONTRACT = "LAYER1_20261225_COMPACT_5"
-PROMPT_VERSION = "LAYER1_PROMPT_20261225_8"
+PROMPT_VERSION = "LAYER1_PROMPT_20261225_9"
 CONTEXT_CONTRACT = WIRE_CONTRACT
 ANCHOR_VOCABULARY = "C4_EVENT_ANCHOR_20261225_1"
 # The deterministic anchor checks are versioned apart from the vocabulary: a cue or negation
@@ -79,6 +99,10 @@ ANCHOR_CHECKS_VERSION = "C4_ANCHOR_CHECKS_20261228_2"
 # date row can represent is a validation decision, not a schema or prompt one, so a run made
 # before the weekday correction keeps its own version and its own recorded result.
 DATE_CHECKS_VERSION = "C4_DATE_CHECKS_20261228_1"
+# The geographic evidence checks are versioned the same way and for the same reason: they
+# change what a run reports about a role, never the role itself, so a run made before them
+# keeps its own version and its own recorded findings.
+GEO_CHECKS_VERSION = "C4_GEO_CHECKS_20261228_1"
 
 # --- the anchor vocabulary ------------------------------------------------------------
 
@@ -176,6 +200,33 @@ AFFIRMATIVE_NEGATIONS = ("tidak hanya", "bukan hanya", "tidak sekadar", "bukan s
 FINDING_MARKERS = ("terbukti", "memutuskan", "menyatakan", "dinyatakan", "putusan",
                    "majelis", "vonis")
 
+# --- geographic evidence cues ------------------------------------------------------------
+
+# What makes a mention a constituency, a judicial venue or an institution. These are evidence
+# cues for the checks below, never a rule that decides a role: no check changes one.
+CONSTITUENCY_CUES = ("daerah pemilihan", "dapil", "electoral district", "constituency")
+JUDICIAL_VENUE_CUES = ("ruang sidang", "pengadilan", "mahkamah")
+INSTITUTION_CUES = ("bawaslu", "kpu", "mahkamah")
+
+# A role's own vocabulary. A row whose mention and own sentence carry none of its role's cues
+# is reported as unsupported by the cited evidence. MENTION_ONLY has no cue by design: it is
+# the role for a mention the post gives no evidence about.
+ROLE_EVIDENCE_CUES = {
+    "INCIDENT_LOCATION": ("terjadi", "dilakukan", "berlangsung", "dilaksanakan", "di"),
+    "AFFECTED_LOCATION": ("terdampak", "dampak", "berpotensi", "potensi", "dapil",
+                          "daerah pemilihan", "perolehan suara", "mempengaruhi", "suara"),
+    "ACTIVITY_LOCATION": ("menggelar", "digelar", "berlangsung", "bertempat", "sidang",
+                          "rapat", "jumpa", "kegiatan", "acara", "dihadiri", "menyampaikan",
+                          "laporan", "melaporkan", "dilaporkan", "pelaporan",
+                          "menindaklanjuti", "kunjungan", "sosialisasi", "siaran pers",
+                          "menerima", "diterima", "diskusi", "pertemuan", "konferensi",
+                          "kampanye"),
+    "INSTITUTIONAL_JURISDICTION": ("bawaslu", "kpu", "kantor", "mahkamah", "pengadilan",
+                                   "provinsi", "kabupaten", "kota"),
+    "PUBLISHER": ("akun", "berbasis", "penerbit", "media", "unggahan", "instagram", "tiktok",
+                  "youtube", "facebook", "twitter", "@"),
+}
+
 # --- check vocabulary --------------------------------------------------------------------
 
 PASS = "PASS"
@@ -184,6 +235,33 @@ FAIL = "FAIL"
 REJECTED = "REJECTED"
 
 # --- prompt notes ------------------------------------------------------------------------
+
+GEO_NOTE = (
+    "GEOGRAPHIC ROLE EVIDENCE (context.locations[].role)\n"
+    "- INCIDENT_LOCATION is where the post establishes the underlying conduct or the incident "
+    "itself happened. It does not establish that the conduct occurred or that anyone is "
+    "guilty.\n"
+    "- AFFECTED_LOCATION is a place or an electoral constituency the post reports as affected "
+    "by conduct or by an action - past, ongoing, alleged, proposed or anticipated. An affected "
+    "place is not, by itself, where the conduct happened.\n"
+    "- ACTIVITY_LOCATION is where a reported activity happened: a hearing, a meeting, a press "
+    "conference, an announcement.\n"
+    "- INSTITUTIONAL_JURISDICTION is an institution's jurisdiction. It never establishes an "
+    "incident location on its own.\n"
+    "- MENTION_ONLY is a place named with no evidence for another role. Use it when the post "
+    "gives no reason to choose one.\n"
+    "- PUBLISHER is the publisher's or the account's own geography. It is not event "
+    "geography.\n"
+    "- Do not assign INCIDENT_LOCATION only because an electoral constituency (daerah "
+    "pemilihan, dapil) is named in an allegation. A constituency whose result is affected is "
+    "AFFECTED_LOCATION.\n"
+    "- A constituency is still INCIDENT_LOCATION when the post does establish that the "
+    "conduct happened there. No place takes a role from its name alone.\n"
+    "- A court or hearing venue is where the proceeding happened, never where the underlying "
+    "conduct happened.\n"
+    "- When the post gives no place for the conduct, report no INCIDENT_LOCATION. An empty "
+    "incident geography is a correct answer, not a missing one."
+)
 
 ANCHOR_NOTE = (
     "EVENT ANCHOR (context.event_anchor, context.anchor_status, context.anchor_note)\n"
@@ -237,12 +315,13 @@ def identifiers():
     return {"contract": COMPACT_CONTRACT, "wire_contract": WIRE_CONTRACT,
             "prompt_version": PROMPT_VERSION, "resolver": RESOLVER_VERSION,
             "aliases": ALIAS_VERSION, "anchor_vocabulary": ANCHOR_VOCABULARY,
-            "anchor_checks": ANCHOR_CHECKS_VERSION, "date_checks": DATE_CHECKS_VERSION}
+            "anchor_checks": ANCHOR_CHECKS_VERSION, "date_checks": DATE_CHECKS_VERSION,
+            "geo_checks": GEO_CHECKS_VERSION}
 
 
 def system_prompt(base=""):
     """The C4 instruction blocks. ``base`` keeps a caller's own system prompt first."""
-    blocks = "\n\n".join((ANCHOR_NOTE, ROLE_NOTE, DATE_NOTE, PROVINCE_NOTE))
+    blocks = "\n\n".join((ANCHOR_NOTE, ROLE_NOTE, GEO_NOTE, DATE_NOTE, PROVINCE_NOTE))
     return (base + "\n\n" + blocks).strip() if base else blocks
 
 
@@ -719,6 +798,87 @@ def demote_incident_locations(locations, anchor, diagnostics=None):
     return out
 
 
+# --- geographic evidence consistency ------------------------------------------------------
+
+def _mention_sentence(source, mention):
+    """The post sentence that carries a mention, so a minimal quote cannot hide its context."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", source or ""):
+        if mention and mention in sentence:
+            return sentence
+    return ""
+
+
+def _named_subunit(sentence):
+    """True when the sentence names a registry regency or city: a place inside a district."""
+    return any(item["kind"] == "REGENCY" for item in _geo_matches(sentence))
+
+
+def _nested_mentions(first, second):
+    """True when one mention is the other with something added, e.g. a place and its office."""
+    left, right = _plain(first), _plain(second)
+    return bool(left and right and left != right and (left in right or right in left))
+
+
+def geo_role_checks(locations, source):
+    """Evidence-consistency findings for the reported geographic roles. Warning only.
+
+    Every finding is a WARN and no role is changed: a check reports where the row's own
+    evidence does not support the role the answer gave it, and leaves the decision to review.
+    The checks are guards against the failures already seen, not an understanding of the
+    sentence, so they neither demote a role nor promote a mention into an incident location.
+    """
+    checks = []
+
+    def add(row, code, detail):
+        checks.append({"mention": row.get("mention"), "code": code, "result": WARN,
+                       "detail": detail, "role_raw": row.get("role_raw") or row.get("role"),
+                       "role": row.get("role")})
+
+    for row in locations:
+        role = str(row.get("role") or "").upper()
+        mention = str(row.get("mention") or "")
+        sentence = _mention_sentence(source, mention) or str(row.get("quote") or "")
+        if role == "INCIDENT_LOCATION":
+            cue = _has(mention, CONSTITUENCY_CUES) or _has(sentence, CONSTITUENCY_CUES)
+            if cue and not _named_subunit(sentence):
+                add(row, "CONSTITUENCY_AS_INCIDENT",
+                    "an electoral constituency (%r) is given as the incident place, and the "
+                    "sentence names no regency or city inside it" % cue)
+            cue = _has(mention, JUDICIAL_VENUE_CUES)
+            if cue:
+                add(row, "VENUE_AS_INCIDENT",
+                    "a judicial venue (%r) is given as the place of the underlying conduct"
+                    % cue)
+            cue = _has(mention, INSTITUTION_CUES)
+            if cue:
+                add(row, "INSTITUTION_AS_INCIDENT",
+                    "an institution (%r) is given as the incident place" % cue)
+        cues = ROLE_EVIDENCE_CUES.get(role) or ()
+        if cues and not (_has(mention, cues) or _has(sentence, cues)):
+            add(row, "ROLE_UNSUPPORTED",
+                "no %s cue in the mention or in its own sentence" % role)
+    for index, first in enumerate(locations):
+        for second in locations[index + 1:]:
+            roles = {str(first.get("role") or "").upper(),
+                     str(second.get("role") or "").upper()}
+            if "INCIDENT_LOCATION" not in roles or len(roles) < 2:
+                continue
+            if _nested_mentions(first.get("mention"), second.get("mention")):
+                add(second, "ROLES_CONFLATED",
+                    "the mentions %r and %r are nested and carry different roles"
+                    % (first.get("mention"), second.get("mention")))
+    return checks
+
+
+def record_geo_checks(checks, diagnostics=None):
+    """Record every finding as its own WARN, keeping the answer's role and the validated one."""
+    for row in checks:
+        _diag(diagnostics, "C4_GEO_" + row["code"], "locations", row["detail"],
+              mention=row["mention"], check=row["code"], role_raw=row["role_raw"],
+              role=row["role"])
+    return checks
+
+
 # --- context ------------------------------------------------------------------------------
 
 def validate_context_c4(raw_context, source, tolerant=True, diagnostics=None):
@@ -773,8 +933,12 @@ def validate_context_c4(raw_context, source, tolerant=True, diagnostics=None):
     anchor, status, note, checks, rejected_anchor = resolve_anchor(
         raw_anchor, status, raw_context.get("anchor_note"), activities, diagnostics)
 
+    # The answer's own role is kept beside the validated one, so a rule that later changes a
+    # role can never hide what the model actually said.
+    locations = [dict(row, role_raw=row["role"]) for row in locations]
     locations = demote_incident_locations(locations, anchor, diagnostics)
     dates = demote_incident_dates(dates, anchor, diagnostics)
+    geo_checks = record_geo_checks(geo_role_checks(locations, source), diagnostics)
 
     clues = raw_context.get("clues") or []
     if not isinstance(clues, list) or len(clues) > MAX_CLUES:
@@ -801,6 +965,8 @@ def validate_context_c4(raw_context, source, tolerant=True, diagnostics=None):
                "anchor_checks": checks,
                "anchor_checks_version": ANCHOR_CHECKS_VERSION,
                "date_checks_version": DATE_CHECKS_VERSION,
+               "geo_checks": geo_checks,
+               "geo_checks_version": GEO_CHECKS_VERSION,
                "summary_en": _text(raw_context.get("summary_en"), 800),
                "summary_id": _text(raw_context.get("summary_id"), 800),
                "clues": kept_clues,
@@ -841,7 +1007,7 @@ def reject_out_of_scope_context(context, relevance, source, diagnostics=None):
                    anchor_note="post is outside electoral scope",
                    anchor_checks=[{"code": "OUT_OF_ELECTORAL_SCOPE", "result": REJECTED,
                                    "detail": "no anchor survives an irrelevant post"}],
-                   geography=attribute_geography([], source),
+                   geo_checks=[], geography=attribute_geography([], source),
                    rejected_unsupported=rejected)
     _diag(diagnostics, "C4_CONTEXT_REJECTED_OUT_OF_SCOPE", "context",
           "; ".join(sorted({str(item["field"]) for item in rejected})))

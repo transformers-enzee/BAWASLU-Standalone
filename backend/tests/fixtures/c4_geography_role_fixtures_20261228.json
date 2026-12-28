@@ -1,0 +1,283 @@
+{
+  "fixture_version": "C4_GEOGRAPHY_ROLE_FIXTURES_20261228_1",
+  "evidence_status": "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE",
+  "contract": "PHASE1_CONTEXT_20261225_C4",
+  "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
+  "geo_checks": "C4_GEO_CHECKS_20261228_1",
+  "note": "Twelve hand-written Indonesian electoral posts with hand-written C4 location rows, run through the frozen C4 validator, the frozen resolver and the warning-only geographic checks. No provider is called. Every quote is a verbatim part of its own post. A pass says the checks report what they are meant to report and that no role or bucket is changed - nothing about model accuracy. The V5-079 control lives in the test module, because the frozen post is outside the repository.",
+  "cases": [
+    {
+      "key": "GR-01",
+      "scenario": "An incident explicitly stated at a named polling place",
+      "kind": "DETERMINISTIC",
+      "post": "Bawaslu Kota Surabaya menemukan dugaan pelanggaran pemasangan alat peraga kampanye di TPS 07 Kelurahan Keputran, Kecamatan Tegalsari, Kota Surabaya, pada 12 Januari 2024. Temuan itu disampaikan dalam siaran pers, Jumat.",
+      "context": {
+        "locations": [
+          {"mention": "TPS 07 Kelurahan Keputran", "quote": "TPS 07 Kelurahan Keputran, Kecamatan Tegalsari, Kota Surabaya", "role": "INCIDENT_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": ["35"], "affected": [], "activity": [], "jurisdiction": []},
+        "resolved": {"TPS 07 Kelurahan Keputran": {"code": "35", "basis": "REGISTRY_DERIVED", "regency": "Kota Surabaya"}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-02",
+      "scenario": "An affected electoral constituency with no established incident location",
+      "kind": "DETERMINISTIC",
+      "post": "Bawaslu RI memutuskan KPU terbukti melakukan pelanggaran administrasi terkait dugaan penggelembungan suara di empat kabupaten/kota pada daerah pemilihan (dapil) Jawa Timur VI. Putusan dibacakan di ruang sidang Kantor Bawaslu RI, Jakarta, Selasa.",
+      "context": {
+        "locations": [
+          {"mention": "Jawa Timur VI", "quote": "daerah pemilihan (dapil) Jawa Timur VI", "role": "AFFECTED_LOCATION", "province": ""},
+          {"mention": "Jakarta", "quote": "Kantor Bawaslu RI, Jakarta", "role": "ACTIVITY_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": ["35"], "activity": ["31"], "jurisdiction": []},
+        "resolved": {"Jawa Timur VI": {"code": "35", "basis": "REGISTRY_DERIVED", "regency": ""}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-03",
+      "scenario": "An electoral district and its province named beside the office that received the report",
+      "kind": "SEMANTIC",
+      "post": "Dugaan pelanggaran kampanye di daerah pemilihan (dapil) Jawa Tengah I dilaporkan ke Bawaslu Provinsi Jawa Tengah di Semarang. Laporan diterima pada 3 Februari 2024.",
+      "context": {
+        "locations": [
+          {"mention": "Jawa Tengah I", "quote": "daerah pemilihan (dapil) Jawa Tengah I", "role": "AFFECTED_LOCATION", "province": ""},
+          {"mention": "Bawaslu Provinsi Jawa Tengah", "quote": "Bawaslu Provinsi Jawa Tengah", "role": "INSTITUTIONAL_JURISDICTION", "province": ""},
+          {"mention": "Semarang", "quote": "di Semarang", "role": "ACTIVITY_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": ["33"], "activity": ["33"], "jurisdiction": ["33"]},
+        "resolved": {"Jawa Tengah I": {"code": "33", "basis": "REGISTRY_DERIVED", "regency": ""}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-04",
+      "scenario": "A hearing in Jakarta about alleged conduct elsewhere",
+      "kind": "DETERMINISTIC",
+      "post": "Majelis hakim Pengadilan Negeri Jakarta Pusat menggelar sidang lanjutan perkara dugaan pelanggaran kampanye yang terjadi di Kota Medan, Sumatera Utara, pada 12 April 2023. Sidang digelar di Pengadilan Negeri Jakarta Pusat, Selasa.",
+      "context": {
+        "locations": [
+          {"mention": "Kota Medan", "quote": "Kota Medan, Sumatera Utara", "role": "INCIDENT_LOCATION", "province": ""},
+          {"mention": "Pengadilan Negeri Jakarta Pusat", "quote": "Sidang digelar di Pengadilan Negeri Jakarta Pusat, Selasa", "role": "ACTIVITY_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": ["12"], "affected": [], "activity": ["31"], "jurisdiction": []},
+        "resolved": {"Kota Medan": {"code": "12", "basis": "REGISTRY_DERIVED", "regency": "Kota Medan"}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-05",
+      "scenario": "An institutional jurisdiction beside the office that held the meeting",
+      "kind": "DETERMINISTIC",
+      "post": "Bawaslu Kabupaten Bogor menggelar rapat koordinasi pengawasan tahapan kampanye di Kantor Bawaslu Kabupaten Bogor, Jawa Barat. Rapat dihadiri perwakilan partai politik.",
+      "context": {
+        "locations": [
+          {"mention": "Bawaslu Kabupaten Bogor", "quote": "Bawaslu Kabupaten Bogor menggelar rapat koordinasi", "role": "INSTITUTIONAL_JURISDICTION", "province": ""},
+          {"mention": "Kantor Bawaslu Kabupaten Bogor", "quote": "Kantor Bawaslu Kabupaten Bogor, Jawa Barat", "role": "ACTIVITY_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": [], "activity": ["32"], "jurisdiction": ["32"]},
+        "resolved": {"Bawaslu Kabupaten Bogor": {"code": "32", "basis": "REGISTRY_DERIVED", "regency": "Kabupaten Bogor"}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-06",
+      "scenario": "Two provinces with different roles: the conduct in Makassar, the statement in Jakarta",
+      "kind": "SEMANTIC",
+      "post": "Bawaslu Kota Makassar mencatat dugaan politik uang di Kecamatan Rappocini, Kota Makassar, Sulawesi Selatan. Koordinator Divisi Penanganan Pelanggaran menyampaikan hal itu kepada awak media di Jakarta.",
+      "context": {
+        "locations": [
+          {"mention": "Kecamatan Rappocini", "quote": "Kecamatan Rappocini, Kota Makassar, Sulawesi Selatan", "role": "INCIDENT_LOCATION", "province": ""},
+          {"mention": "Jakarta", "quote": "kepada awak media di Jakarta", "role": "ACTIVITY_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": ["73"], "affected": [], "activity": ["31"], "jurisdiction": []},
+        "resolved": {"Kecamatan Rappocini": {"code": "73", "basis": "REGISTRY_DERIVED", "regency": "Kota Makassar"}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-07",
+      "scenario": "Three unnamed kabupaten: the province is supported, the identities are not",
+      "kind": "SEMANTIC",
+      "post": "Bawaslu menemukan dugaan penggelembungan suara di tiga kabupaten di Provinsi Kalimantan Barat. Identitas ketiga kabupaten tersebut belum diungkap.",
+      "context": {
+        "locations": [
+          {"mention": "tiga kabupaten", "quote": "dugaan penggelembungan suara di tiga kabupaten", "role": "AFFECTED_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": ["61"], "activity": [], "jurisdiction": []},
+        "resolved": {"tiga kabupaten": {"code": "61", "basis": "REGISTRY_DERIVED", "regency": "", "derived_from": "POST_LEVEL"}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-08",
+      "scenario": "A place named only as the background of a discussion",
+      "kind": "SEMANTIC",
+      "post": "Dalam diskusi bertema pengawasan pemilu yang digelar di Kota Denpasar, seorang akademisi menyinggung pelanggaran kampanye yang marak di berbagai daerah. Diskusi dihadiri puluhan peserta.",
+      "context": {
+        "locations": [
+          {"mention": "Kota Denpasar", "quote": "diskusi bertema pengawasan pemilu yang digelar di Kota Denpasar", "role": "ACTIVITY_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": [], "activity": ["51"], "jurisdiction": []},
+        "resolved": {"Kota Denpasar": {"code": "51", "basis": "REGISTRY_DERIVED", "regency": "Kota Denpasar"}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-09",
+      "scenario": "A publisher's base that is not event geography",
+      "kind": "DETERMINISTIC",
+      "post": "Akun @wartajakarta yang berbasis di Jakarta melaporkan dugaan pelanggaran kampanye di Kota Surakarta, Jawa Tengah. Unggahan itu dibagikan ulang ratusan kali.",
+      "context": {
+        "locations": [
+          {"mention": "Jakarta", "quote": "yang berbasis di Jakarta", "role": "PUBLISHER", "province": ""},
+          {"mention": "Kota Surakarta", "quote": "pelanggaran kampanye di Kota Surakarta, Jawa Tengah", "role": "INCIDENT_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": ["33"], "affected": [], "activity": [], "jurisdiction": []},
+        "resolved": {"Kota Surakarta": {"code": "33", "basis": "REGISTRY_DERIVED", "regency": "Kota Surakarta"}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-10",
+      "scenario": "An incident at a named place beside the constituency whose votes are affected",
+      "kind": "SEMANTIC",
+      "post": "Dugaan politik uang terjadi di Kecamatan Coblong, Kota Bandung, sementara dampaknya dirasakan pada perolehan suara di daerah pemilihan (dapil) Jawa Barat I.",
+      "context": {
+        "locations": [
+          {"mention": "Kecamatan Coblong", "quote": "Kecamatan Coblong, Kota Bandung", "role": "INCIDENT_LOCATION", "province": ""},
+          {"mention": "Jawa Barat I", "quote": "daerah pemilihan (dapil) Jawa Barat I", "role": "AFFECTED_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": ["32"], "affected": ["32"], "activity": [], "jurisdiction": []},
+        "resolved": {"Kecamatan Coblong": {"code": "32", "basis": "REGISTRY_DERIVED", "regency": "Kota Bandung"}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-11",
+      "scenario": "Two events in two provinces with separate incident places",
+      "kind": "SEMANTIC",
+      "post": "Bawaslu Kota Semarang menindaklanjuti dugaan pelanggaran kampanye di Kecamatan Gajahmungkur, Kota Semarang, sementara Bawaslu Kota Surabaya menangani dugaan politik uang di Kecamatan Waru, Kabupaten Sidoarjo.",
+      "context": {
+        "locations": [
+          {"mention": "Kecamatan Gajahmungkur", "quote": "Kecamatan Gajahmungkur, Kota Semarang", "role": "INCIDENT_LOCATION", "province": ""},
+          {"mention": "Kecamatan Waru", "quote": "Kecamatan Waru, Kabupaten Sidoarjo", "role": "INCIDENT_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": ["33", "35"], "affected": [], "activity": [], "jurisdiction": []},
+        "resolved": {"Kecamatan Waru": {"code": "35", "basis": "REGISTRY_DERIVED", "regency": "Kabupaten Sidoarjo"}},
+        "unknown_locations": [],
+        "geo_codes": []
+      }
+    },
+    {
+      "key": "GR-12",
+      "scenario": "Ambiguous evidence: a polling place the registry cannot place",
+      "kind": "DETERMINISTIC",
+      "post": "Dugaan penggelembungan suara di lingkungan TPS 12 Kelurahan Sukamaju masih ditelusuri. Warga menyebut kejadian serupa juga terjadi di wilayah lain.",
+      "context": {
+        "locations": [
+          {"mention": "TPS 12 Kelurahan Sukamaju", "quote": "TPS 12 Kelurahan Sukamaju", "role": "INCIDENT_LOCATION", "province": ""}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "buckets": {"event": [], "affected": [], "activity": [], "jurisdiction": []},
+        "resolved": {},
+        "unknown_locations": ["TPS 12 Kelurahan Sukamaju"],
+        "geo_codes": []
+      }
+    }
+  ]
+}

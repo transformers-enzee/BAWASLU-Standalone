@@ -12,7 +12,7 @@ The versions a run records and caches under are fixed and named:
 
     wire contract   PHASE1_CONTEXT_20261225_C4
     contract        LAYER1_20261225_COMPACT_5
-    prompt          LAYER1_PROMPT_20261225_8
+    prompt          LAYER1_PROMPT_20261225_9
     resolver        BAWASLU_GEO_RESOLVER_20261225_1
     anchor classes  C4_EVENT_ANCHOR_20261225_1
     date checks     C4_DATE_CHECKS_20261228_1
@@ -32,8 +32,8 @@ from . import ai_provider_config
 from .assessment_context_c4_20261225 import (
     ANCHOR_CHECKS_VERSION, ANCHOR_VOCABULARY, ANCHORABLE_CLASSES, ANCHOR_NOTE,
     ANCHOR_STATUSES, COMPACT_CONTRACT,
-    DATE_CHECKS_VERSION, DATE_KINDS, DATE_NOTE, PROVINCE_NOTE, PROMPT_VERSION, ROLE_NOTE,
-    WIRE_CONTRACT,
+    DATE_CHECKS_VERSION, DATE_KINDS, DATE_NOTE, GEO_CHECKS_VERSION, GEO_NOTE, PROVINCE_NOTE,
+    PROMPT_VERSION, ROLE_NOTE, WIRE_CONTRACT,
     identifiers as context_identifiers, strict_wire_schema, system_prompt as context_prompt,
     validate_phase1_c4, wire_schema,
 )
@@ -55,12 +55,13 @@ CONTRACT = COMPACT_CONTRACT
 WIRE = WIRE_CONTRACT
 
 EXPECTED_CONTRACT = "LAYER1_20261225_COMPACT_5"
-EXPECTED_PROMPT = "LAYER1_PROMPT_20261225_8"
+EXPECTED_PROMPT = "LAYER1_PROMPT_20261225_9"
 EXPECTED_WIRE = "PHASE1_CONTEXT_20261225_C4"
 EXPECTED_RESOLVER = "BAWASLU_GEO_RESOLVER_20261225_1"
 EXPECTED_ANCHOR_VOCABULARY = "C4_EVENT_ANCHOR_20261225_1"
 EXPECTED_ANCHOR_CHECKS = "C4_ANCHOR_CHECKS_20261228_2"
 EXPECTED_DATE_CHECKS = "C4_DATE_CHECKS_20261228_1"
+EXPECTED_GEO_CHECKS = "C4_GEO_CHECKS_20261228_1"
 
 # The compact system prompt names ``incident_date``, which C4 replaces with a typed
 # ``dates`` list and a typed anchor. The wording is swapped rather than duplicated so the
@@ -338,6 +339,7 @@ def preflight():
               "aliases": ALIAS_VERSION, "anchor_vocabulary": ANCHOR_VOCABULARY,
               "anchor_checks": ANCHOR_CHECKS_VERSION,
               "date_checks": DATE_CHECKS_VERSION,
+              "geo_checks": GEO_CHECKS_VERSION,
               "schema_contract": list(contract_enum),
               "strict_schema_contract": list(strict_enum),
               "schema_anchor_classes": sorted(anchor_enum),
@@ -349,6 +351,7 @@ def preflight():
               "prompt_contract_line": f"contract: {WIRE_CONTRACT}" in user,
               "prompt_has_anchor_note": ANCHOR_NOTE.splitlines()[0] in user,
               "prompt_has_role_note": ROLE_NOTE.splitlines()[0] in user,
+              "prompt_has_geo_note": GEO_NOTE.splitlines()[0] in user,
               "prompt_has_date_note": DATE_NOTE.splitlines()[0] in user,
               "prompt_has_province_note": PROVINCE_NOTE.splitlines()[0] in user,
               "system_prompt_is_c4": C4_SYSTEM_MARKER in system,
@@ -369,6 +372,8 @@ def preflight():
         problems.append("anchor checks %s" % loaded["anchor_checks"])
     if loaded["date_checks"] != EXPECTED_DATE_CHECKS:
         problems.append("date checks %s" % loaded["date_checks"])
+    if loaded["geo_checks"] != EXPECTED_GEO_CHECKS:
+        problems.append("geo checks %s" % loaded["geo_checks"])
     if loaded["schema_contract"] != [EXPECTED_WIRE]:
         problems.append("schema enum %s" % ",".join(loaded["schema_contract"]))
     if loaded["strict_schema_contract"] != [EXPECTED_WIRE]:
@@ -388,6 +393,8 @@ def preflight():
         problems.append("prompt anchor note missing")
     if not loaded["prompt_has_role_note"]:
         problems.append("prompt role note missing")
+    if not loaded["prompt_has_geo_note"]:
+        problems.append("prompt geo note missing")
     if not loaded["prompt_has_date_note"]:
         problems.append("prompt date note missing")
     if not loaded["prompt_has_province_note"]:

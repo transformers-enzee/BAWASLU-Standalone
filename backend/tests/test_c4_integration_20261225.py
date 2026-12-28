@@ -132,7 +132,7 @@ def test_the_loaded_configuration_is_the_frozen_c4_pair():
     assert report["problems"] == []
     loaded = report["loaded"]
     assert loaded["contract"] == "LAYER1_20261225_COMPACT_5"
-    assert loaded["prompt_version"] == "LAYER1_PROMPT_20261225_8"
+    assert loaded["prompt_version"] == "LAYER1_PROMPT_20261225_9"
     assert loaded["wire_contract"] == "PHASE1_CONTEXT_20261225_C4"
     assert loaded["resolver"] == "BAWASLU_GEO_RESOLVER_20261225_1"
     assert loaded["anchor_vocabulary"] == "C4_EVENT_ANCHOR_20261225_1"
@@ -420,7 +420,7 @@ def test_an_offline_round_persists_its_identifiers_geography_and_evidence_status
                     expectations={"V5-079": {"relevance": ["RELEVANT"]}})
     assert out["dataset_id"] == route.OFFLINE_DATASET_ID
     assert out["contract"] == "LAYER1_20261225_COMPACT_5"
-    assert out["prompt_version"] == "LAYER1_PROMPT_20261225_8"
+    assert out["prompt_version"] == "LAYER1_PROMPT_20261225_9"
     assert out["wire_contract"] == "PHASE1_CONTEXT_20261225_C4"
     assert out["anchor_vocabulary"] == "C4_EVENT_ANCHOR_20261225_1"
     assert out["requests_used"] == 0 and out["cache_hits"] == 0
@@ -434,7 +434,7 @@ def test_an_offline_round_persists_its_identifiers_geography_and_evidence_status
     run = db.query(AITestSetRun).one()
     assert run.dataset_id == route.OFFLINE_DATASET_ID
     assert run.contract == "LAYER1_20261225_COMPACT_5"
-    assert run.prompt_version == "LAYER1_PROMPT_20261225_8"
+    assert run.prompt_version == "LAYER1_PROMPT_20261225_9"
     assert run.requests_used == 0
     stored = json.loads(run.results_json)[0]
     assert stored["result"]["contract"] == "PHASE1_CONTEXT_20261225_C4"

@@ -8,7 +8,7 @@ the V5 dataset - the 120-post holdout is refused by name and never exposed.
 
     wire contract      PHASE1_CONTEXT_20261225_C4
     contract           LAYER1_20261225_COMPACT_5
-    prompt             LAYER1_PROMPT_20261225_8
+    prompt             LAYER1_PROMPT_20261225_9
     resolver           BAWASLU_GEO_RESOLVER_20261225_1
     anchor vocabulary  C4_EVENT_ANCHOR_20261225_1
 
@@ -86,7 +86,8 @@ def cache_identity():
     return {"version": CACHE_IDENTITY_VERSION, "contract": ids["contract"],
             "prompt_version": ids["prompt_version"], "wire_contract": ids["wire_contract"],
             "anchor_vocabulary": ids["anchor_vocabulary"], "resolver": ids["resolver"],
-            "aliases": ids["aliases"], "date_checks": ids["date_checks"]}
+            "aliases": ids["aliases"], "date_checks": ids["date_checks"],
+            "geo_checks": ids["geo_checks"]}
 
 
 def cache_key(test, model, source="PROVIDER"):
@@ -116,7 +117,8 @@ def preflight():
     problems = list(report["problems"])
     identity = cache_identity()
     loaded["cache_identity"] = identity
-    for field in ("contract", "prompt_version", "wire_contract", "resolver", "date_checks"):
+    for field in ("contract", "prompt_version", "wire_contract", "resolver", "date_checks",
+                  "geo_checks"):
         if identity[field] != loaded.get(field):
             problems.append("cache identity %s %s differs from the request's %s"
                             % (field, identity[field], loaded.get(field)))
@@ -333,6 +335,7 @@ def run(db, user, keys=None, send_factory=None, dataset=None, source="OFFLINE_FI
     report["identifiers"] = {field: loaded.get(field) for field in
                              ("contract", "prompt_version", "wire_contract", "resolver",
                               "anchor_vocabulary", "anchor_checks", "date_checks",
+                              "geo_checks",
                               "schema_mode")}
     report["cache_identity"] = loaded.get("cache_identity")
     report["source"] = source

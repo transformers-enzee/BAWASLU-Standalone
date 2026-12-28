@@ -5,7 +5,7 @@ Prepares - and only with an explicit authorisation flag sends - exactly one C4 r
 
     wire contract      PHASE1_CONTEXT_20261225_C4
     contract           LAYER1_20261225_COMPACT_5
-    prompt             LAYER1_PROMPT_20261225_8
+    prompt             LAYER1_PROMPT_20261225_9
     resolver           BAWASLU_GEO_RESOLVER_20261225_1
     anchor vocabulary  C4_EVENT_ANCHOR_20261225_1
     date checks        C4_DATE_CHECKS_20261228_1
@@ -59,12 +59,13 @@ DATASET = "BAWASLU_AI_TEST_SET_V5"
 DATASET_PATH = BACKEND / "app" / "ai_test_set_v5_dataset.json"
 CANARY_DATASET = "BAWASLU_AI_TEST_SET_V5_C4_CANARY"
 EXPECTED = {"contract": "LAYER1_20261225_COMPACT_5",
-            "prompt_version": "LAYER1_PROMPT_20261225_8",
+            "prompt_version": "LAYER1_PROMPT_20261225_9",
             "wire_contract": "PHASE1_CONTEXT_20261225_C4",
             "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
             "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
             "anchor_checks": "C4_ANCHOR_CHECKS_20261228_2",
-            "date_checks": "C4_DATE_CHECKS_20261228_1"}
+            "date_checks": "C4_DATE_CHECKS_20261228_1",
+            "geo_checks": "C4_GEO_CHECKS_20261228_1"}
 
 
 def _load(path=None):
@@ -113,6 +114,7 @@ def _prepare(key, dataset):
             "anchor_vocabulary": loaded.get("anchor_vocabulary"),
             "anchor_checks": loaded.get("anchor_checks"),
             "date_checks": loaded.get("date_checks"),
+            "geo_checks": loaded.get("geo_checks"),
             "schema_mode": loaded.get("schema_mode"),
             "schema_contract_enum": loaded.get("schema_contract"),
             "strict_schema_contract_enum": loaded.get("strict_schema_contract"),
@@ -195,6 +197,7 @@ def _log_durable(record, reserved):
                       "anchor_vocabulary": EXPECTED["anchor_vocabulary"],
                       "anchor_checks_version": EXPECTED["anchor_checks"],
                       "date_checks_version": EXPECTED["date_checks"],
+                      "geo_checks_version": EXPECTED["geo_checks"],
                       "diagnostics": record.get("diagnostics") or [],
                       "quality": record.get("report") or {}}}
     merged = {"%s/%06d" % (item.get("dataset_id"), int(item.get("run_version") or 0)): item
@@ -380,7 +383,8 @@ def _run(prepared, db):
               "test_key": prepared["plan"]["test_key"],
               "anchor_vocabulary": EXPECTED["anchor_vocabulary"],
               "anchor_checks_version": EXPECTED["anchor_checks"],
-              "date_checks_version": EXPECTED["date_checks"]}
+              "date_checks_version": EXPECTED["date_checks"],
+              "geo_checks_version": EXPECTED["geo_checks"]}
     result = out.get("result") or {}
     record["phase2_plan"] = result.get("phase2_plan")
     record["phase2_enabled"] = result.get("phase2_enabled")

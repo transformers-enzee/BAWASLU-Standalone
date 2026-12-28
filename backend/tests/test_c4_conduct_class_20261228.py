@@ -235,7 +235,7 @@ def test_the_checks_version_is_recorded_with_every_result():
 
 
 def test_the_prompt_schema_and_reference_identifiers_are_unchanged():
-    assert c4.identifiers()["prompt_version"] == "LAYER1_PROMPT_20261225_8"
+    assert c4.identifiers()["prompt_version"] == "LAYER1_PROMPT_20261225_9"
     assert c4.identifiers()["anchor_vocabulary"] == "C4_EVENT_ANCHOR_20261225_1"
     assert c4.identifiers()["contract"] == "LAYER1_20261225_COMPACT_5"
     assert sorted(c4.ANCHORABLE_CLASSES) == sorted(

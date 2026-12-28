@@ -1,8 +1,10 @@
 # C4 geographic roles — incident versus affected: proposal (2026-12-28)
 
-**Status: analysis only. Nothing here is implemented.** No prompt, schema, validator, resolver
-or frozen reference was changed, no provider was called, and the recorded V5-079 canary result
-is untouched. This document is the approval input for the next C4 milestone.
+**Status: approved and implemented** on `feat/dev1-intelligence-engine` as
+`C4_GEO_CHECKS_20261228_1` / `LAYER1_PROMPT_20261225_9`, with a revised scope: the checks are
+**warning only**. §5.1's demoting form was not built — no check changes a role, and the answer's
+own role is preserved as `role_raw` beside the validated `role`. See
+`C4-GEOGRAPHIC-ROLE-20261228.md` for what was built and measured.
 
 Scope: `feat/dev1-intelligence-engine` only. The conduct-class
 (`C4_ANCHOR_CHECKS_20261228_2`) and date-representation (`C4_DATE_CHECKS_20261228_1`)

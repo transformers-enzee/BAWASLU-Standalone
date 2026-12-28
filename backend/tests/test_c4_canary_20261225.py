@@ -39,7 +39,7 @@ def test_the_plan_reads_the_loaded_c4_identifiers_and_the_30_120_split():
     assert plan["preflight_problems"] == []
     assert plan["strict_schema_problems"] == []
     assert plan["contract"] == "LAYER1_20261225_COMPACT_5"
-    assert plan["prompt_version"] == "LAYER1_PROMPT_20261225_8"
+    assert plan["prompt_version"] == "LAYER1_PROMPT_20261225_9"
     assert plan["context_contract"] == "PHASE1_CONTEXT_20261225_C4"
     assert plan["anchor_vocabulary"] == "C4_EVENT_ANCHOR_20261225_1"
     assert plan["max_provider_requests"] == 1

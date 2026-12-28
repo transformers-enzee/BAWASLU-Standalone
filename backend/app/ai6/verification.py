@@ -504,6 +504,78 @@ def claim_aligned_excerpt(source, cited_lines, limit=3300):
     return " […] ".join(pieces)[:limit]
 
 
+def failure_category(status):
+    """Bounded diagnostic category without prompts or source text."""
+    status = str(status or "UNKNOWN").upper()
+    if status in ("MODEL_REVIEW_NO_ISSUES", "COVERED"):
+        return "SUPPORTED"
+    if status in ("AUDIT_UNAVAILABLE", "MODEL_REVIEW_UNAVAILABLE",
+                  "MODEL_TIMEOUT", "MODEL_NETWORK_ERROR",
+                  "MODEL_INCOMPLETE") or status.startswith("MODEL_HTTP_"):
+        return "REVIEWER_OR_MODEL_UNAVAILABLE"
+    if status in ("UNSUPPORTED_CLAIMS", "UNCITED_SPECIFIC_CLAIMS",
+                  "INCOMPLETE_CASE_OUTCOME"):
+        return "CLAIM_SUPPORT_FAILED"
+    if status in ("INVALID_CITATION_REFERENCE", "NO_CITED_CLAIMS",
+                  "AUDIT_LIMIT_EXCEEDED", "NO_READABLE_CITED_SOURCE",
+                  "MODEL_REVIEW_PARTIAL"):
+        return "CITATION_OR_AUDIT_INPUT"
+    if status in ("QUESTION_SCOPE_MISMATCH", "RECOVERY_SCOPE_MISMATCH",
+                  "GAPS_FOUND", "INCOMPLETE_PLENARY_COMPARISON",
+                  "INCOMPLETE_QA04_PROCEDURE"):
+        return "QUESTION_COVERAGE_FAILED"
+    if status in ("EVIDENCE_LIMITED", "NO_READABLE_PAGES",
+                  "CURRENT_EVIDENCE_UNAVAILABLE"):
+        return "INSUFFICIENT_VERIFIED_EVIDENCE"
+    return "OTHER_OR_NOT_ASSESSED"
+
+
+def prune_uncited_specific_claims(answer):
+    """Drop bounded uncited factual lines without promoting unsupported facts.
+
+    A source-cited survivor must be independently reaudited by the caller.
+    """
+    if not isinstance(answer, dict):
+        return None
+    flagged = specific_uncited_claims(answer)
+    if not flagged:
+        return None
+    result = dict(answer)
+    removed = 0
+
+    def unsafe(line):
+        value = str(line or "").strip()
+        return bool(value and not engine.SOURCE_TAG.search(value)
+                    and any(value[:350] == snippet for snippet in flagged))
+
+    for field in ("body", "draft"):
+        content = str(answer.get(field) or "")
+        if content:
+            rows = content.splitlines()
+            kept = [row for row in rows if not unsafe(row)]
+            removed += len(rows) - len(kept)
+            result[field] = "\n".join(kept).strip()
+    table = answer.get("table") or {}
+    if isinstance(table, dict):
+        rows = table.get("rows", [])
+        kept = [row for row in rows
+                if not (isinstance(row, list)
+                        and unsafe(" | ".join(str(x) for x in row)))]
+        removed += len(rows) - len(kept)
+        result["table"] = {**table, "rows": kept}
+    body = str(result.get("body") or "")
+    visible = "\n".join([body, str(result.get("draft") or "")]
+                        + [" | ".join(str(x) for x in row)
+                           for row in (result.get("table") or {}).get("rows", [])
+                           if isinstance(row, list)])
+    ids = set(engine.SOURCE_TAG.findall(visible))
+    if not removed or not ids or len(body) < 60:
+        return None
+    result["source_ids"] = [sid for sid in answer.get("source_ids", [])
+                            if sid in ids]
+    return result, removed
+
+
 def prune_disputed_lines(answer, audit):
     """Delete only exactly located cited lines contradicted by a second audit.
 

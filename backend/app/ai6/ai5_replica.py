@@ -385,6 +385,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         return answer, "COMPLETE"
 
     verdict = _positive_audit(answer, cfg, sources, key, model, base)
+    # A reviewer index is meaningful ONLY against the draft it reviewed.
+    audited_draft = answer
     # Preserve the original, independently reviewed claim indexes. A later
     # revision can fail differently (for example, remove all citations);
     # replacing the initial report must not erase the opportunity to retain
@@ -455,6 +457,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 updated, cfg, context, sources, web_status,
                 key, model, base, language), "COMPLETE"
         verdict = verified
+        audited_draft = updated
 
     if pair:
         recovered = _verified_plenary_recovery(
@@ -501,11 +504,11 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
     # be useful, but only after another independent review of all surviving
     # cited claims. An audit outage is never represented as a positive pass.
     if verdict.get("status") == "UNSUPPORTED_CLAIMS":
-        trimmed = verification.prune_disputed_lines(answer, verdict)
+        trimmed = verification.prune_disputed_lines(audited_draft, verdict)
         if trimmed:
             partial, removed = trimmed
             partial = presentation.repair_after_evidence_removal(
-                partial, original=answer, language=language)
+                partial, original=audited_draft, language=language)
             if partial:
                 final = _positive_audit(
                     partial, cfg, sources, key, model, base)
@@ -541,6 +544,42 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                     return _ai5_completeness_parity(
                         survivor, cfg, context, sources, web_status,
                         key, model, base, language), "COMPLETE"
+
+    # A precise uncited detail can invalidate an otherwise cited explanation.
+    # Strip ONLY the exact uncited line, then independently review the entire
+    # survivor. Never call pruned, unaudited model prose source-verified.
+    # Keep protected QA04/QA04B specialist recovery unmodified.
+    if not specialist_law:
+        considered = set()
+        for candidate, report, origin in (
+                (audited_draft, verdict, "latest"),
+                (answer, initial_verdict, "original")):
+            if report.get("status") != "UNCITED_SPECIFIC_CLAIMS":
+                continue
+            if id(candidate) in considered:
+                continue
+            considered.add(id(candidate))
+            pruned = verification.prune_uncited_specific_claims(candidate)
+            if not pruned:
+                continue
+            survivor, removed = pruned
+            survivor = presentation.repair_after_evidence_removal(
+                survivor, original=candidate, language=language)
+            if not survivor:
+                continue
+            checked = _positive_audit(survivor, cfg, sources, key, model, base)
+            if checked.get("status") != "MODEL_REVIEW_NO_ISSUES":
+                continue
+            cfg["source_verification"] = {
+                **checked, "status": "PARTIAL_SOURCED_ANSWER",
+                "brain_profile": PROFILE,
+                "original_audit_failure": report.get("status"),
+                "removed_uncited_specific_lines": removed,
+                "recovered_from_draft": origin,
+                "independently_model_verified": True}
+            return _ai5_completeness_parity(
+                survivor, cfg, context, sources, web_status,
+                key, model, base, language), "COMPLETE"
 
     # An overloaded draft can fail the citation audit even when many READ
     # passages are available. The first correction sometimes preserves its
@@ -662,6 +701,17 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             "status": "GAPS_FOUND",
             "missing_count": len(fallback_scope.get("missing_requests") or []),
         }
+        retained = recovery.retain_scope_supported(grounded, fallback_scope)
+        if retained:
+            cfg["source_verification"] = {
+                "status": "SOURCE_BOUNDED_PARTIAL_UNAUDITED",
+                "reason": verdict.get("status", "UNVERIFIED"),
+                "brain_profile": PROFILE,
+                "recovery_scope_review": "GAPS_FOUND",
+                "remaining_scope_count": len(
+                    fallback_scope.get("missing_requests") or []),
+                "independently_model_verified": False}
+            return retained, "COMPLETE"
     # Generic public questions (technology, science, policy and their
     # follow-ups) previously had NO usable last-resort path: after the
     # model audit failed, only legal/procedure-specific recovery was tried
@@ -677,6 +727,17 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             quote_scope = ai5_engine.review_scope(
                 cfg, quoted, key, model, base)
         if quote_scope.get("status") == "GAPS_FOUND":
+            retained = recovery.retain_scope_supported(quoted, quote_scope)
+            if retained:
+                cfg["source_verification"] = {
+                    "status": "SOURCE_BOUNDED_PARTIAL_UNAUDITED",
+                    "reason": verdict.get("status", "UNVERIFIED"),
+                    "brain_profile": PROFILE,
+                    "recovery_scope_review": "GAPS_FOUND",
+                    "remaining_scope_count": len(
+                        quote_scope.get("missing_requests") or []),
+                    "independently_model_verified": False}
+                return retained, "COMPLETE"
             cfg["source_verification"] = {
                 "status": "RECOVERY_SCOPE_MISMATCH",
                 "reason": verdict.get("status", "NO_AUDIT_PASS"),

@@ -12,11 +12,11 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "c2c46da0c756ea1132f4a04725139c184273ff77",
-    "backend/app/ai6/chat.py": "f4072766a748c9318bf6a72a311008129d03877f",
+    "backend/app/ai6/ai5_replica.py": "e86f3f768b83110a5a57119451027918fbeac9c3",
+    "backend/app/ai6/chat.py": "80aeb9079152b790ff6207c33a14c8f71e43e70a",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
-    "backend/app/ai6/verification.py": "a8b558e19d6538e0c9043f76f770271e23e6b703",
+    "backend/app/ai6/verification.py": "4050233d91727caf3d7aa4f027077f1611121d4f",
     "backend/app/ai6/context.py": "8f5c5f82a24ed84a15c0ccc4476b618e42917b28",
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
     "backend/app/ai6/language.py": "6ca4e51b74727f5a15583bb00fe49590b58b145d",
@@ -25,13 +25,14 @@
     "backend/app/ai6/procedure.py": "561a42cd5d00aaaf0107406bb80232035df95618",
     "backend/app/ai6/plenary_recovery.py": "d90ebf73d053558647341996929846b6d67aa3e8",
     "backend/app/ai6/legal.py": "d88db70449973e8bf0923debfc8946f9c17f5f91",
-    "backend/app/ai6/recovery.py": "3e7c460c5c7c077c25ee9da89777f85ba9007de0",
+    "backend/app/ai6/recovery.py": "bee94645c20cc9a08edff699f2002ecdf5570742",
     "backend/app/ai5/engine.py": "08dfc3ff9ee0fce7aecaa114963aa0062c6eb12d",
     "backend/app/ai5/web.py": "50117b4e9a514e1b727752636564dbb3882ed572",
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
-    "backend/app/ai6/evidence_guidance.py": "5c9f0147b7a2d9c1a6a555ca51b9bb3209353f2a"
+    "backend/app/ai6/evidence_guidance.py": "5c9f0147b7a2d9c1a6a555ca51b9bb3209353f2a",
+    "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4"
   },
   "configuration_contract": {
     "source_mode": "WEB_ONLY",
@@ -65,7 +66,7 @@
     "Real staging manual QA before explicit baseline approval."
   ],
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
-  "next_step": "Run AI6 focused and complete backend/AI5/DANIA regression on this QA-only candidate; do not build/publish GHCR or deploy Render without new explicit approval. Live staging answer-quality acceptance is pending.",
+  "next_step": "Run focused AI6 and full backend/AI5/DANIA regression; no Docker publication or Render deployment. Explicitly approve any subsequent staging publication.",
   "last_protected_refinement": {
     "status": "QA_ONLY_AWAITING_LIVE_ANSWER_ACCEPTANCE",
     "authorization": "User requested AI6 to truly replicate AI5 answer-generation quality without touching AI5 or DANIA. This development task authorizes AI6-only implementation and regression tests; no Docker publication or Render deployment.",
@@ -84,7 +85,10 @@
       "The independent claim reviewer received cited lines only; uncited specific numeric/legal claims elsewhere in the answer were not checked.",
       "The general Bawaslu duties classifier accepted any question containing Bawaslu and responsibilities, even when the duties belonged to overseas offices or another specific entity; the legal fallback could therefore answer a different question with genuine but irrelevant official citations.",
       "AI6 could trigger a generic Bawaslu statutes/duties source rescue in a geographically scoped institution question without actually searching for the requested location inventory.",
-      "An AI5-scope-reviewed draft with all user obligations omitted could be retained after a failed correction; final official and quotation fallbacks also bypassed topic-completeness review."
+      "An AI5-scope-reviewed draft with all user obligations omitted could be retained after a failed correction; final official and quotation fallbacks also bypassed topic-completeness review.",
+      "Corrected draft claim indexes were applied to the original draft, risking removal of unrelated valid claims.",
+      "Specific uncited factual lines could discard otherwise source-supported content rather than targeted pruning and independent re-review.",
+      "API synthesis COMPLETE reports request completion, not independent source verification or answer coverage; the distinction was not exposed."
     ],
     "affected_components": [
       "AI6 source-review citation preservation and bounded source batching",
@@ -92,7 +96,9 @@
       "AI6 actual public chat synthesis gate and AI6 QA tests",
       "AI6 authenticated chat only: evidence authorization and audit/completeness eligibility for search-free follow-ups",
       "Topic-neutral AI6-only composition guidance, universal completeness review, one-source evidence-first recovery, and precise uncited-claim blocking.",
-      "AI6-only precise subject classification in official duties fallback; topic-appropriate bounded geographic WWW gap search; all-omitted answer suppression and recovery scope checks."
+      "AI6-only precise subject classification in official duties fallback; topic-appropriate bounded geographic WWW gap search; all-omitted answer suppression and recovery scope checks.",
+      "AI6 source-preserving recovery tied to the exact audited draft; conservative uncited-fact stripping with independent re-audit; scope-relevant partial retention.",
+      "AI6 additive answer_quality API metadata distinguishes generation, verification and completeness."
     ],
     "explicitly_unchanged": [
       "AI5 engine, API, web research and saved state",
@@ -114,7 +120,8 @@
       "Live QA after separate permission for GHCR image and separate Render approval",
       "Actual authenticated AI6 no-search follow-up: reused owner-scoped READ evidence triggers independent audit and AI5 completeness, but independent topic/current queries cannot inherit stale sources.",
       "Universal EN/ID/MY and cross-topic quality contracts, single-topic completeness revisions with re-audit, uncited precise-claim rejection, protected specialist QA, and full regression.",
-      "Offline exact original central duties QA and unrelated geographic/institutional requests in EN/ID/MY; source safety, scope gate, QA04/QA04B specialist isolation and full backend AI5/DANIA regression."
+      "Offline exact original central duties QA and unrelated geographic/institutional requests in EN/ID/MY; source safety, scope gate, QA04/QA04B specialist isolation and full backend AI5/DANIA regression.",
+      "Corrected-draft versus original reviewer-index mapping, unsafe uncited numerical assertions, source-supported partial retention, cross-topic question coverage, status diagnostics and full regression."
     ],
     "publish_or_deploy_authorized": false
   }

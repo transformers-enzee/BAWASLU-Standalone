@@ -13,9 +13,48 @@ from app.ai5 import engine as ai5_engine, web as ai5_web
 from app.ai5.api import needs_tools
 from app.ai4.core import profile_context
 from app.unified_ai.contract import safe_for_public
-from . import context as followup, history, reasoning, research
+from . import context as followup, history, reasoning, research, verification
 
 LOG = logging.getLogger(__name__)
+
+
+def answer_quality_status(synthesis_status, verification_state, read_count):
+    """Additive API-only answer assessment; protocol success != QA pass.
+
+    Never expose source passages, prompts, private chat or credentials.
+    """
+    details = verification_state if isinstance(verification_state, dict) else {}
+    status = str(details.get("status") or "NOT_RUN")
+    coverage = str(details.get("ai5_scope_review")
+                   or details.get("recovery_scope_review") or "NOT_RUN")
+    if synthesis_status != "COMPLETE":
+        level = "GENERATION_INCOMPLETE"
+    elif status == "MODEL_REVIEW_NO_ISSUES":
+        level = ("VERIFIED_COMPLETE" if coverage == "COVERED" else
+                 "VERIFIED_COVERAGE_UNASSESSED" if coverage in ("NOT_RUN", "UNAVAILABLE")
+                 else "VERIFIED_PARTIAL")
+    elif status == "PARTIAL_SOURCED_ANSWER":
+        level = "VERIFIED_PARTIAL"
+    elif status in ("QUESTION_SCOPE_MISMATCH", "RECOVERY_SCOPE_MISMATCH",
+                    "EVIDENCE_LIMITED"):
+        level = "EVIDENCE_LIMITED"
+    elif status in ("SOURCE_BOUNDED_OFFICIAL",
+                    "SOURCE_BOUNDED_PRIMARY_UNAUDITED",
+                    "SOURCE_BOUNDED_PARTIAL_UNAUDITED",
+                    "DIRECT_READ_EXCERPTS_UNAUDITED"):
+        level = "SOURCE_BOUNDED_UNAUDITED"
+    else:
+        level = "NOT_INDEPENDENTLY_VERIFIED"
+    reason = str(details.get("initial_audit_status")
+                 or details.get("original_audit_failure")
+                 or details.get("reason") or status)
+    return {"status": level,
+            "generation_completed": synthesis_status == "COMPLETE",
+            "claim_verification": status,
+            "claim_failure_category": verification.failure_category(reason),
+            "coverage_review": coverage,
+            "read_public_pages": int(read_count),
+            "independently_verified": level.startswith("VERIFIED_")}
 
 
 def run(body, db, user, grant, *, researcher=None, synthesizer=None):
@@ -162,6 +201,8 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
                 "ai6_qa04_retrieval": qa04_retrieval,
                 "source_verification": cfg.get("source_verification", {
                     "status": "NOT_RUN"}),
+                "answer_quality": answer_quality_status(
+                    status, cfg.get("source_verification"), len(sources)),
                 "actions_executed": False, "save_status": "NOT_SAVED"}
     if status != "COMPLETE" or not isinstance(answer, dict):
         return response

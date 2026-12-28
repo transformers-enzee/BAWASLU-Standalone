@@ -276,6 +276,32 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
         "actions_executed": False,
     }
 
+def retain_scope_supported(answer, scope):
+    """Retain limited source text only after a reviewer finds a useful part.
+
+    This never certifies cited claims; it merely avoids discarding relevant
+    source-bound material when another explicit question part is unanswered.
+    """
+    if not isinstance(answer, dict) or not isinstance(scope, dict):
+        return None
+    if scope.get("status") != "GAPS_FOUND":
+        return None
+    answered = [item for item in (scope.get("items") or [])
+                if isinstance(item, dict)
+                and item.get("status") in ("ANSWERED", "DISCLOSED_GAP")]
+    if not answered or not answer.get("source_ids"):
+        return None
+    result = dict(answer)
+    pending = list(result.get("open_questions") or [])
+    for part in (scope.get("missing_requests") or [])[:4]:
+        if isinstance(part, str) and part.strip():
+            item = "Unresolved request: " + part.strip()[:220]
+            if item not in pending:
+                pending.append(item)
+    result["open_questions"] = pending[:8]
+    return result
+
+
 def support_note(language, removed):
     """Explain source limitations clearly without internal counts."""
     if language == "Indonesian":

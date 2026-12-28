@@ -1,5 +1,5 @@
-from datetime import datetime
-from sqlalchemy import String, Text, Integer, Boolean, DateTime, ForeignKey, UniqueConstraint, LargeBinary
+from datetime import date, datetime
+from sqlalchemy import String, Text, Integer, Boolean, Date, DateTime, ForeignKey, UniqueConstraint, LargeBinary
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -120,6 +120,25 @@ class WatchlistItem(Base):
     notes: Mapped[str] = mapped_column(Text, default='')
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class CandidatePublicAppearance(Base):
+    """Coarse, historical, officer-verified public event. Never a live location."""
+    __tablename__ = 'candidate_public_appearances'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey('watchlist_items.id', ondelete='CASCADE'), index=True, nullable=False)
+    event_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    country: Mapped[str] = mapped_column(String(100), nullable=False)
+    province: Mapped[str] = mapped_column(String(100), default='', nullable=False)
+    city: Mapped[str] = mapped_column(String(100), default='', nullable=False)
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    source_title: Mapped[str] = mapped_column(String(240), nullable=False)
+    evidence_excerpt: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default='VERIFIED', index=True, nullable=False)
+    verified_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    verified_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    retracted_by: Mapped[str] = mapped_column(String(128), default='', nullable=False)
+    retracted_at: Mapped[datetime|None] = mapped_column(DateTime, nullable=True)
+
 
 class SourceAccount(Base):
     __tablename__='source_accounts'

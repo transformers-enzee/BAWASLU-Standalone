@@ -56,11 +56,17 @@ assert.equal(assignmentPayload(origin,preview,{...values,assignee_id:null},false
 assert.equal(assignmentPayload(origin,preview,{...values,assignee_id:null},false).send,false);
 assert.equal(assignmentPayload(origin,preview,{...values,objective:'  Note  '},true).objective,'Note');
 assert.deepEqual(assignmentOfficers(preview.options,[]),[]);
-assert.throws(()=>assignmentPayload(origin,{...preview,sources:[],blocked_reason:'NO_REVIEWED_EVIDENCE'},values,false));
+assert.throws(()=>assignmentPayload(origin,{...preview,sources:[],blocked_reason:'NO_AUTHORIZED_EVIDENCE'},values,false));
 assert.ok(panel.includes('className="ia-drawer"')&&panel.includes('Assignment draft')&&panel.includes('Additional instructions (optional)')&&panel.includes('Recommended actions')&&panel.includes('Select unit first'));
 assert.ok(panel.includes("T('New draft','Draf baru')")&&panel.includes('DraftReference')&&panel.includes('DraftSourceCard'));
 assert.ok(read('../src/pages/CaseManagement.jsx').includes('DraftReference reference={idLabel(c)}'));
 assert.ok(panel.includes('NO_SCOPED_EVIDENCE')&&panel.includes('!canPersist||busy')&&panel.includes('className="ia-fields"'));
+const pendingPreview={...preview,blocked_reason:null,sources:[{key:'90:11',verified_province:'',review_required:true}]};
+assert.deepEqual(assignmentOfficers(pendingPreview.options,pendingPreview.sources).map(x=>x.id),[4]);
+assert.equal(assignmentPayload(origin,pendingPreview,{...values,assignee_id:4},true).send,true);
+assert.equal(assignmentPayload(origin,pendingPreview,{...values,assignee_id:null},false).send,false);
+assert.throws(()=>assignmentPayload(origin,pendingPreview,values,true));
+assert.ok(panel.includes('You can still save or send this assignment for verification.')&&!panel.includes('Complete Human Review before saving or sending'));
 assert.throws(()=>assignmentPayload(origin,preview,{...values,assignee_id:6},true));
 assert.deepEqual(assignmentOfficers(preview.options,[...preview.sources,{key:'90:12',verified_province:'Bali'}]).map(x=>x.id),[4]);
 assert.ok(read('../src/components/intel/ElectoralGeneratedPriority.jsx').includes("caseDeskRequest('/desk/links'"));
@@ -88,7 +94,7 @@ console.log('PASS full-width board, page-level split details, role-specific stag
 // cards; selecting Prepare only mounts the shared read-only assignment drawer.
 const picker=layoutPage.slice(layoutPage.indexOf('function PreparePicker('),layoutPage.indexOf('function CaseList('));
 assert.ok(picker.includes('for(const [domain] of DOMAINS)')&&picker.includes('DOMAINS.map'));
-assert.ok(picker.includes('cm-prepare-group')&&picker.includes('cm-prepare-row')&&picker.includes('Review required'));
+assert.ok(picker.includes('cm-prepare-group')&&picker.includes('cm-prepare-row')&&picker.includes('Human Review incomplete'));
 assert.ok(picker.includes("'/desk/priorities/'+domain")&&!picker.includes("'/desk/cases'"));
 assert.ok(picker.includes('No saved Priority Actions')&&picker.includes('Saved intelligence needs to be refreshed'));
 assert.ok(!picker.includes('cm-source-tabs')&&!picker.includes('default reporting period'));

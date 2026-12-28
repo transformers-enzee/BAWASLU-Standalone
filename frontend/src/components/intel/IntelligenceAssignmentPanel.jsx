@@ -32,7 +32,8 @@ export default function IntelligenceAssignmentPanel({target,language='en',onClos
  const invalidDate=v.due_date&&v.due_date<wibDay();
  const ready=Boolean(canPersist&&v.title.trim()&&v.department&&officers.some(o=>o.id===v.assignee_id)&&v.due_date&&!invalidDate);
  const places=[...new Set(sources.map(x=>x.verified_province).filter(Boolean))];
- const blockedMessage=preview?.blocked_reason==='NO_SCOPED_EVIDENCE'?T('No reviewed evidence matches your authorized receiving province.','Tidak ada bukti ditinjau yang cocok dengan provinsi penerima yang diizinkan.'):T('None of the cited evidence has completed Human Review. Complete Human Review before saving or sending this assignment.','Belum ada bukti yang menyelesaikan Tinjauan Petugas. Selesaikan Tinjauan Petugas sebelum menyimpan atau mengirim penugasan.');
+ const pendingReview=sources.filter(s=>s.review_required===true).length;
+ const blockedMessage=preview?.blocked_reason==='NO_SCOPED_EVIDENCE'?T('No cited evidence matches your verified receiving province.','Tidak ada bukti yang dirujuk sesuai dengan provinsi penerima terverifikasi.'):T('No authorized cited evidence is available for this assignment.','Tidak ada bukti yang dirujuk dan diizinkan untuk penugasan ini.');
  async function persist(send){
   if(pending.current||!canPersist||invalidDate||(send&&!ready))return;
   pending.current=true;setBusy(true);setError('');
@@ -73,11 +74,12 @@ export default function IntelligenceAssignmentPanel({target,language='en',onClos
       <section className="ia-actions">
        <div className="ia-actions-head"><h3>{T('Recommended actions','Rekomendasi tindakan')}</h3><button type="button" className="ia-evidence-btn" disabled={!sources.length} aria-expanded={showEvidence} onClick={()=>setShowEvidence(x=>!x)}><FileText size={13}/>{T('View evidence','Lihat bukti')} ({sources.length})</button></div>
        {target.actions?.length?<ol>{target.actions.map((a,i)=><li key={i}>{a}</li>)}</ol>:<p className="ia-muted">{T('No recommended actions provided.','Tidak ada rekomendasi tindakan.')}</p>}
-       {showEvidence&&sources.length>0&&<div className="ia-evidence-list">{sources.map(s=><article key={s.key}><strong>{s.title||T('Evidence record','Catatan bukti')}</strong>{s.excerpt&&<p>{s.excerpt}</p>}{s.verified_province&&<small>{s.verified_province}</small>}{safeSourceUrl(s.source_url)&&<a href={safeSourceUrl(s.source_url)} target="_blank" rel="noopener noreferrer"><ExternalLink size={12}/>{T('Open original source','Buka sumber asli')}</a>}</article>)}</div>}
+       {showEvidence&&sources.length>0&&<div className="ia-evidence-list">{sources.map(s=><article key={s.key}><strong>{s.title||T('Evidence record','Catatan bukti')}</strong>{s.excerpt&&<p>{s.excerpt}</p>}{s.review_required===true&&<small className="block">{T('Human Review incomplete','Tinjauan Petugas belum lengkap')}</small>}{s.verified_province&&<small>{s.verified_province}</small>}{safeSourceUrl(s.source_url)&&<a href={safeSourceUrl(s.source_url)} target="_blank" rel="noopener noreferrer"><ExternalLink size={12}/>{T('Open original source','Buka sumber asli')}</a>}</article>)}</div>}
        {preview&&Number.isInteger(target.citedCount)&&target.citedCount>sources.length&&<p className="ia-muted">{sources.length} {T('eligible for assignment out of','memenuhi syarat penugasan dari')} {target.citedCount} {T('cited evidence records.','catatan bukti yang dirujuk.')}</p>}
       </section>
-      {loading&&<p role="status" className="ia-loading"><Loader2 size={15} className="animate-spin"/>{T('Checking reviewed evidence and authorized officers…','Memeriksa bukti dan petugas berwenang…')}</p>}
+      {loading&&<p role="status" className="ia-loading"><Loader2 size={15} className="animate-spin"/>{T('Checking cited evidence and authorized officers…','Memeriksa bukti dan petugas berwenang…')}</p>}
       {preview?.blocked_reason&&<div role="status" className="ia-notice">{blockedMessage}</div>}
+      {canPersist&&pendingReview>0&&<div role="status" className="ia-notice">{pendingReview}/{sources.length} {T('linked records have not completed Human Review. You can still save or send this assignment for verification.','catatan tertaut belum menyelesaikan Tinjauan Petugas. Penugasan tetap dapat disimpan atau dikirim untuk verifikasi.')}</div>}
       {canPersist&&!officers.length&&<div role="status" className="ia-notice">{T('No eligible receiving officer is available. You can still save a draft.','Tidak ada petugas penerima yang memenuhi syarat. Anda masih dapat menyimpan draf.')}</div>}
       {error&&<div role="alert" className="ia-error">{error}{!preview&&<button type="button" onClick={()=>setAttempt(n=>n+1)}>{T('Retry','Coba lagi')}</button>}</div>}
      </>}

@@ -65,7 +65,7 @@ export function eligibleOfficers(options,scope,province,review=false){
  return (options?.officers||[]).filter(o=>o.scope===scope&&(scope==='NATIONAL'||o.province===province)&&(review?o.can_approve:o.can_receive));
 }
 // Navigation state is only a draft. The server revalidates current signature,
-// card index, scope, review completeness, and selected evidence on save.
+// card index, scope and selected evidence on save; review status is informational.
 export function makeDeskHandoff({domain,accessId,card,index,signature,selection,rows,language}){
  const l=language==='id'?'id':'en';
  if(!card||index<0||!signature||!rows?.length)return null;
@@ -97,7 +97,7 @@ export function assignmentOfficers(options,sources){
  return (options?.officers||[]).filter(o=>o.can_receive&&(options.user_scope==='NATIONAL'?(o.scope==='NATIONAL'||(same&&o.scope==='PROVINCE'&&o.province===province)):(same&&o.scope==='PROVINCE'&&o.province===options.user_province&&province===options.user_province)));
 }
 export function assignmentPayload(origin,preview,values,send){
- if(!preview?.sources?.length||preview.blocked_reason)throw Error("No eligible reviewed evidence for this assignment.");
+ if(!preview?.sources?.length||preview.blocked_reason)throw Error("No authorized cited evidence for this assignment.");
  const officer=assignmentOfficers(preview.options,preview.sources).find(o=>o.id===values.assignee_id);
  if(values.assignee_id&&!officer)throw Error('Select an authorized receiving officer.');
  const target_scope=officer?.scope||preview.options.user_scope;

@@ -81,7 +81,7 @@ def test_draft_accept_investigate_approve_resolve_and_reopen(db):
     with pytest.raises(HTTPException):
         cw._require_legacy_case(db,cid)
 
-def test_priority_current_signature_and_review_gate(db,monkeypatch):
+def test_priority_current_signature_and_nonblocking_review_status(db,monkeypatch):
     from app import command_centre_reviewed, electoral_ai_briefing, bawaslu_ai_briefing
     monkeypatch.setenv("BAWASLU_INBOX_GATE1_READ_ENABLED","1")
     sig="a"*64
@@ -118,17 +118,49 @@ def test_priority_current_signature_and_review_gate(db,monkeypatch):
     with pytest.raises(HTTPException) as exc:
         prepare(db,origin={"domain":"electoral","signature":"b"*64,"card_index":0},evidence_keys=["90:11"])
     assert exc.value.status_code==409
-    snap.evidence["90:11"]["source_stage"]="AI_PRIORITY_REVIEW_REQUIRED"
+    # Review state remains incomplete: new internal case assignments do not
+    # create or alter a Human Review decision or confirm incident jurisdiction.
+    from app.models import AuditEvent, SocialListeningResult, CampaignEvidence, EvidenceAssessment
+    from app.inbox_gate_integrity import GATE1_AUDIT_SUBJECT
+    snap.evidence["90:11"].update(source_stage="AI_PRIORITY_REVIEW_REQUIRED",officer_review=None,province="Riau")
+    card["title"]["en"]="A new unreviewed priority"
+    for rid in (12,13,14):
+        db.add(SocialListeningResult(id=rid,run_id=2,platform="instagram",
+                text_content="Reported issue for verification",canonical_url=f"https://example.test/post/{rid}",published_at="2026-11-05"))
+        db.add(CampaignEvidence(campaign_id=90,result_id=rid))
+        db.add(EvidenceAssessment(campaign_id=90,result_id=rid,assessment_version=1,relevance_label="RELEVANT"))
+        snap.evidence[f"90:{rid}"]={"source_stage":"AI_PRIORITY_REVIEW_REQUIRED","officer_review":None,"province":""}
+    db.commit()
+    card["evidence_ids"]=[f"90:{rid}" for rid in (11,12,13,14)]
     count=db.query(cw.CaseAssignment).count()
-    blocked=desk.prepare_preview(desk.PreparePreview(origin={"domain":"electoral","signature":sig,"card_index":0}),user(db,1),db)
-    assert blocked["sources"]==[] and blocked["blocked_reason"]=="NO_REVIEWED_EVIDENCE"
-    assert blocked["options"]["can_create"] and db.query(cw.CaseAssignment).count()==count
-    with pytest.raises(HTTPException) as empty_error:
-        prepare(db,origin={"domain":"electoral","signature":sig,"card_index":0},evidence_keys=[],send=False)
-    assert empty_error.value.status_code==422
-    with pytest.raises(HTTPException) as exc:
-        prepare(db,origin={"domain":"electoral","signature":sig,"card_index":0},evidence_keys=["90:11"])
-    assert exc.value.status_code==422
+    review_count=db.query(AuditEvent).filter_by(subject_type=GATE1_AUDIT_SUBJECT).count()
+    for domain in ("electoral","reputation"):
+        origin={"domain":domain,"signature":sig,"card_index":0}
+        preview=desk.prepare_preview(desk.PreparePreview(origin=origin),user(db,1),db)
+        assert preview["blocked_reason"] is None and len(preview["sources"])==4
+        assert all(r["review_required"] and r["verified_province"]=="" for r in preview["sources"])
+        assert preview["sources"][0]["key"]=="90:11" and preview["options"]["can_create"]
+        with pytest.raises(HTTPException) as empty_error:
+            prepare(db,origin=origin,evidence_keys=[],send=False)
+        assert empty_error.value.status_code==422
+        with pytest.raises(HTTPException) as uncited:
+            prepare(db,origin=origin,evidence_keys=["90:999"],send=True)
+        assert uncited.value.status_code==422
+        with pytest.raises(HTTPException) as no_jurisdiction:
+            prepare(db,origin=origin,evidence_keys=["90:11"],send=True,target_scope="PROVINCE",target_province="Riau",assignee_id=2)
+        assert no_jurisdiction.value.status_code==422
+        sent=domain=="electoral"
+        result=prepare(db,origin=origin,evidence_keys=card["evidence_ids"],send=sent)
+        assert not result["existing"]
+        cid=result["case_id"]
+        if not sent:
+            assert desk.detail(cid,user(db,1),db)["case"]["stage"]=="DRAFT"
+            assert act(db,cid,1,"DRAFT","SEND")["stage"]=="ASSIGNED"
+        detail=desk.detail(cid,user(db,4),db)
+        assert detail["case"]["stage"]=="ASSIGNED"
+        assert len(detail["metadata"]["evidence"])==4 and all(r["review_required"] for r in detail["metadata"]["evidence"])
+    assert db.query(cw.CaseAssignment).count()==count+2
+    assert db.query(AuditEvent).filter_by(subject_type=GATE1_AUDIT_SUBJECT).count()==review_count
 
 
 def test_return_reassign_visibility_documents_and_role_guards(db):
@@ -199,8 +231,8 @@ def test_priority_catalog_saved_periods_review_required_and_scope(db,monkeypatch
     assert first["period_days"]==7 and first["origin"]["date_to"]==scopes[0][0]["date_to"]
     assert first["sources"][0]["key"]=="90:11" and first["locations"]==["Riau"]
     assert first["review_required"] is False and first["actions"]==card["actions"]
-    assert second["review_required"] is True and second["sources"]==[]
-    assert desk.prepare_preview(desk.PreparePreview(origin=second["origin"]),user(db,1),db)["blocked_reason"]=="NO_REVIEWED_EVIDENCE"
+    assert second["review_required"] is True and second["sources"][0]["key"]=="90:12"
+    assert second["sources"][0]["review_required"] and second["sources"][0]["verified_province"]==""
     with pytest.raises(HTTPException) as exc:
         prepare(db,origin=second["origin"],evidence_keys=[],send=False)
     assert exc.value.status_code==422
@@ -235,3 +267,35 @@ def test_priority_catalog_candidate_multiple_periods_and_review_required(db,monk
     assert action["origin"]["period_days"]==90 and action["review_required"] and not action["sources"]
     assert action["actions"][0]["en"]=="Verify original post"
     assert db.query(cw.CaseAssignment).count()==0
+
+
+def test_candidate_citations_can_be_assigned_before_human_review(db,monkeypatch):
+    from app import candidate_intelligence_landscape as ci
+    from app.models import AuditEvent
+    from app.inbox_gate_integrity import GATE1_AUDIT_SUBJECT
+    from datetime import datetime
+    item={"id":"priority-1","title_en":"Candidate verification","title_id":"Verifikasi kandidat",
+          "evidence_ids":["11"],"action_en":"Verify original post","action_id":"Verifikasi unggahan"}
+    row=SimpleNamespace(updated_at=datetime(2026,12,24),result_json=json.dumps(
+        {"version":ci.VERSION,"headline_en":"Test","headline_id":"Test","summary_en":"Test","summary_id":"Test",
+         "briefing_evidence_ids":["11"],"priorities":[item]}))
+    monkeypatch.setattr(ci,"_scope",lambda db,p,data:([],{"period_days":data["period_days"]},"test"))
+    monkeypatch.setattr(ci,"_get_row",lambda *a:(row,None))
+    monkeypatch.setattr(ci,"_cited_authorized_evidence",lambda *a,**k:[{"id":"11"}])
+    origin={"domain":"candidate","signature":row.updated_at.isoformat()+"Z","priority_id":"priority-1"}
+    preview=desk.prepare_preview(desk.PreparePreview(origin=origin),user(db,1),db)
+    assert preview["blocked_reason"] is None
+    assert preview["sources"][0]["key"]=="11" and preview["sources"][0]["review_required"]
+    count=db.query(AuditEvent).filter_by(subject_type=GATE1_AUDIT_SUBJECT).count()
+    cid=prepare(db,origin=origin,evidence_keys=["11"],send=True)["case_id"]
+    detail=desk.detail(cid,user(db,4),db)
+    assert detail["metadata"]["evidence"][0]["review_required"]
+    ref=detail["metadata"]["origin"]
+    changed={**ref,"evidence_ids":["91:11"]}
+    assert desk._visible_active_origin(db,profile(db,user(db,1)),1,desk._origin_key(changed),origin=changed)==cid
+    assert db.query(AuditEvent).filter_by(subject_type=GATE1_AUDIT_SUBJECT).count()==count
+    # The source must still be present in the freshly authorized candidate feed.
+    monkeypatch.setattr(ci,"_cited_authorized_evidence",lambda *a,**k:[])
+    assert desk.prepare_preview(desk.PreparePreview(origin=origin),user(db,1),db)["blocked_reason"]=="NO_AUTHORIZED_EVIDENCE"
+    with pytest.raises(HTTPException):
+        prepare(db,origin=origin,evidence_keys=["11"],send=True)

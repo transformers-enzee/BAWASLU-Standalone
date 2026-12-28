@@ -147,13 +147,45 @@ class PrepareCase(BaseModel):
     send: bool = False
 
 
+def _review_complete(row):
+    return bool(row.get("source_stage")=="OFFICER_REVIEWED" and row.get("officer_review") and not row.get("missing_fields"))
+
+
+def _priority_source(db,p,cid,rid,domain,*,review_complete=False,reviewed_province=""):
+    """Attach a current cited source for verification, not a Human Review decision.
+
+    Always check access to the actual campaign/post. A province mentioned by
+    AI is not a verified receiving jurisdiction.
+    """
+    from .jurisdiction_review import scoped_post, jurisdiction_status
+    try:
+        campaign,post,relevant=scoped_post(db,p,cid,rid)
+    except (ValueError,PermissionError):
+        raise HTTPException(403,"Evidence no longer available")
+    if relevant and domain!="reputation":
+        src=cw._source(db,p,"SOCIAL",str(post.id),campaign.id)
+    else:
+        location=jurisdiction_status(db,campaign.id,post.id,post)
+        label,type_={"reputation":("Institutional feedback","BAWASLU_ISSUE"),
+                     "electoral":("Electoral process","ELECTORAL_ISSUE"),
+                     "candidate":("Candidate monitoring","CANDIDATE")}[domain]
+        src={"source_type":"SOCIAL","source_id":str(post.id),"campaign_id":campaign.id,
+             "title":cw._clean(post.text_content,170),"excerpt":(post.text_content or "")[:950],
+             "source_url":post.canonical_url or "","tags":[{"type":type_,"label":label,"verified":False}],
+             "suggested_provinces":[],"verified_province":location.get("incident_province") if location.get("incident_jurisdiction_verified") else ""}
+    if review_complete and reviewed_province:
+        src["verified_province"]=reviewed_province
+    src["review_required"]=not review_complete
+    return src
+
+
 def _candidate_sources(db,p,origin,keys,*,list_eligible=False,catalog=False):
     from . import candidate_intelligence_landscape as ci
     from .models import CampaignEvidence, MonitoringCampaign, SocialListeningResult, AuditEvent
     from .access import allowed
     from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT
     from .inbox_publication_gate import OPERATIONAL_ACTION
-    from .command_centre_reviewed import classify_pair,DECISION_ACTION
+    from .command_centre_reviewed import classify_pair,DECISION_ACTION,is_routing_qa
     try: candidates,scope,key=ci._scope(db,p,origin.model_dump())
     except (ValueError,PermissionError): raise HTTPException(422,"Invalid Candidate Intelligence scope")
     row,_=ci._get_row(db,p,key)
@@ -164,7 +196,7 @@ def _candidate_sources(db,p,origin,keys,*,list_eligible=False,catalog=False):
     if not item: raise HTTPException(409,"Priority unavailable")
     evidence=ci._cited_authorized_evidence(db,p,candidates,scope,report,item["evidence_ids"])
     # Catalog titles must not disclose a report whose citations are no longer
-    # visible to the coordinator. The existing prepare-preview/write path is unchanged.
+    # visible to the coordinator.
     if catalog and (not evidence or {str(post["id"]) for post in evidence}!=set(map(str,item["evidence_ids"]))):
         raise HTTPException(409,"Candidate evidence changed; refresh intelligence")
     mapped={}
@@ -172,19 +204,27 @@ def _candidate_sources(db,p,origin,keys,*,list_eligible=False,catalog=False):
         rid=int(post["id"])
         source=db.get(SocialListeningResult,rid)
         if not source: continue
+        fallback=None
         for link in db.query(CampaignEvidence).filter(CampaignEvidence.result_id==rid,CampaignEvidence.match_method!="WATCHLIST_ACCOUNT").order_by(CampaignEvidence.campaign_id).all():
             campaign=db.get(MonitoringCampaign,link.campaign_id)
-            if not campaign or not allowed(p,campaign): continue
+            if not campaign or not allowed(p,campaign) or is_routing_qa(campaign,source): continue
             def event(action):
                 return db.query(AuditEvent).filter_by(subject_type=GATE1_AUDIT_SUBJECT,subject_id=f"{campaign.id}:{rid}",action=action).order_by(AuditEvent.id.desc()).first()
             valid=classify_pair(campaign,source,event(DECISION_ACTION),event(OPERATIONAL_ACTION))
-            if not valid or not valid.get("operations"): continue
-            try: src=cw._source(db,p,"SOCIAL",str(rid),campaign.id)
+            complete=bool(valid and valid.get("operations"))
+            try:
+                src=_priority_source(db,p,campaign.id,rid,"candidate",review_complete=complete,
+                                     reviewed_province=(valid or {}).get("province") or "")
             except HTTPException: continue
-            if valid.get("province"): src["verified_province"]=valid["province"]
-            mapped[str(rid)]=src;break
+            # Retain the existing preference for a fully reviewed link, but an
+            # authorized current citation may also be assigned for verification.
+            if complete:
+                mapped[str(rid)]=src;break
+            if fallback is None: fallback=src
+        if str(rid) not in mapped and fallback is not None:
+            mapped[str(rid)]=fallback
     if list_eligible: keys=list(mapped)[:24]
-    if (not keys and not list_eligible) or not set(keys)<=set(mapped): raise HTTPException(422,"Select candidate evidence with a current, complete authorized Human Review")
+    if (not keys and not list_eligible) or not set(keys)<=set(mapped): raise HTTPException(422,"Select current authorized candidate evidence linked to a monitoring campaign")
     canonical=[f'{x["campaign_id"]}:{x["source_id"]}' for x in mapped.values()]
     ref={"domain":"candidate","title_en":item["title_en"],"evidence_ids":sorted(canonical),"priority_id":item["id"],"candidate_evidence_ids":sorted(str(x) for x in item["evidence_ids"])}
     card={"intelligence":{"en":item.get("finding_en",""),"id":item.get("finding_id","")},"why":item.get("outcome_en",""),"actions":[item.get("action_en",""),*item.get("supporting_steps_en",[])]}
@@ -192,14 +232,14 @@ def _candidate_sources(db,p,origin,keys,*,list_eligible=False,catalog=False):
 
 
 def _priority_sources(db,p,origin,keys,*,list_eligible=False):
-    """Resolve the current server-generated card, including current scope and
-    officer review. Never trust title, source text, role or evidence IDs sent by UI."""
+    """Resolve current cited evidence within the authorized scope. Human Review
+    status is retained, but is not a prerequisite for an internal assignment.
+    Never trust title, source text, role or evidence IDs sent by UI."""
     if origin.domain=="candidate": return _candidate_sources(db,p,origin,keys,list_eligible=list_eligible)
     from .command_centre_reviewed import reviewed_summary
     from .inbox_human_decisions import _electoral_scan_slots
     from .inbox_human_gate import _read_enabled
     from . import electoral_ai_briefing as ea, bawaslu_ai_briefing as ba
-    from .jurisdiction_review import scoped_post, jurisdiction_status
     _read_enabled()
     if not _electoral_scan_slots.acquire(timeout=20):
         raise HTTPException(503,"Intelligence is busy; retry shortly")
@@ -219,43 +259,27 @@ def _priority_sources(db,p,origin,keys,*,list_eligible=False):
         card=cards[origin.card_index]
         allowed_ids=set(card["evidence_ids"])
         if list_eligible:
-            keys=[k for k in dict.fromkeys(card["evidence_ids"]) if (row:=snapshot.evidence.get(k,{})).get("source_stage")=="OFFICER_REVIEWED" and row.get("officer_review") and not row.get("missing_fields")][:24]
-        if (not keys and not list_eligible) or not set(keys).issubset(allowed_ids):
+            keys=[k for k in dict.fromkeys(card["evidence_ids"]) if k in snapshot.evidence][:24]
+        if (not keys and not list_eligible) or not set(keys).issubset(allowed_ids & set(snapshot.evidence)):
             raise HTTPException(422,"Select evidence belonging to the current priority action")
         sources=[]
         for key in sorted(set(keys)):
-            row=snapshot.evidence.get(key,{})
-            # Unreviewed and incomplete evidence cannot be promoted by an assignment.
-            if row.get("source_stage")!="OFFICER_REVIEWED" or not row.get("officer_review") or row.get("missing_fields"):
-                raise HTTPException(422,"Complete Human Review for the selected evidence before preparing a case")
+            row=snapshot.evidence[key]
             cid,rid=key.split(":")
-            if rep or row.get("ai_relevance") not in ("RELEVANT","HIGHLY_RELEVANT"):
-                # Reputation evidence and officer-corrected relevance need not have saved AI relevance. Current
-                # authorized institutional feedback and an officer review are required.
-                try:
-                    campaign,post,_=scoped_post(db,p,cid,rid)
-                except (ValueError,PermissionError):
-                    raise HTTPException(403,"Evidence no longer available")
-                location=jurisdiction_status(db,campaign.id,post.id,post)
-                src={"source_type":"SOCIAL","source_id":str(post.id),"campaign_id":campaign.id,
-                     "title":cw._clean(post.text_content,170),"excerpt":(post.text_content or "")[:950],
-                     "source_url":post.canonical_url or "","tags": [{"type":"BAWASLU_ISSUE" if rep else "ELECTORAL_ISSUE","label":"Institutional feedback" if rep else "Electoral process","verified":False}],
-                     "suggested_provinces":[],"verified_province":location.get("incident_province") if location.get("incident_jurisdiction_verified") else ""}
-            else:
-                # Saved AI relevance is not a legal finding. Selected evidence
-                # was additionally gated by the current reviewed snapshot above.
-                src=cw._source(db,p,"SOCIAL",rid,int(cid))
-            # The current officer-reviewed operational-field projection is
-            # authoritative for jurisdiction; source office mentions are not.
-            if row.get("province"):
-                src["verified_province"]=row["province"]
-            sources.append(src)
+            sources.append(_priority_source(db,p,cid,rid,origin.domain,
+                review_complete=_review_complete(row),reviewed_province=row.get("province") or ""))
         return sources,_origin_ref(origin.domain,card),card
     finally:
         _electoral_scan_slots.release()
 
 
-def _visible_active_origin(db,p,uid,origin_key,exclude=None):
+def _candidate_origin_identity(ref):
+    if ref and ref.get("domain")=="candidate":
+        return (ref.get("priority_id"),ref.get("title_en"),tuple(sorted(set(ref.get("candidate_evidence_ids") or []))))
+    return None
+
+
+def _visible_active_origin(db,p,uid,origin_key,exclude=None,*,origin=None):
     if not origin_key:
         return None
     # A source-row lock serializes requests for the same priority. Read all
@@ -265,8 +289,11 @@ def _visible_active_origin(db,p,uid,origin_key,exclude=None):
     if exclude:
         q=q.filter(cw.CaseAssignment.id!=exclude)
     ids=[x[0] for x in q.with_entities(cw.CaseAssignment.id).all()]
+    candidate_identity=_candidate_origin_identity(origin)
     for cid,m in latest_metadata(db,ids).items():
-        if m.get("origin_key")==origin_key:
+        # The monitored candidate citations are stable even when Human Review
+        # changes which campaign links can be attached. Match legacy cases too.
+        if m.get("origin_key")==origin_key or (candidate_identity and candidate_identity==_candidate_origin_identity(m.get("origin"))):
             if not desk_visible(db.get(cw.CaseAssignment,cid),p,uid,m):
                 raise HTTPException(409,"An active assignment already exists for this priority")
             return cid
@@ -389,14 +416,13 @@ def _catalog_row(p,origin,title,title_id,actions,priority_id,cited,eligible,days
     return {"origin":origin.model_dump(),"title":title,"title_id":title_id or title,
             "actions":actions,"priority_id":priority_id,"cited_count":cited,
             "sources":scoped[:24],"locations":locations,"period_days":days,
-            "review_required":not bool(eligible),"scope_blocked":bool(eligible and not scoped)}
+            "review_required":not bool(eligible) or any(r.get("review_required") for r in scoped),"scope_blocked":bool(eligible and not scoped)}
 
 
 @router.get("/priorities/{domain}")
 def available_priorities(domain: Literal["electoral","reputation","candidate"],user:User=Depends(current_user),db:Session=Depends(get_db)):
-    """Read-only priority catalog. Include current review-required cards, but
-    do not create a case or treat an AI assessment as officer-reviewed evidence.
-    """
+    """Read-only priority catalog. Review status is informational; no case or
+    Human Review decision is created by listing current priorities."""
     p=profile(db,user);cw._require(p);_need(is_coordinator(p),"Only a Case Coordinator can prepare assignments")
     result=[];seen=set(); saved_count=0;current_count=0
     def finish():
@@ -425,7 +451,7 @@ def available_priorities(domain: Literal["electoral","reputation","candidate"],u
                     raise
                 except (ValueError,PermissionError): continue
                 current_count+=1
-                view=[{"key":str(r["source_id"]),"title":r.get("title",""),"verified_province":r.get("verified_province","")} for r in sources]
+                view=[{"key":str(r["source_id"]),"title":r.get("title",""),"verified_province":r.get("verified_province",""),"review_required":r.get("review_required",False)} for r in sources]
                 en=[item.get("action_en",""),*item.get("supporting_steps_en",[])]
                 ind=[item.get("action_id",""),*item.get("supporting_steps_id",[])]
                 actions=[{"en":a,"id":ind[n] if n<len(ind) and ind[n] else a} for n,a in enumerate(en) if a]
@@ -464,8 +490,9 @@ def available_priorities(domain: Literal["electoral","reputation","candidate"],u
                 sources=[]
                 for k in dict.fromkeys(card["evidence_ids"]):
                     row=snap.evidence[k]
-                    if row.get("source_stage")!="OFFICER_REVIEWED" or not row.get("officer_review") or row.get("missing_fields"): continue
-                    sources.append({"key":k,"title":row.get("title",""),"verified_province":row.get("province","")})
+                    complete=_review_complete(row)
+                    sources.append({"key":k,"title":row.get("title",""),"verified_province":row.get("province","") if complete else "",
+                                    "review_required":not complete})
                 origin=PriorityOrigin(domain=domain,signature=snap.signature,card_index=i,date_from=start,date_to=end)
                 result.append(_catalog_row(p,origin,card["title"]["en"],card["title"].get("id"),
                     card.get("actions",[]),card.get("priority_action_id",""),len(refs),sources,days))
@@ -486,7 +513,7 @@ def prepare_preview(body: PreparePreview,user: User=Depends(current_user),db: Se
     p=profile(db,user);cw._require(p,"add_intelligence");_need(is_coordinator(p),"Only a Case Coordinator can prepare assignments")
     sources,ref,_=_priority_sources(db,p,body.origin,body.evidence_keys,list_eligible=not body.evidence_keys)
     opts=_desk_options(user,db,p)
-    blocked_reason="NO_REVIEWED_EVIDENCE" if not sources else None
+    blocked_reason="NO_AUTHORIZED_EVIDENCE" if not sources else None
     if opts["user_scope"]=="PROVINCE":
         if body.evidence_keys and any(r.get("verified_province")!=opts["user_province"] for r in sources):
             raise HTTPException(422,"All attached evidence must share the verified receiving province")
@@ -495,7 +522,8 @@ def prepare_preview(body: PreparePreview,user: User=Depends(current_user),db: Se
         blocked_reason="NO_SCOPED_EVIDENCE"
     return {"options":opts,"title":ref["title_en"],"blocked_reason":blocked_reason,"sources":[
         {"key":str(r["source_id"]) if body.origin.domain=="candidate" else f'{r["campaign_id"]}:{r["source_id"]}',
-         "title":r.get("title",""),"verified_province":r.get("verified_province",""),"excerpt":r.get("excerpt",""),"source_url":r.get("source_url","")} for r in sources]}
+         "title":r.get("title",""),"verified_province":r.get("verified_province",""),"excerpt":r.get("excerpt",""),"source_url":r.get("source_url",""),
+         "review_required":r.get("review_required",False)} for r in sources]}
 
 
 @router.post("/cases")
@@ -528,7 +556,7 @@ def prepare(body: PrepareCase,user: User=Depends(current_user),db: Session=Depen
             locks.setdefault(("SOCIAL",int(cid),rid),{"source_type":"SOCIAL","campaign_id":int(cid),"source_id":rid})
     for _,src in sorted(locks.items(),key=lambda item:(item[0][0],str(item[0][1] or ""),item[0][2])):
         cw._lock_assignment_source(db,src)
-    duplicate=_visible_active_origin(db,p,user.id,origin_key)
+    duplicate=_visible_active_origin(db,p,user.id,origin_key,origin=origin)
     if duplicate:
         return {"case_id":duplicate,"existing":True,"created_at":db.get(cw.CaseAssignment,duplicate).created_at.isoformat()}
     if not origin:
@@ -696,7 +724,10 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
         if m.get("origin_selection"):
             selection=PriorityOrigin(**m["origin_selection"])
             selected=[str(src["source_id"]) if selection.domain=="candidate" else f'{src["campaign_id"]}:{src["source_id"]}' for src in m["evidence"]]
-            _priority_sources(db,p,selection,selected)
+            refreshed,_,_=_priority_sources(db,p,selection,selected)
+            if c.target_scope=="PROVINCE" and any(src.get("verified_province")!=c.target_province for src in refreshed):
+                raise HTTPException(422,"All attached records must have verified jurisdiction in the receiving province")
+            m["evidence"]=refreshed
         from .jurisdiction_review import scoped_post
         for src in m["evidence"]:
             if src["source_type"]=="SOCIAL":
@@ -806,7 +837,7 @@ def action(case_id:int,body:DeskAction,user:User=Depends(current_user),db:Sessio
         if m.get("origin"):
             for key in sorted(m["origin"]["evidence_ids"]):
                 cid,rid=key.split(":");cw._lock_assignment_source(db,{"source_type":"SOCIAL","campaign_id":int(cid),"source_id":rid})
-            if _visible_active_origin(db,p,user.id,m.get("origin_key"),c.id): raise HTTPException(409,"Another active assignment exists for this priority")
+            if _visible_active_origin(db,p,user.id,m.get("origin_key"),c.id,origin=m.get("origin")): raise HTTPException(409,"Another active assignment exists for this priority")
         else:
             src=m["evidence"][0]
             cw._lock_assignment_source(db,src)

@@ -205,9 +205,9 @@ _PARTS = (
      re.compile(r"\b(?:examples?|cases?|contoh|kasus|kes|kejadian|"
                 r"reported|dilaporkan|melaporkan)\b", re.I)),
     ("limitations",
-     re.compile(r"\b(?:limitations?|challenges?|risks?|kendala|"
+     re.compile(r"\b(?:limit\w*|challenges?|risks?|kendala|"
                 r"tantangan|kelemahan|kekangan|cabaran|risiko)\b", re.I),
-     re.compile(r"\b(?:limitations?|challenges?|risks?|kendala|"
+     re.compile(r"\b(?:limit\w*|challenges?|risks?|kendala|"
                 r"tantangan|kelemahan|kekangan|cabaran|risiko)\b", re.I)),
     ("outcomes",
      re.compile(r"\b(?:outcomes?|results?|findings?|hasil|"

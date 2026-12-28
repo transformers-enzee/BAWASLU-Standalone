@@ -31,7 +31,7 @@
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
-    "backend/app/ai6/evidence_guidance.py": "93a2fe526d95f5839652a003701abc6c692b2957",
+    "backend/app/ai6/evidence_guidance.py": "d09b909b27a0bd81cfe5f4c2a041536a666e13d2",
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "dc084f7abc3944d7e20442407f123163269d55e1",
     ".github/workflows/ai6-qa03-no-deploy.yml": "73fa730f4b57c513fe56bdb8abd7d3a752069b17",
@@ -97,7 +97,9 @@
       "Broad READ-source fallback required three query-topic families even for scoped questions with fewer recognised topic families; cross-language spatial and institutional facets were absent, causing relevant overseas-office READ passages to be skipped.",
       "Generic responsibilities-to-responsible lexical mismatch rejected a relevant source in an unrelated research-institute QA, caught by new cross-topic regression.",
       "AI6 general synthesis provided only one top-ranked passage per source; multi-part requests had no per-request evidence coverage hints, increasing omission and generic answers despite relevant READ pages.",
-      "AI5 read-only scope reviewer can return UNAVAILABLE with an empty missing list; prior AI6 logic treated that result as no gaps without explicitly distinguishing reviewer outage."
+      "AI5 read-only scope reviewer can return UNAVAILABLE with an empty missing list; prior AI6 logic treated that result as no gaps without explicitly distinguishing reviewer outage.",
+      "New model-free QA fixtures were shorter than the existing >=75-character READ-source eligibility threshold; this correctly rejected ineligible evidence.",
+      "General limitation/limits lexical variations were missing from the requested-part evidence cue, reducing facet coverage despite readable relevant text."
     ],
     "affected_components": [
       "AI6 source-review citation preservation and bounded source batching",
@@ -142,7 +144,8 @@
       "Tag must fail closed on unapproved SHA, missing secret, non-ancestor SHA, unrelated tag, or failed full regression. Ordinary AI6 branch pushes never publish.",
       "Real READ passage geo/institution ranking, EN/ID/MY scoped answer recovery, unrelated research institutes, unsupported generic duties rejection, source authorization, existing recovery/legal/follow-up tests, full backend regressions.",
       "Rerun all focused tests after adding cross-topic responsibility/responsible synonyms; prior new regression failure must be fixed before accepting any development candidate.",
-      "Per-request READ evidence mapping across geographic, institutional, responsibilities, mechanisms, examples, limitations and outcomes; EN/ID/MY, source isolation, negative missing evidence, specialist legal compatibility, review outage, full backend regression."
+      "Per-request READ evidence mapping across geographic, institutional, responsibilities, mechanisms, examples, limitations and outcomes; EN/ID/MY, source isolation, negative missing evidence, specialist legal compatibility, review outage, full backend regression.",
+      "After fixture/lexical correction, all requested-part cross-topic tests and full regressions must pass; preserve the public READ-source 75-character minimum."
     ],
     "publish_or_deploy_authorized": false
   }

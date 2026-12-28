@@ -13,6 +13,10 @@ from app.ai6 import ai5_replica, evidence_guidance, verification
 
 def source(sid, passage, *, kind="PUBLIC_OFFICIAL", status="READ",
            duplicate=None):
+    # READ-source eligibility requires >=75 characters of actual passage
+    # text. A short synthetic sentence is repeated for test fixtures rather
+    # than changing the production evidence admission policy.
+    passage = passage if len(passage) >= 75 else passage + " " + passage
     return {"id": sid, "type": kind, "read_status": status,
             "title": "Not evidence: title metadata",
             "url": "https://example.org/read/" + sid,
@@ -70,7 +74,7 @@ def test_missing_requested_part_does_not_invent_source_or_fact():
      "The monitoring process collects measurements from sensors.",
      "mechanisms"),
     ("What are the limitations of satellite monitoring?",
-     "Cloud interference limits optical measurements in many locations.",
+     "Cloud interference limits optical satellite monitoring measurements in coastal locations.",
      "limitations"),
     ("Which documented cases have outcomes?",
      "The reported cases have recorded findings and results.",

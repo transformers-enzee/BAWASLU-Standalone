@@ -62,6 +62,37 @@ def _evidence_packet(cfg, sources):
     return packet
 
 
+_AI6_SAFE_AUTH_ERROR_CODES = {
+    "invalid_api_key": "INVALID_API_KEY",
+    "ip_not_authorized": "IP_NOT_AUTHORIZED",
+    "invalid_organization": "INVALID_ORGANIZATION",
+    "organization_not_found": "ORGANIZATION_ACCESS",
+    "invalid_project": "INVALID_PROJECT",
+    "insufficient_permissions": "PERMISSION_DENIED",
+}
+
+
+def _model_http_failure(reply):
+    """Return only allowlisted provider codes; never expose response text.
+
+    A provider 401 is an infrastructure/authentication failure, not failed
+    AI5 reasoning or missing evidence. Preserve the historical MODEL_HTTP_401
+    status when the provider does not supply a known safe error.code.
+    """
+    status = int(reply.status_code)
+    generic = "MODEL_HTTP_" + str(status)
+    if status != 401:
+        return generic
+    try:
+        payload = reply.json()
+        detail = payload.get("error") if isinstance(payload, dict) else None
+        code = detail.get("code") if isinstance(detail, dict) else None
+        suffix = _AI6_SAFE_AUTH_ERROR_CODES.get(code) if isinstance(code, str) else None
+        return generic + "_" + suffix if suffix else generic
+    except (ValueError, TypeError, AttributeError):
+        return generic
+
+
 def _generate_request(context, key, model, base):
     """Mirror AI5's Responses request, except assistant identity/schema name."""
     request = {
@@ -85,7 +116,7 @@ def _generate_request(context, key, model, base):
                          "Content-Type": "application/json"},
             )
         if reply.status_code >= 400:
-            return None, "MODEL_HTTP_" + str(reply.status_code)
+            return None, _model_http_failure(reply)
         payload = reply.json()
         if payload.get("status") == "incomplete":
             return None, "MODEL_INCOMPLETE"

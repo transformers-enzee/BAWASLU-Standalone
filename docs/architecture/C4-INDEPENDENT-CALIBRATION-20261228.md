@@ -170,3 +170,98 @@ in this milestone adds a failing test.
   evaluation plan says so explicitly.
 * **The unnamed four Kabupaten/Kota of V5-079 remain unrepresentable** by the current extraction
   contract, and no schema change is proposed here.
+
+## 7. Reference-quality review (round 2)
+
+The six proposals were reviewed before freezing, to remove ambiguous or internally inconsistent
+expected answers. Every reference stays **PROPOSED**; nothing was frozen, no prompt, schema,
+resolver, validator or frozen record was changed, and no provider request was sent.
+
+The revised package is written outside the repository to
+`/data/uploads/v5-review/c4-calibration-20261228-review2/` —
+`c4_proposed_references_20261228.json`, `C4-CALIBRATION-DECISION-SHEET-20261228.md` and
+`c4_reference_quality_review_20261228.json`. The round-1 package stays unchanged beside it for
+provenance. The revised package passes `proposal_problems()`: twelve fields per post, every
+excerpt verbatim in its post, every mention the post's own text, every province supported by the
+post or the registry, every date value verbatim, `status: PROPOSED`, `frozen: false`.
+
+### What changed, and why
+
+| Key | Change | Reason |
+| --- | --- | --- |
+| `V5-103` | anchor value → the reported storming; class unchanged | the old anchor (the bare allegation) put an incident location beside a matter whose own place is unstated, which reads as if the violation happened at that office |
+| `V5-030` | geography and `unknown_outcome` emptied | C4 moves every location of an out-of-scope post to `rejected_unsupported`, so scored geography would be a guaranteed false miss; electoral unknowns would contradict the irrelevance decision |
+| `V5-096` | `JAKARTA` → `MENTION_ONLY`; `Pontianak` recorded as the Kota the post names | a dateline is not a jurisdiction over the reported conduct; birth province, birth town and city of education stay mention-only |
+| `V5-140` | class → `NO_QUALIFYING_SUBSTANTIVE_EVENT`; the hashtag place added as `MENTION_ONLY` | publishing an internal information-security decision is not one of the enumerated election-process events; see the hashtag policy below |
+| `V5-043` | unchanged | a training topic is not a reported act, and a training is not an enumerated formal administration event |
+| `V5-028` | anchor value → the reported access limitation; date value → the verbatim `23/9/2026` | the old value implied the verification happened; the parenthesised date form does not parse |
+
+### Validator compatibility
+
+Every revised reference was run through the frozen validator offline (`validate_context_c4` plus
+`reject_out_of_scope_context`) — no provider, no model. Four are fully representable. Two are
+not, and the limitation is in the deterministic checks, not in the reference:
+
+* **`V5-096`** — `REPORTED_ALLEGED_CONDUCT` on a bribery case fails
+  `CLASS_SUPPORTED_BY_EVIDENCE`: the conduct cue list carries `penyuapan`/`menyuap` but no noun
+  `suap`, `korupsi` or `skandal`, and the post's own sentences carry none of the listed cues, so
+  the anchor is rejected and the status becomes `UNRESOLVED`. This reproduces the shape already
+  recorded for V5-079, whose canary row also returned `UNRESOLVED` for an anchor of that class.
+* **`V5-028`** — `FORMAL_ELECTORAL_ADMIN_EVENT` on the candidate-verification step fails the same
+  check: the cue matcher needs the whole word `verifikasi` while the post writes `memverifikasi`.
+  The diagnostic taxonomy, which matches substrings, classes the same value as a substantive
+  electoral matter.
+
+Both keep the class the frozen vocabulary supports and record the rejection as a measured engine
+limitation. Replacing them with a representable but less faithful class would hide the limitation
+instead of measuring it.
+
+Three smaller compatibility facts the round established:
+
+* **`V5-103`** is representable only when the anchor's quote spans both sentences: a
+  storming-only quote carries no conduct cue and is rejected. Two warning-only geographic
+  findings fire on the correct row — `INSTITUTION_AS_INCIDENT` (the mention contains `bawaslu`)
+  and `ROLE_UNSUPPORTED` (the incident cue list has no verb for a storming). Neither changes the
+  role.
+* **`V5-028`'s** `Rabu (23/9/2026)` does not pass the C4 date parser: the parentheses are not a
+  form it reads. The verbatim `23/9/2026` parses to 2026-09-23 at day precision, and that date is
+  a Wednesday, so the stated weekday is consistent; the parsed row simply does not carry it.
+* **`V5-140`'s** former `FORMAL_ELECTORAL_ADMIN_EVENT` anchor was rejected outright: the class
+  cue list has no cue for `menerbitkan Keputusan` or `produk hukum`.
+
+### Hashtag geography
+
+`#BawasluGunungkidul` is the only geographic signal in `V5-140`. The policy this round applies,
+recorded as a decision rather than a silent benchmark change:
+
+* a hashtag place name may be recorded as an explicit mention when it is unambiguous and
+  registry-supported (`Gunungkidul` → Kabupaten Gunungkidul, province 34);
+* a hashtag never establishes incident, activity or affected geography, and never `PUBLISHER`
+  without source provenance;
+* no extraction schema change is made.
+
+The asymmetry this exposes is documented, not fixed: the resolver's post-level scan cannot see
+inside a concatenated tag (`post_provinces` returns nothing for this post), while a row-level
+mention of the bare place name resolves to 34. A reviewer who prefers the post-level reading can
+drop the mention; the decision sheet asks for that choice explicitly.
+
+### Fingerprint discrepancy — resolved
+
+Two different fingerprint types, not a conflict:
+
+| Hash | Value | Identifies | Recomputation |
+| --- | --- | --- | --- |
+| content | `1adcf378c1bb338605d21d6b797f2e7dd048bf0169fbb5960d26fe4ec1d00595` | the V5-079 source snapshot's content identity, carried from the collection record through the dataset and the durable artifact | not reproducible from the text; it is the source record's identity |
+| labels | `c52fca58847d363ee132fbbe15cdb1b97ca1d236f02681a34415bc75279287ae` | the frozen expected labels: `sha256` of the sorted JSON of the developer confirmation's labels | recomputed, equal |
+| scored view | `5a0d617e1b1ecf822e5078cafff044514a2cacc1c4afddef218f09914c50fb95` | the derived scored view of the same labels | recomputed, equal |
+
+The earlier reports quoted the label fingerprint and the latest baseline quoted the content
+fingerprint; each was correct about its own object. The frozen V5-079 record is unchanged.
+
+### Harness finding
+
+The canary compares the reference's `unknown_outcome` object against the engine's boolean UNKNOWN
+flag. The preserved V5-079 canary row already records that as `MISMATCH`
+(`{'provinces': [], 'fields': [...]}` against `False`), so every post would show a spurious miss
+on that field. It is reported here and not changed: fixing it alters how past and future runs are
+compared and belongs in its own change, before the first paid batch.

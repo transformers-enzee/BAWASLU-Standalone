@@ -1,7 +1,7 @@
 # C4 controlled calibration evaluation — plan (2026-12-28)
 
 A small, bounded, paid evaluation of C4 on posts that have never been evaluated, to be run only
-after the six proposed references are confirmed. Nothing in this document has been executed: no
+after the proposed references for the batch in question are confirmed. Nothing in this document has been executed: no
 provider request was made, and no model output exists for prompt `LAYER1_PROMPT_20261225_9`.
 
 ## What the evaluation is for
@@ -22,26 +22,35 @@ support an accuracy rate, and no result from this batch may be reported as one.
 
 | Precondition | Why |
 | --- | --- |
-| The six references are confirmed and frozen by a developer | The canary refuses an unfrozen post; a proposal is never a scoring reference |
+| The batch's references are confirmed and frozen by a developer | The canary refuses an unfrozen post; a proposal is never a scoring reference |
 | The V5-079 reference is unchanged | It is the regression example, not a calibration label |
 | `pytest tests/test_c4_calibration_preparation_20261228.py` and the C4 regression set pass | A drifting identifier or a duplicated instruction invalidates the batch |
 | Diagnostics on (`BAWASLU_ASSESSMENT_DIAGNOSTICS=1`) | A paid answer that cannot be re-read is not evidence — the canary now sets this itself |
 | Strict schema on (`BAWASLU_LAYER1_STRICT_SCHEMA=1`) | The canary sets this itself; the provider must enforce the C4 schema, never degrade |
+| The canary's `unknown_outcome` comparison is fixed, or that field is read as `NO_GROUND_TRUTH` | the comparison maps a label object against a boolean, so every post would show a spurious miss on that field (already visible in the preserved V5-079 row) |
 | Paid-call headroom | 44 of 60 lifetime and 1 of 30 today at the time of writing |
 
 ## Batch design
 
-**Recommended first batch: the six confirmed posts, one request each — 6 paid calls.**
+**Proposed first batch: `V5-103`, `V5-043`, `V5-028` — one request each, 3 paid calls.** This is
+a proposed batch, not an authorisation: it runs only after those three references are confirmed
+and frozen.
 
-* 6 calls takes the lifetime counter to 50 of 60 and the day to 7 of 30, leaving 10 calls for a
-  single repair round if a post fails technically (truncation, provider rejection).
-* Running all 29 remaining calibration posts would exhaust the lifetime ceiling and leave
-  nothing for the repair round the first batch is likely to need.
+* 3 calls takes the lifetime counter to **47 of 60** and the day from 1 to 4 of 30, leaving 13
+  calls for a later batch and for a repair round if a post fails technically.
+* The three are chosen to span the failure modes this round found: an incident anchor whose
+  class cue appears only in the quote (`V5-103`), a headline where the violation word is a
+  training topic (`V5-043`), and a matter the deterministic anchor checks cannot represent at
+  all because of a cue-morphology gap (`V5-028`). One of the three is therefore expected to
+  produce an anchor-class miss caused by validation, not by the model; it is reported as such.
+* The other three confirmed posts (`V5-030`, `V5-096`, `V5-140`) are held for a second batch:
+  `V5-030` needs the empty-geography scoring treatment confirmed, and `V5-096` and `V5-140` each
+  carry a reference decision the developer has to settle first.
 * One request per post, `max_attempts=1`: no repair re-ask, no seed retry, no mode fallback. A
   technical failure is reported as a failure, not retried into a different result.
 
-If the first six show a systematic failure that a validator fix could address, stop and report;
-do not spend the remaining ten calls on a second batch before that decision.
+If the first three show a systematic failure that a validator fix could address, stop and report;
+do not spend the remaining calls on a second batch before that decision.
 
 ## Procedure, per post
 

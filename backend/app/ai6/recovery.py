@@ -161,8 +161,8 @@ _READ_TOPIC = (
     (r"\b(?:responsibilit(?:y|ies)|duties|mandates?|functions?|"
      r"roles?|tugas|wewenang|kewenangan|kewajiban|fungsi|"
      r"tanggungjawab|tanggung\s+jawab)\b",
-     ("responsibility", "responsibilities", "duties", "mandate",
-      "function", "role", "tugas", "bertugas", "wewenang",
+     ("responsibility", "responsibilities", "responsible", "duties",
+      "mandate", "function", "role", "tugas", "bertugas", "wewenang",
       "kewenangan", "kewajiban", "fungsi", "tanggungjawab",
       "tanggung jawab")),
     (r"\b(?:supervisors?|supervisory|oversight|pengawas|"

@@ -25,13 +25,13 @@
     "backend/app/ai6/procedure.py": "561a42cd5d00aaaf0107406bb80232035df95618",
     "backend/app/ai6/plenary_recovery.py": "d90ebf73d053558647341996929846b6d67aa3e8",
     "backend/app/ai6/legal.py": "d88db70449973e8bf0923debfc8946f9c17f5f91",
-    "backend/app/ai6/recovery.py": "071c354114e667e615b2ec849540fc3b82c5cc5b",
+    "backend/app/ai6/recovery.py": "8859d696f1a17e6e7293ce4e2dec0194a58da299",
     "backend/app/ai5/engine.py": "08dfc3ff9ee0fce7aecaa114963aa0062c6eb12d",
     "backend/app/ai5/web.py": "50117b4e9a514e1b727752636564dbb3882ed572",
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
-    "backend/app/ai6/evidence_guidance.py": "e707bdc5641ff09fc7e4c71caca7ddee81ac2369",
+    "backend/app/ai6/evidence_guidance.py": "6ea724e73d40c5adf586f12701a2e76b66f90c82",
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "dc084f7abc3944d7e20442407f123163269d55e1",
     ".github/workflows/ai6-qa03-no-deploy.yml": "73fa730f4b57c513fe56bdb8abd7d3a752069b17",
@@ -94,7 +94,8 @@
       "API synthesis COMPLETE reports request completion, not independent source verification or answer coverage; the distinction was not exposed.",
       "The Dev3 GHCR workflow used commit title [qa-only] as its only publishing prevention; absence of the marker allowed unapproved image publication.",
       "GitHub manual workflow_dispatch requires default-branch registration; a push-tag event can use the workflow at the tagged AI6 feature-branch commit.",
-      "Broad READ-source fallback required three query-topic families even for scoped questions with fewer recognised topic families; cross-language spatial and institutional facets were absent, causing relevant overseas-office READ passages to be skipped."
+      "Broad READ-source fallback required three query-topic families even for scoped questions with fewer recognised topic families; cross-language spatial and institutional facets were absent, causing relevant overseas-office READ passages to be skipped.",
+      "Generic responsibilities-to-responsible lexical mismatch rejected a relevant source in an unrelated research-institute QA, caught by new cross-topic regression."
     ],
     "affected_components": [
       "AI6 source-review citation preservation and bounded source batching",
@@ -135,7 +136,8 @@
       "Verify Dev3 workflow push/dispatch guards fail closed and unrelated branch publication logic remains unchanged.",
       "Focused QA must pass its change-isolation step while rejecting unauthorized non-AI6 paths.",
       "Tag must fail closed on unapproved SHA, missing secret, non-ancestor SHA, unrelated tag, or failed full regression. Ordinary AI6 branch pushes never publish.",
-      "Real READ passage geo/institution ranking, EN/ID/MY scoped answer recovery, unrelated research institutes, unsupported generic duties rejection, source authorization, existing recovery/legal/follow-up tests, full backend regressions."
+      "Real READ passage geo/institution ranking, EN/ID/MY scoped answer recovery, unrelated research institutes, unsupported generic duties rejection, source authorization, existing recovery/legal/follow-up tests, full backend regressions.",
+      "Rerun all focused tests after adding cross-topic responsibility/responsible synonyms; prior new regression failure must be fixed before accepting any development candidate."
     ],
     "publish_or_deploy_authorized": false
   }

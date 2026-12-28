@@ -276,4 +276,4 @@ def test_single_topic_question_receives_read_only_ai5_scope_review(monkeypatch):
         "key", "model", "https://fixture.invalid", "English")
     assert out is answer
     assert checked == [cfg["question"]]
-    assert cfg["source_verification"]["ai5_scope_review"] == "COVERED
+    assert cfg["source_verification"]["ai5_scope_review"] == "COVERED"

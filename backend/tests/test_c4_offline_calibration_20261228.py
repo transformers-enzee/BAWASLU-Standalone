@@ -215,20 +215,20 @@ def test_every_frozen_anchor_class_is_represented_once():
                        "NAMED_ELECTORAL_EVENT_REFERENCE", "REPORTED_ALLEGED_CONDUCT"}
 
 
-def test_a_formal_adjudication_is_classifiable_only_when_the_wording_carries_a_conduct_cue():
-    """A-06, A-07, A-08: the V5-079 failure is a class label, not a misread of the post.
+def test_an_adjudicated_violation_is_representable_as_reported_conduct():
+    """A-06, A-07, A-08: the conduct sentence is accepted, and still refused as a formal event.
 
-    The same conduct sentence survives as REPORTED_ALLEGED_CONDUCT when its value or quote
-    contains a conduct cue, and is rejected when the wording is purely adjudicative. The
-    frozen FORMAL_ELECTORAL_ADMIN_EVENT cue list has no adjudication cue at all, so the
-    model's choice of that class could never be supported by the sentence it quoted.
+    The V5-079 failure was a validator cue gap, not a misread of the post: an adjudication
+    sentence is conduct evidence once its verb ("melanggar") counts. The same sentence stays
+    refused as FORMAL_ELECTORAL_ADMIN_EVENT, so the correction never relabels the model.
     """
     accepted = validated(next(c for c in ANCHOR_CASES if c["key"] == "A-06"))[0]
-    rejected = validated(next(c for c in ANCHOR_CASES if c["key"] == "A-07"))[0]
+    adjudicated = validated(next(c for c in ANCHOR_CASES if c["key"] == "A-07"))[0]
     warned = validated(next(c for c in ANCHOR_CASES if c["key"] == "A-08"))[0]
     assert accepted["event_anchor"]["value"] == "KPU terbukti melakukan pelanggaran"
-    assert rejected["event_anchor"] is None
-    assert warned["event_anchor"] is not None
+    assert adjudicated["event_anchor"]["anchor_class"] == "REPORTED_ALLEGED_CONDUCT"
+    assert [c["code"] for c in warned["anchor_checks"] if c["result"] == "WARN"] == [
+        "CLASS_SUPPORTED_BY_EVIDENCE"]
     formal_cues = c4.CLASS_CUES["FORMAL_ELECTORAL_ADMIN_EVENT"]
     for cue in ("memutuskan", "terbukti", "majelis", "sidang", "putusan"):
         assert not c4._has("Majelis Sidang memutuskan KPU terbukti melakukan pelanggaran",
@@ -321,12 +321,12 @@ def test_the_reference_date_forms_cannot_be_produced_by_the_frozen_vocabulary():
                           "kind": row["kind"]}, post)
 
 
-def test_the_reference_anchor_is_rejected_when_quoted_from_the_adjudication_sentence():
-    """Reported, not desired: the frozen expected anchor fails its own class-cue check.
+def test_the_reference_anchor_is_accepted_when_quoted_from_the_adjudication_sentence():
+    """Corrected 2026-12-28: the frozen expected anchor now passes its own class-cue check.
 
-    Quoted from the adjudication sentence, the expected value carries no
-    REPORTED_ALLEGED_CONDUCT cue, so the frozen validator would reject the reference answer
-    it is scored against. Quoted from a sentence that also says "dugaan" it merely warns.
+    The sentence states the violation with the verb "melanggar", so the conduct cue list now
+    sees it and the reference answer is representable. Its date forms are still unreachable
+    (the test above): that is the next milestone, not part of this correction.
     """
     expected = frozen_reference()
     post = next(t for t in load(V5_DATASET)["tests"]
@@ -341,7 +341,8 @@ def test_the_reference_anchor_is_rejected_when_quoted_from_the_adjudication_sent
                                "anchor_class": expected["event_anchor_class"],
                                "reported_via": ""}, [])
     results = {row["code"]: row["result"] for row in checks}
-    assert results["CLASS_SUPPORTED_BY_EVIDENCE"] == "FAIL"
+    assert expected["event_anchor_class"] == "REPORTED_ALLEGED_CONDUCT"
+    assert results["CLASS_SUPPORTED_BY_EVIDENCE"] == "PASS"
 
 
 # --- the frozen contract is untouched ----------------------------------------------------
@@ -353,7 +354,8 @@ def test_the_fixtures_change_no_c4_identifier():
         "prompt_version": "LAYER1_PROMPT_20261225_8",
         "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
         "aliases": "BAWASLU_GEO_ALIASES_20261225_1",
-        "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1"}
+        "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
+        "anchor_checks": "C4_ANCHOR_CHECKS_20261228_2"}
 
 
 def test_the_review_taxonomy_is_not_wired_into_the_frozen_c4_modules():

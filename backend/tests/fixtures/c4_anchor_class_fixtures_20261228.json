@@ -149,7 +149,7 @@
     },
     {
       "key": "A-07",
-      "scenario": "The V5-079 shape: an adjudication sentence whose wording carries no allegation cue",
+      "scenario": "The V5-079 shape: an adjudication whose conduct is written with the verb melanggar",
       "post": "Majelis Sidang Bawaslu RI memutuskan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara. Perkara itu berawal dari dugaan penggelembungan suara.",
       "context": {
         "locations": [],
@@ -160,10 +160,10 @@
         "anchor_note": "fixture"
       },
       "expect": {
-        "anchor_accepted": false,
-        "anchor_class": null,
-        "anchor_status": "UNRESOLVED",
-        "failed_checks": ["CLASS_SUPPORTED_BY_EVIDENCE"],
+        "anchor_accepted": true,
+        "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+        "anchor_status": "ANCHORED",
+        "failed_checks": [],
         "warn_checks": [],
         "location_roles": {},
         "date_kinds": {},
@@ -172,13 +172,13 @@
     },
     {
       "key": "A-08",
-      "scenario": "The same adjudication anchor, with a quote that also carries the allegation cue",
+      "scenario": "The same adjudication anchor with a value that carries no conduct cue and a quote that does",
       "post": "Majelis Sidang Bawaslu RI memutuskan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara. Perkara itu berawal dari dugaan penggelembungan suara.",
       "context": {
         "locations": [],
         "activities": [],
         "dates": [],
-        "event_anchor": {"value": "terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara", "quote": "memutuskan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara. Perkara itu berawal dari dugaan penggelembungan suara.", "anchor_class": "REPORTED_ALLEGED_CONDUCT", "reported_via": ""},
+        "event_anchor": {"value": "tata cara prosedur dan mekanisme rekapitulasi suara", "quote": "memutuskan terlapor terbukti secara sah dan meyakinkan melakukan perbuatan yang melanggar tata cara prosedur dan mekanisme rekapitulasi suara. Perkara itu berawal dari dugaan penggelembungan suara.", "anchor_class": "REPORTED_ALLEGED_CONDUCT", "reported_via": ""},
         "anchor_status": "ANCHORED",
         "anchor_note": "fixture"
       },

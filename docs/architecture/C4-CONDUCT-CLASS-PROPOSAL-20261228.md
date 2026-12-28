@@ -1,7 +1,9 @@
 # C4 conduct-class validation — proposed correction (2026-12-28)
 
-Proposal only. Nothing here is implemented: the C4 prompt, schema, resolver, validators, the
-frozen V5-079 reference and every frozen identifier are unchanged. No provider was called.
+Approved and implemented on 2026-12-28 (section 9 records the final design and its deviations
+from this draft). The C4 prompt, schema, resolver, the frozen V5-079 reference and every frozen
+identifier are unchanged; only the deterministic anchor checks changed, under a new
+`ANCHOR_CHECKS_VERSION`. No provider was called.
 
 ## 1. Exact root cause
 
@@ -193,3 +195,34 @@ anchor regression, canary) must still pass with only the T8/T9 expectations newl
    unrepresentable, so the frozen V5-079 date field cannot be matched by any valid answer.
 3. **Then:** geographic-role consistency — nothing compares a row's role with its own quote,
    so the INCIDENT/AFFECTED confusion passes untouched.
+
+## 9. Implemented (2026-12-28)
+
+Applied on `feat/dev1-intelligence-engine` with four refinements over the draft above.
+
+* **Negation is clause-scoped, not distance-based.** `CLAUSE_BREAKS` splits a text at sentence
+  ends and contrastive conjunctions (`tetapi`, `namun`, `sedangkan`, `padahal`, `melainkan`,
+  `meskipun`…); a conduct cue is denied when a negator (`tidak`, `bukan`, `belum`, `tanpa`)
+  sits within the six tokens before it **in the same clause**, and an emphatic affirmative
+  (`tidak hanya`, `bukan hanya`, `tidak sekadar`, `bukan sekadar`, `tidak semata`) is never a
+  denial. Text that cannot be read clearly stays unsupported instead of being accepted.
+* **Verb cues are gated on electoral scope.** `melanggar`, `menggelembungkan`,
+  `mengintimidasi` and `menyuap` count only where the same text carries electoral scope
+  (`ELECTORAL_SCOPE_CUES`), so "melanggar lalu lintas" is not electoral conduct. The noun cues
+  are unchanged, so no existing acceptance moves.
+* **The formal exclusion is scoped to the anchor and its own sentence.**
+  `_sentence_containing(quote, value)` selects the sentence that carries the value, so a
+  genuine formal event survives a separate allegation elsewhere in the paragraph, while an
+  adjudication sentence that mentions `rekapitulasi` no longer passes as administration.
+* **`ANCHOR_CHECKS_VERSION = "C4_ANCHOR_CHECKS_20261228_2"`** is recorded in `identifiers()`,
+  in every validated context (`anchor_checks_version`), in the C4 preflight (with a drift
+  check against `EXPECTED_ANCHOR_CHECKS`) and in the canary plan and record. Earlier results
+  keep their own recorded version, so they stay reproducible and are not re-scored.
+
+Fixtures A-07 and A-08 in `c4_anchor_class_fixtures_20261228.json` were updated to the
+corrected expectations: A-07 (the V5-079 shape) is now accepted, and A-08 keeps exercising the
+WARN path with a value that carries no conduct cue of its own. The frozen V5-079 reference was
+not touched, and its fingerprint and developer-confirmation suites still pass.
+
+The correction changes what the validator accepts. It is **not** evidence of model accuracy:
+no provider was called, so nothing here says the model now classifies conduct better.

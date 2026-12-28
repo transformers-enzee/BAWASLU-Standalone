@@ -61,6 +61,10 @@ COMPACT_CONTRACT = "LAYER1_20261225_COMPACT_5"
 PROMPT_VERSION = "LAYER1_PROMPT_20261225_8"
 CONTEXT_CONTRACT = WIRE_CONTRACT
 ANCHOR_VOCABULARY = "C4_EVENT_ANCHOR_20261225_1"
+# The deterministic anchor checks are versioned apart from the vocabulary: a cue or negation
+# change alters what validation accepts without touching the prompt, the schema or the
+# classes, so every run has to record which checks produced its result.
+ANCHOR_CHECKS_VERSION = "C4_ANCHOR_CHECKS_20261228_2"
 
 # --- the anchor vocabulary ------------------------------------------------------------
 
@@ -115,9 +119,31 @@ CLASS_CUES = {
     ALLEGED_CONDUCT: ("dugaan", "diduga", "terduga", "dituduh", "dilaporkan", "politik uang",
                       "money politics", "serangan fajar", "intimidasi", "kecurangan",
                       "penggelembungan", "penyuapan", "gratifikasi", "pelanggaran",
+                      "melanggar", "menggelembungkan", "mengintimidasi", "menyuap",
                       "alleged", "bribery"),
 }
 COMMUNICATION_ACTIVITY_TYPES = frozenset(("PUBLIC_STATEMENT",))
+
+# The verbal forms of conduct nouns already in the list above. They are the same conduct
+# written the way an Indonesian sentence writes it ("melanggar" for "pelanggaran"), so they
+# are gated on electoral scope: "melanggar lalu lintas" is misconduct, not electoral conduct.
+CONDUCT_VERBS = ("melanggar", "menggelembungkan", "mengintimidasi", "menyuap")
+ELECTORAL_SCOPE_CUES = tuple(sorted(ELECTION_WORDS)) + (
+    "pemilu", "pemilihan", "pilkada", "pilpres", "pileg", "tahapan", "kampanye",
+    "pemungutan suara", "penghitungan suara", "perhitungan suara", "rekapitulasi",
+    "dpt", "daftar pemilih", "pencalonan", "kpu", "bawaslu", "partai", "calon",
+    "pemilih", "suara", "penyelenggara")
+# Negation is judged inside one clause, never by a fixed character distance: a denial in
+# another clause is another statement's.
+CLAUSE_BREAKS = r"[.;!?]|\b(?:tetapi|namun|sedangkan|sementara itu|padahal|melainkan|" \
+                r"kendati|meskipun|walaupun|sebaliknya)\b"
+NEGATORS = frozenset(("tidak", "bukan", "belum", "tanpa"))
+# "tidak hanya melanggar" is an emphatic affirmative, not a denial.
+AFFIRMATIVE_NEGATIONS = ("tidak hanya", "bukan hanya", "tidak sekadar", "bukan sekadar",
+                         "tidak semata")
+# Wording that reports a finding, as opposed to a proposal, a plan or a bare mention.
+FINDING_MARKERS = ("terbukti", "memutuskan", "menyatakan", "dinyatakan", "putusan",
+                   "majelis", "vonis")
 
 # --- check vocabulary --------------------------------------------------------------------
 
@@ -179,7 +205,8 @@ DATE_NOTE = (
 def identifiers():
     return {"contract": COMPACT_CONTRACT, "wire_contract": WIRE_CONTRACT,
             "prompt_version": PROMPT_VERSION, "resolver": RESOLVER_VERSION,
-            "aliases": ALIAS_VERSION, "anchor_vocabulary": ANCHOR_VOCABULARY}
+            "aliases": ALIAS_VERSION, "anchor_vocabulary": ANCHOR_VOCABULARY,
+            "anchor_checks": ANCHOR_CHECKS_VERSION}
 
 
 def system_prompt(base=""):
@@ -256,6 +283,74 @@ def _has(text, cues):
         if re.search(pattern, plain):
             return cue
     return ""
+
+
+def _clauses(text):
+    """The clauses of a text, so negation is scoped to a statement and not a distance."""
+    normal = unicodedata.normalize("NFKC", str(text or "")).casefold()
+    return [part for part in re.split(CLAUSE_BREAKS, normal) if part.strip()]
+
+
+def _find_words(tokens, words):
+    """Index of the first whole-word run of ``words`` in ``tokens``, or -1."""
+    for start in range(len(tokens) - len(words) + 1):
+        if tokens[start:start + len(words)] == words:
+            return start
+    return -1
+
+
+def _negated(prefix):
+    """True when the tokens immediately before a conduct cue deny it.
+
+    Clause-scoped and bounded: an emphatic affirmative ("tidak hanya") is not a denial, and
+    a negator more than six tokens back belongs to another statement, not this cue. A text
+    that cannot be read clearly is left unsupported rather than accepted.
+    """
+    window = prefix[-6:]
+    text = " ".join(window)
+    if any(phrase in text for phrase in AFFIRMATIVE_NEGATIONS):
+        return False
+    return any(token in NEGATORS for token in window)
+
+
+def _conduct_cue(text):
+    """The first unnegated conduct cue in a text, or "".
+
+    A verb cue counts only where the same text also carries electoral scope, so unrelated
+    misconduct is never electoral conduct on the verb alone.
+    """
+    cues = CLASS_CUES[ALLEGED_CONDUCT]
+    scope = bool(_has(text, ELECTORAL_SCOPE_CUES))
+    for clause in _clauses(text):
+        tokens = re.findall(r"[^\W_]+", clause)
+        for cue in cues:
+            index = _find_words(tokens, _plain(cue).split())
+            if index < 0:
+                continue
+            if cue in CONDUCT_VERBS and not scope:
+                continue
+            if _negated(tokens[:index]):
+                continue
+            return cue
+    return ""
+
+
+def _sentence_containing(quote, value):
+    """The sentence of a quote that carries the value, so a long quote is not judged whole."""
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", quote):
+        if value and value in sentence:
+            return sentence
+    return quote
+
+
+def _adjudicated_conduct(text):
+    """True when one clause both reports a finding and names electoral conduct in it."""
+    if not _conduct_cue(text):
+        return False
+    for clause in _clauses(text):
+        if _has(clause, FINDING_MARKERS) and _conduct_cue(clause):
+            return True
+    return False
 
 
 def is_generic_reference(value):
@@ -372,14 +467,30 @@ def anchor_checks(anchor, activities):
     cue = _has(value, COMMUNICATION_CUES)
     add("NOT_A_COMMUNICATION_ACTIVITY", FAIL if cue else PASS,
         ("the anchor value names the reporting act: %r" % cue) if cue else "")
-    declared = _has(value, CLASS_CUES[anchor_class])
-    if declared:
-        add("CLASS_SUPPORTED_BY_EVIDENCE", PASS, "cue %r in the anchor value" % declared)
+    if anchor_class == ALLEGED_CONDUCT:
+        declared = _conduct_cue(value)
+        if declared:
+            add("CLASS_SUPPORTED_BY_EVIDENCE", PASS, "cue %r in the anchor value" % declared)
+        else:
+            quote_cue = _conduct_cue(quote)
+            add("CLASS_SUPPORTED_BY_EVIDENCE", WARN if quote_cue else FAIL,
+                ("class cue %r appears only in the quote" % quote_cue) if quote_cue
+                else "no %s cue in the anchor value or its quote" % anchor_class)
+    elif anchor_class == FORMAL_ADMIN_EVENT and (
+            _adjudicated_conduct(value)
+            or _adjudicated_conduct(_sentence_containing(quote, value))):
+        add("CLASS_SUPPORTED_BY_EVIDENCE", FAIL,
+            "the anchor reports an adjudication of electoral conduct, not an "
+            "administration event")
     else:
-        quote_cue = _has(quote, CLASS_CUES[anchor_class])
-        add("CLASS_SUPPORTED_BY_EVIDENCE", WARN if quote_cue else FAIL,
-            ("class cue %r appears only in the quote" % quote_cue) if quote_cue
-            else "no %s cue in the anchor value or its quote" % anchor_class)
+        declared = _has(value, CLASS_CUES[anchor_class])
+        if declared:
+            add("CLASS_SUPPORTED_BY_EVIDENCE", PASS, "cue %r in the anchor value" % declared)
+        else:
+            quote_cue = _has(quote, CLASS_CUES[anchor_class])
+            add("CLASS_SUPPORTED_BY_EVIDENCE", WARN if quote_cue else FAIL,
+                ("class cue %r appears only in the quote" % quote_cue) if quote_cue
+                else "no %s cue in the anchor value or its quote" % anchor_class)
     generic = is_generic_reference(value)
     add("NOT_A_GENERIC_REFERENCE", FAIL if generic else PASS,
         "the anchor names an election only, with no event behind it" if generic else "")
@@ -575,6 +686,7 @@ def validate_context_c4(raw_context, source, tolerant=True, diagnostics=None):
                "incident_dates": [row for row in dates if row["kind"] == "INCIDENT_DATE"],
                "event_anchor": anchor, "anchor_status": status, "anchor_note": note,
                "anchor_checks": checks,
+               "anchor_checks_version": ANCHOR_CHECKS_VERSION,
                "summary_en": _text(raw_context.get("summary_en"), 800),
                "summary_id": _text(raw_context.get("summary_id"), 800),
                "clues": kept_clues,

@@ -43,6 +43,26 @@ PRIMARY_HOST = re.compile(
 PRIMARY_PATH = re.compile(r"/(?:jdih|peraturan|undang-undang|legal|legislation|law|statute|ordinance)/", re.I)
 
 
+
+# Do not launch a general statutory-duties rescue for a question that only
+# uses "responsibilities" to ask about the operations of a different body.
+# Exact legal provisions remain an independently requested evidence type.
+EXPLICIT_LEGAL_REFERENCE = re.compile(
+    r"\b(?:laws?|legal|legislation|statut\w*|regulations?|articles?|"
+    r"amendments?|court rulings?|legal basis|undang[\s-]undang|"
+    r"peraturan|pasal|putusan|dasar\s+hukum|landasan\s+hukum|"
+    r"ketentuan\s+hukum|perundangan|akta|bidang kuasa)\b", re.I,
+)
+# Geography/inventory requirements apply to any subject, not only Bawaslu:
+# locations cannot be answered by a general institution profile.
+GEOGRAPHIC_INVENTORY_ASK = re.compile(
+    r"\b(?:which|what|where|list|identify|name|sebutkan|senaraikan|"
+    r"di\s+mana|mana\s+saja)\b.{0,140}"
+    r"\b(?:countries|cities|locations|branches|offices|regions|"
+    r"negara|kota|lokasi|kantor|pejabat|cabang|wilayah)\b",
+    re.I,
+)
+
 def eligible(source):
     return (isinstance(source, dict)
             and str(source.get("type", "")).startswith("PUBLIC_")
@@ -125,7 +145,11 @@ def gaps_to_research(question, sources):
         else:
             terms = country + " official election oversight social media monitoring regulation"
         gaps.append(terms)
-    if is_legal_request(question) and not primary_legal_evidence(sources):
+    from .legal import is_duties_question
+    statute_or_central_duties = (
+        bool(EXPLICIT_LEGAL_REFERENCE.search(question or ""))
+        or is_duties_question(question))
+    if statute_or_central_duties and not primary_legal_evidence(sources):
         from .procedure import is_process_question
         if (is_process_question(question)
                 and re.search(r"\bpemilu\b", question, re.I)
@@ -136,20 +160,26 @@ def gaps_to_research(question, sources):
             gaps.append("Perbawaslu Nomor 7 Tahun 2022 Pasal 15 kajian awal "
                         "Pasal 16 rapat pleno hasil kajian awal "
                         "Pasal 17 registrasi teks peraturan resmi JDIH Bawaslu BPK")
-        elif re.search(r"\bbawaslu\b|\bindonesia\b", question, re.I):
+        elif is_duties_question(question):
             gaps.append("Official Indonesian election law UU 7 2017 amended UU 7 2023 "
                         "Bawaslu duties powers obligations Articles 93 94 95 96 JDIH BPK")
         else:
-            gaps.append("Current official primary legal text law regulation "
-                        "statutory articles amendments government legal database")
+            # Preserve the actual legal subject instead of substituting
+            # unrelated generic Bawaslu duties for a scoped institution.
+            gaps.append("Official primary legal text and exact provisions "
+                        "relevant to: " + str(question or "")[:230])
     # A general duties question also needs readable authoritative descriptions.
     # A law's metadata page does not satisfy this separate requirement.
-    if re.search(r"\bbawaslu\b", question, re.I) and re.search(
-            r"\b(?:responsibilit\w*|duties|powers|obligations|tugas|"
-            r"wewenang|kewajiban|mandate)\b", question, re.I):
+    if is_duties_question(question):
         from .legal import has_official_duties
         if not has_official_duties(sources):
             gaps.append("Bawaslu official Tugas Wewenang dan Kewajiban "
                         "pengawasan pelanggaran sengketa pemilu "
                         "site:bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban")
+    if GEOGRAPHIC_INVENTORY_ASK.search(question or ""):
+        # One bounded additional evidence-search target. This does not
+        # treat an office title or unsupported location as an actual fact.
+        gaps.append("Official dated source listing the exact named geographic "
+                    "locations, jurisdictions or operating offices relevant "
+                    "to this request: " + str(question or "")[:210])
     return gaps[:4]

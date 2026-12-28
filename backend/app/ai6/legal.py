@@ -13,6 +13,31 @@ RESPONSIBILITIES = re.compile(
     r"\b(?:responsibilit(?:y|ies)|duties|powers|obligations|mandate|"
     r"tugas|wewenang|kewajiban)\b", re.I)
 BAWASLU = re.compile(r"\bbawaslu\b", re.I)
+# The existence of BAWASLU in a question does not mean its central duties
+# are the subject. "What are THEIR responsibilities?" may refer instead to
+# overseas offices, staff, contractors, committees, or another body.
+# Recognize the institution as the GRAMMATICAL DUTY SUBJECT, rather than
+# matching two unrelated words anywhere in a complex question.
+DIRECT_DUTIES_SUBJECT = re.compile(
+    r"\bbawaslu(?:['’]s)?\s+(?:(?:main|primary|general|legal|official)\s+){0,2}"
+    r"(?:responsibilit(?:y|ies)|duties|powers|obligations|mandate)\b"
+    r"|"
+    r"\b(?:responsibilit(?:y|ies)|duties|powers|obligations|mandate)"
+    r"\s+(?:of|for)\s+(?:the\s+)?bawaslu\b"
+    r"(?=\s*(?:$|[?.!,;:]|under\b|in\b|for\b|when\b|with\b|"
+    r"regarding\b|according\b|related\b|during\b))"
+    r"|"
+    r"\b(?:responsibilit(?:y|ies)|duties|powers|obligations)"
+    r"\s+(?:does|do|has|have)\s+bawaslu\b"
+    r"|"
+    r"\b(?:tugas|wewenang|kewajiban)"
+    r"(?:\s+(?:dan|serta)\s+(?:tugas|wewenang|kewajiban))*"
+    r"\s+(?:utama\s+)?(?:dari\s+)?bawaslu\b"
+    r"|"
+    r"\bbawaslu\s+(?:memiliki|mempunyai|menjalankan|melaksanakan)"
+    r"\s+(?:tugas|wewenang|kewajiban)\b",
+    re.I,
+)
 CUE = re.compile(
     r"\b(?:bawaslu\s+(?:bertugas|berwenang|berkewajiban)|"
     r"tugas,?\s+wewenang,?\s+(?:dan\s+)?kewajiban|"
@@ -28,8 +53,15 @@ FOCUS = re.compile(
 
 
 def is_duties_question(question):
-    return bool(BAWASLU.search(question or "") and
-                RESPONSIBILITIES.search(question or ""))
+    """Only central Bawaslu duty requests, not a related body's duties.
+
+    A scoped or compound question that merely mentions Bawaslu must retain
+    its actual subject, locations and user-requested distinctions.
+    """
+    question = str(question or "")
+    return bool(BAWASLU.search(question)
+                and RESPONSIBILITIES.search(question)
+                and DIRECT_DUTIES_SUBJECT.search(question))
 
 
 def _read_official(source):

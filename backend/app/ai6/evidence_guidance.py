@@ -201,9 +201,11 @@ def general_answer_contract(question, has_read_sources):
             "Give a direct answer in the user's question language, then "
             "explain relevant mechanisms, reasons, context and implications "
             "at the appropriate depth. Do not merely paste quotations.",
-            "Address every requested component, including examples, "
-            "comparisons, risks and recommendations where actually asked. "
-            "Keep simple questions concise; do not invent extra tasks.",
+            "Address the actual subject and EVERY explicit requested "
+            "component (entities, locations, dates, examples, comparisons, "
+            "risks or recommendations). A cited answer about an institution "
+            "in general is NOT an answer about a named subsidiary, office "
+            "or group. Keep simple questions concise; do not invent tasks.",
             "Cite the actual eligible READ passage for concrete factual "
             "claims. Never promote a source title, URL or previous answer "
             "to evidence. Distinguish proven facts from proposals.",

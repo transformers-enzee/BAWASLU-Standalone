@@ -235,6 +235,25 @@ def _ai5_completeness_parity(answer, cfg, context, sources, web_status,
                     "independently_model_verified": True,
                 }
                 return candidate
+    # A draft can be perfectly cited yet answer none of the user's actual
+    # requests. Do not present it as a valid final answer when an independent
+    # scope reviewer explicitly marked EVERY obligation omitted and the
+    # revised draft failed. Partial matches continue to retain the most
+    # useful previously supported material.
+    scope_items = [item for item in (scope.get("items") or [])
+                   if isinstance(item, dict)
+                   and item.get("status") in ("ANSWERED", "DISCLOSED_GAP", "OMITTED")]
+    if scope_items and all(
+            item.get("status") == "OMITTED" for item in scope_items):
+        cfg["source_verification"] = {
+            **cfg["source_verification"], "status": "QUESTION_SCOPE_MISMATCH",
+            "brain_profile": PROFILE,
+            "ai5_scope_review": scope.get("status"),
+            "ai5_scope_revision": "UNRELATED_DRAFT_WITHHELD",
+            "independently_model_verified": False,
+        }
+        return recovery.limited_answer(
+            cfg["question"], language, "unverified_sources")
     cfg["source_verification"]["ai5_scope_review"] = scope.get("status")
     cfg["source_verification"]["ai5_scope_revision"] = (
         "RETAINED_VERIFIED_ORIGINAL")
@@ -621,13 +640,28 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
     grounded = (legal.read_source_outline(cfg["question"], sources, language)
                 or procedure.read_source_process(
                     cfg["question"], sources, language))
+    # Before releasing any last-resort official summary, check that it
+    # actually addresses the CURRENT request. A SOURCE-BOUNDED statement
+    # is not necessarily a relevant answer. This review is independent
+    # from the earlier claim-to-passage audit and is only read-only AI5.
     if grounded:
-        cfg["source_verification"] = {
-            "status": "SOURCE_BOUNDED_OFFICIAL",
-            "reason": verdict.get("status", "UNVERIFIED"),
-            "brain_profile": PROFILE,
-            "independently_model_verified": False}
-        return grounded, "COMPLETE"
+        fallback_scope = {"status": "NOT_RUN", "missing_requests": []}
+        if cfg.get("ai6_ai5_scope_review") and not specialist_law:
+            from app.ai5 import engine as ai5_engine
+            fallback_scope = ai5_engine.review_scope(
+                cfg, grounded, key, model, base)
+        if fallback_scope.get("status") != "GAPS_FOUND":
+            cfg["source_verification"] = {
+                "status": "SOURCE_BOUNDED_OFFICIAL",
+                "reason": verdict.get("status", "UNVERIFIED"),
+                "brain_profile": PROFILE,
+                "recovery_scope_review": fallback_scope.get("status"),
+                "independently_model_verified": False}
+            return grounded, "COMPLETE"
+        cfg["recovery_scope_rejection"] = {
+            "status": "GAPS_FOUND",
+            "missing_count": len(fallback_scope.get("missing_requests") or []),
+        }
     # Generic public questions (technology, science, policy and their
     # follow-ups) previously had NO usable last-resort path: after the
     # model audit failed, only legal/procedure-specific recovery was tried
@@ -637,8 +671,24 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
     quoted = recovery.bounded_read_excerpts(
         cfg["question"], sources, language)
     if quoted:
+        quote_scope = {"status": "NOT_RUN", "missing_requests": []}
+        if cfg.get("ai6_ai5_scope_review") and not specialist_law:
+            from app.ai5 import engine as ai5_engine
+            quote_scope = ai5_engine.review_scope(
+                cfg, quoted, key, model, base)
+        if quote_scope.get("status") == "GAPS_FOUND":
+            cfg["source_verification"] = {
+                "status": "RECOVERY_SCOPE_MISMATCH",
+                "reason": verdict.get("status", "NO_AUDIT_PASS"),
+                "brain_profile": PROFILE,
+                "recovery_scope_review": quote_scope.get("status"),
+                "independently_model_verified": False,
+            }
+            return recovery.limited_answer(
+                cfg["question"], language, "unverified_sources"), "COMPLETE"
         cfg["source_verification"] = {
             "status": "DIRECT_READ_EXCERPTS_UNAUDITED",
+            "recovery_scope_review": quote_scope.get("status"),
             "reason": verdict.get("status", "NO_AUDIT_PASS"),
             "brain_profile": PROFILE,
             "independently_model_verified": False,

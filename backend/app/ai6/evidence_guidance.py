@@ -172,6 +172,116 @@ def focus(question, sources, *, max_sources=7, max_chars=1200):
     return [item[3] for item in ranked[:max_sources]]
 
 
+# This is only an evidence-organization hint for multi-part answers. It
+# neither verifies claims nor generates facts, and never uses page titles,
+# search snippets, conversational history or inaccessible pages as evidence.
+_PARTS = (
+    ("locations",
+     re.compile(r"\b(?:where|which\s+(?:countries|cities|locations|regions)|"
+                r"countries|cities|locations|negara|kota|lokasi|wilayah|"
+                r"bandar|di\s+mana|mana\s+saja|senaraikan|sebutkan)\b", re.I),
+     re.compile(r"\b(?:countries|country|cities|city|locations?|regions?|"
+                r"negara|kota|lokasi|wilayah|bandar|daerah)\b", re.I)),
+    ("institutional_presence",
+     re.compile(r"\b(?:offices?|branches?|institutes?|committees?|"
+                r"kantor|pejabat|cabang|sekretariat|lembaga|panitia)\b", re.I),
+     re.compile(r"\b(?:offices?|branches?|institutes?|committees?|"
+                r"kantor|pejabat|cabang|sekretariat|lembaga|panitia)\b", re.I)),
+    ("responsibilities",
+     re.compile(r"\b(?:responsibilit(?:y|ies)|duties|mandates?|roles?|"
+                r"functions?|tugas|wewenang|kewajiban|fungsi|"
+                r"tanggung\s*j[aá]wab)\b", re.I),
+     re.compile(r"\b(?:responsib\w*|duties|mandates?|roles?|functions?|"
+                r"tugas|bertugas|wewenang|kewajiban|fungsi|"
+                r"tanggung\s*j[aá]wab)\b", re.I)),
+    ("mechanisms",
+     re.compile(r"\b(?:how|why|process|mechanisms?|steps?|"
+                r"bagaimana|mengapa|kenapa|proses|langkah|cara)\b", re.I),
+     re.compile(r"\b(?:process|procedur\w*|steps?|method\w*|because|"
+                r"melalui|proses|tahapan|mekanisme|kaedah|"
+                r"sebab|oleh\s+itu|kerana)\b", re.I)),
+    ("examples",
+     re.compile(r"\b(?:examples?|cases?|contoh|kasus|kes|kejadian)\b", re.I),
+     re.compile(r"\b(?:examples?|cases?|contoh|kasus|kes|kejadian|"
+                r"reported|dilaporkan|melaporkan)\b", re.I)),
+    ("limitations",
+     re.compile(r"\b(?:limitations?|challenges?|risks?|kendala|"
+                r"tantangan|kelemahan|kekangan|cabaran|risiko)\b", re.I),
+     re.compile(r"\b(?:limitations?|challenges?|risks?|kendala|"
+                r"tantangan|kelemahan|kekangan|cabaran|risiko)\b", re.I)),
+    ("outcomes",
+     re.compile(r"\b(?:outcomes?|results?|findings?|hasil|"
+                r"putusan|temuan|keputusan|kesan|dampak)\b", re.I),
+     re.compile(r"\b(?:outcomes?|results?|findings?|hasil|"
+                r"putusan|temuan|keputusan|kesan|dampak)\b", re.I)),
+)
+_INTERNATIONAL = re.compile(
+    r"\b(?:overseas|abroad|foreign|international|outside|"
+    r"luar\s+negeri|luar\s+negara|mancanegara)\b", re.I)
+_SCOPE_SOURCE = re.compile(
+    r"\b(?:overseas|abroad|foreign|international|"
+    r"luar\s+negeri|luar\s+negara|mancanegara|"
+    r"countries|country|cities|city|negara|kota|bandar)\b", re.I)
+
+
+def requested_part_evidence(question, sources, *, max_parts=5,
+                            max_per_part=2, max_chars=700):
+    """Bounded, source-cited READ passages organized by user-requested parts.
+
+    This is not an independent citation audit or proof of completeness.
+    Missing facets are explicitly disclosed; no source metadata, prior turn
+    or inaccessible text is promoted into evidence.
+    """
+    question = str(question or "")
+    groups, literal = _query_groups(question)
+    scoped = bool(_INTERNATIONAL.search(question))
+    plan = []
+    for name, question_cue, passage_cue in _PARTS:
+        if len(plan) >= max_parts:
+            break
+        if not question_cue.search(question):
+            continue
+        matches = []
+        used = set()
+        for source in sources or []:
+            if not _eligible(source):
+                continue
+            sid = source["id"]
+            url = str(source.get("resolved_url") or source.get("url") or "")
+            if sid in used or (url and url in used):
+                continue
+            best = None
+            for passage in _paragraph_candidates(source["excerpt"]):
+                if not passage_cue.search(passage):
+                    continue
+                if scoped and not _SCOPE_SOURCE.search(passage):
+                    continue
+                score, concepts = _score(passage, groups, literal)
+                if score <= 0 or (groups and not concepts):
+                    continue
+                score += 5
+                if best is None or score > best[0]:
+                    best = (score, passage)
+            if best:
+                matches.append((best[0],
+                                source.get("type") == "PUBLIC_OFFICIAL",
+                                {"id": sid,
+                                 "source_role": "READ_PASSAGE_NOT_VERIFIED_FACT",
+                                 "read_excerpt": best[1][:max_chars]}))
+                used.add(sid)
+                if url:
+                    used.add(url)
+        matches.sort(key=lambda row: (-row[0], -int(row[1])))
+        chosen = [row[2] for row in matches[:max_per_part]]
+        plan.append({
+            "requested_part": name,
+            "evidence_status": ("READ_PASSAGE_FOUND" if chosen
+                                else "NO_MATCHING_READ_PASSAGE"),
+            "candidate_passages_not_verified_claims": chosen,
+        })
+    return plan
+
+
 def answer_plan(question, focus_rows):
     """Small general composition contract. Only READ evidence may add facts."""
     if not focus_rows:
@@ -190,6 +300,9 @@ def answer_plan(question, focus_rows):
             "Build short, self-contained factual statements. Cite the "
             "supporting original source ID immediately after each "
             "material factual statement.",
+            "For each separately requested part with readable evidence, "
+            "explain the finding, how it works or matters, and the source "
+            "limits. Do not merely list source names or repeat quotations. "
             "When a specific requested part lacks evidence, identify "
             "that precise gap while answering the supported parts.",
             "Use earlier conversation turns only for context, never "

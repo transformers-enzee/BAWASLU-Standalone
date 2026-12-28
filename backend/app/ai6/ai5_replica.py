@@ -199,6 +199,12 @@ def _ai5_completeness_parity(answer, cfg, context, sources, web_status,
         x for x in uncovered if isinstance(x, str) and x.strip()))[:8]
     if not missing:
         cfg["source_verification"]["ai5_scope_review"] = scope.get("status")
+        if scope.get("status") in ("UNAVAILABLE", "NOT_RUN"):
+            # A failed completeness review is not a positive coverage pass.
+            # Keep the already claim-audited answer, without fabricating
+            # missing parts or calling the response scope-verified.
+            cfg["source_verification"]["ai5_scope_revision"] = (
+                "COVERAGE_NOT_VERIFIED_RETAINED_AUDITED_DRAFT")
         return answer
     # Exactly one substantive AI5-style completeness revision; no new
     # browsing and no unverified source or user-history promotion.
@@ -311,6 +317,11 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         context["universal_answer_quality_guidance"] = (
             evidence_guidance.general_answer_contract(
                 cfg["question"], bool(sources)))
+        requested_parts = evidence_guidance.requested_part_evidence(
+            cfg["question"], sources)
+        if requested_parts:
+            context["read_evidence_for_requested_parts_not_verification"] = (
+                requested_parts)
         if focused_evidence:
             context["read_passage_focus_not_independent_evidence"] = focused_evidence
             context["source_grounded_answer_plan"] = (

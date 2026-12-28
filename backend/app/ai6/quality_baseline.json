@@ -12,7 +12,7 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "e86f3f768b83110a5a57119451027918fbeac9c3",
+    "backend/app/ai6/ai5_replica.py": "eab1add4b3322436c81aa1db53e0b3e1120e63b1",
     "backend/app/ai6/chat.py": "80aeb9079152b790ff6207c33a14c8f71e43e70a",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
@@ -31,7 +31,7 @@
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
-    "backend/app/ai6/evidence_guidance.py": "6ea724e73d40c5adf586f12701a2e76b66f90c82",
+    "backend/app/ai6/evidence_guidance.py": "93a2fe526d95f5839652a003701abc6c692b2957",
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "dc084f7abc3944d7e20442407f123163269d55e1",
     ".github/workflows/ai6-qa03-no-deploy.yml": "73fa730f4b57c513fe56bdb8abd7d3a752069b17",
@@ -69,7 +69,7 @@
     "Real staging manual QA before explicit baseline approval."
   ],
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
-  "next_step": "Run focused and full backend QA on this AI6-only development candidate; no Docker image publication or Render deployment without new separate approval.",
+  "next_step": "Confirm focused, full and synchronized QA; do not publish GHCR or deploy Render. Live staging behavior remains unverified and requires separate approval.",
   "last_protected_refinement": {
     "status": "QA_ONLY_AWAITING_LIVE_ANSWER_ACCEPTANCE",
     "authorization": "User requested AI6 to truly replicate AI5 answer-generation quality without touching AI5 or DANIA. This development task authorizes AI6-only implementation and regression tests; no Docker publication or Render deployment.",
@@ -95,7 +95,9 @@
       "The Dev3 GHCR workflow used commit title [qa-only] as its only publishing prevention; absence of the marker allowed unapproved image publication.",
       "GitHub manual workflow_dispatch requires default-branch registration; a push-tag event can use the workflow at the tagged AI6 feature-branch commit.",
       "Broad READ-source fallback required three query-topic families even for scoped questions with fewer recognised topic families; cross-language spatial and institutional facets were absent, causing relevant overseas-office READ passages to be skipped.",
-      "Generic responsibilities-to-responsible lexical mismatch rejected a relevant source in an unrelated research-institute QA, caught by new cross-topic regression."
+      "Generic responsibilities-to-responsible lexical mismatch rejected a relevant source in an unrelated research-institute QA, caught by new cross-topic regression.",
+      "AI6 general synthesis provided only one top-ranked passage per source; multi-part requests had no per-request evidence coverage hints, increasing omission and generic answers despite relevant READ pages.",
+      "AI5 read-only scope reviewer can return UNAVAILABLE with an empty missing list; prior AI6 logic treated that result as no gaps without explicitly distinguishing reviewer outage."
     ],
     "affected_components": [
       "AI6 source-review citation preservation and bounded source batching",
@@ -109,7 +111,9 @@
       "Dev3 GitHub Actions publication requires manual workflow_dispatch, exact approved commit SHA and STAGING_QA_ONLY scope; regular AI6 pushes remain QA-only.",
       "AI6 focused QA change-isolation allowlist recognizes only the explicitly approved Dev3 GHCR release workflow path; other unrelated changes remain rejected.",
       "Branch-only AI6 release gate checks tag SHA, secret approval, feature-branch ancestry and full regression; does not alter application answers or DANIA release logic.",
-      "AI6-only general evidence relevance and fallback support for international, location, office, organizational responsibility and supervision facets in English, Indonesian and Malay; no frozen brain changes."
+      "AI6-only general evidence relevance and fallback support for international, location, office, organizational responsibility and supervision facets in English, Indonesian and Malay; no frozen brain changes.",
+      "AI6-only bounded multilingual requested-part READ evidence hints (not verification) and richer explanation guidance; preserve frozen AI5 brain and legal specialist input.",
+      "AI6 preserves claim-audited originals on completeness-review outages while explicitly recording coverage not verified."
     ],
     "explicitly_unchanged": [
       "AI5 engine, API, web research and saved state",
@@ -137,7 +141,8 @@
       "Focused QA must pass its change-isolation step while rejecting unauthorized non-AI6 paths.",
       "Tag must fail closed on unapproved SHA, missing secret, non-ancestor SHA, unrelated tag, or failed full regression. Ordinary AI6 branch pushes never publish.",
       "Real READ passage geo/institution ranking, EN/ID/MY scoped answer recovery, unrelated research institutes, unsupported generic duties rejection, source authorization, existing recovery/legal/follow-up tests, full backend regressions.",
-      "Rerun all focused tests after adding cross-topic responsibility/responsible synonyms; prior new regression failure must be fixed before accepting any development candidate."
+      "Rerun all focused tests after adding cross-topic responsibility/responsible synonyms; prior new regression failure must be fixed before accepting any development candidate.",
+      "Per-request READ evidence mapping across geographic, institutional, responsibilities, mechanisms, examples, limitations and outcomes; EN/ID/MY, source isolation, negative missing evidence, specialist legal compatibility, review outage, full backend regression."
     ],
     "publish_or_deploy_authorized": false
   }

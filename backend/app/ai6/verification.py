@@ -322,13 +322,13 @@ def review(answer, sources, question, key, model, base):
         # each factual claim is supportable by the exact READ excerpt. Retry
         # only this failed review in small, independently checked groups.
         # This is NOT a bypass or a positive outcome on provider outage.
-        # Bounded: at most three additional 7-claim requests for a 22-claim
+        # Bounded: at most three additional 8-claim requests for a 22-claim
         # original batch; stop immediately on an unavailable smaller audit.
         if len(all_claims) > 8:
             issues = []
-            for start in range(0, len(all_claims), 7):
+            for start in range(0, len(all_claims), 8):
                 subanswer = {
-                    "body": "\n".join(all_claims[start:start + 7]),
+                    "body": "\n".join(all_claims[start:start + 8]),
                     "draft": "",
                     "table": {"title": "", "columns": [], "rows": []},
                     "open_questions": [],

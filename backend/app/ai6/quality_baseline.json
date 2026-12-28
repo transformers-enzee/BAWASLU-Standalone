@@ -12,11 +12,11 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "f6b4dfa72aa0b6f5545dd96de7c7c3f46844a69a",
-    "backend/app/ai6/chat.py": "9463b793b2039eed6c91a0ae2e8a1c8aa93f1f0d",
+    "backend/app/ai6/ai5_replica.py": "f5b2fa23c0f192706fe97f80aa82df1cf1dfa35f",
+    "backend/app/ai6/chat.py": "f3e9242b614f33f5fbc4ca067ab899ffe7163c96",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
-    "backend/app/ai6/verification.py": "690d3f5bb15806d9245d45e818c862c4bfb66d10",
+    "backend/app/ai6/verification.py": "94baff2391a7c40d4d7b119b986dccf895275969",
     "backend/app/ai6/context.py": "8f5c5f82a24ed84a15c0ccc4476b618e42917b28",
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
     "backend/app/ai6/language.py": "6ca4e51b74727f5a15583bb00fe49590b58b145d",
@@ -51,7 +51,7 @@
     "Knowledge Depository document retrieval and PDF-first PDF+WWW fusion are NOT yet wired into the authenticated AI6 chat.",
     "Independent source-review outages may produce SOURCE_BOUNDED_PRIMARY_UNAUDITED; it is NOT a verification pass.",
     "AI5-model snapshot alone cannot guarantee deterministic model outputs or future provider behavior.",
-    "Source-focused AI6 intelligent-answer refinement is QA-only; a passed offline suite does not prove live model-independent citation-audit success or universal source availability."
+    "AI5-parity changes are QA-only. Actual deployed model and external WWW reliability require staging acceptance; no patch can guarantee every external source or model answer will always pass audit."
   ],
   "acceptance_required": [
     "QA-04 full Bawaslu procedure: accurate and sourced first and later plenary, final real-case outcome.",
@@ -64,39 +64,41 @@
     "Real staging manual QA before explicit baseline approval."
   ],
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
-  "next_step": "Run offline AI6 and full backend regression on current QA-only commit; review live source audit diagnostics under separate staging permission; no GHCR or Render deployment without explicit approval.",
+  "next_step": "Run focused AI6 and complete backend regression and verify AI5/DANIA unchanged; ask explicit approval before GHCR publication or Render deployment.",
   "last_protected_refinement": {
     "status": "QA_ONLY_AWAITING_LIVE_ANSWER_ACCEPTANCE",
-    "authorization": "User requested technical troubleshooting and generalized improvement of AI6 source-grounded, detailed and consistent answers. Explicit request does not authorize GHCR publication or Render deployment.",
+    "authorization": "User requested AI6 to truly replicate AI5 answer-generation quality without touching AI5 or DANIA. This development task authorizes AI6-only implementation and regression tests; no Docker publication or Render deployment.",
     "previous_staging_source_commit": "e708d13b042442bb84d208db34f8cbc68f9ea971",
     "previous_published_release_commit": "0444214cebd67f7f6709ed68900b8db67991a21e",
     "previous_immutable_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:eaaac7f0e5087eb4e958a8e1d4252e8e8a330c197bff305bd308c591e5046dfc",
+    "verified_root_causes": [
+      "AI6 already shares AI5 frozen SYSTEM/schema but has additional acceptance/fallback layers not present in AI5.",
+      "AI6 citation audit silently truncated cited answer lines to 850 characters, dropping valid trailing citations.",
+      "AI6 citation reviewer could limit visible evidence to the first 20 cited READ sources, rejecting claims supported only by later cited pages.",
+      "Unlike AI5, AI6 omitted original AI5 multi-part scope-review/correction after successful source verification."
+    ],
     "affected_components": [
-      "AI6-only source-focused read-passages and claim-to-source writing guidance",
-      "AI6-only independently reviewed evidence-first third-pass answer recovery when previous drafts failed",
-      "AI6-only bounded citation-audit failure stage diagnostics",
-      "AI6-only independent evidence-audit timeout recovery using complete smaller batches; all unresolved audits still fail closed"
+      "AI6 source-review citation preservation and bounded source batching",
+      "AI6-only AI5-style multi-part answer completeness and verified correction",
+      "AI6 actual public chat synthesis gate and AI6 QA tests"
     ],
     "explicitly_unchanged": [
-      "AI5",
-      "DANIA AI",
-      "frozen AI5 prompt / response JSON schema",
-      "AI6 owner authorization and history",
-      "frontend",
-      "Supabase database schema",
-      "Dockerfile",
-      "Render",
-      "source retrieval policy and independent verification standards (AI6 verifier uses bounded retry only)"
+      "AI5 engine, API, web research and saved state",
+      "DANIA AI and state",
+      "Frozen AI5-style AI6 system prompt, schema and sanitizer",
+      "AI6 existing source discovery, history, access boundaries and user interface",
+      "QA04/QA04B specialist source recovery and exact legal rules",
+      "Dockerfile, Render service, Supabase schema"
     ],
     "qa_required": [
-      "multi-question, EN-ID-MY source-guidance and unrelated general research",
-      "verified claim-to-READ passage support and supported explanatory answers",
-      "negative tests: auditor outage, invented claims/citations, unread/private source filtering",
-      "prior QA04/QA04B legal coverage and QA05/QA06 follow-up continuity",
-      "real endpoints: live model generation, independent audit result and source passage verification",
-      "full AI5/DANIA backend protection and frontend regression",
-      "explicit user permission before any Docker publication or Render deployment",
-      "Large-model-audit timeout: bounded shorter batches pass only after every claim checked and preserve global issue indexes"
+      "AI5 frozen prompt and schema parity tests",
+      "Source citations at tail of long paragraphs must remain fully reviewable",
+      "All cited READ sources, including source 21+, must appear in independent audit",
+      "Failed or overly long claims fail closed rather than receiving a verification pass",
+      "AI5-style multi-part completeness review cannot override claim-to-READ-source verification",
+      "EN-ID-MY topic-general completeness with prior source continuity",
+      "QA04/QA04B protected specialist QA and full backend AI5/DANIA regression",
+      "Live QA after separate permission for GHCR image and separate Render approval"
     ],
     "publish_or_deploy_authorized": false
   }

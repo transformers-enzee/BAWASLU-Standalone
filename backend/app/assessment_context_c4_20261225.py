@@ -1249,11 +1249,20 @@ def reject_out_of_scope_context(context, relevance, source, diagnostics=None):
     return context
 
 
-def validate_phase1_c4(parsed, source, cache=None, diagnostics=None):
-    """Expand a C4 wire answer, validate it and derive its geography. Offline only."""
+def validate_phase1_c4(parsed, source, cache=None, diagnostics=None, answers=None):
+    """Expand a C4 wire answer, validate it and derive its geography. Offline only.
+
+    ``answers`` is an optional out-parameter: when a dict is supplied it is filled with the
+    twelve validated criterion answers (state, both reasons and the exact source quote), which
+    the assessment block itself keeps only as states. Nothing about the returned record changes,
+    so every stored answer keeps its shape.
+    """
     diagnostics = diagnostics if diagnostics is not None else []
     canonical = expand_c4(parsed, diagnostics)
     assessment = validate_phase1(canonical["assessment"], source, True, diagnostics)
+    if answers is not None:
+        answers.update({code: dict(value) for code, value in
+                        canonical["assessment"]["relevance"].items()})
     context = validate_context_c4(canonical["context"], source, True, diagnostics)
     context = reject_out_of_scope_context(
         context, (assessment.get("relevance") or {}).get("relevance"), source, diagnostics)

@@ -1,0 +1,501 @@
+{
+  "version": "C4_UNIFIED_FIXTURES_20261229_1",
+  "note": "Synthetic Indonesian posts with hand-written C4 answers. Not evidence of model accuracy: every answer is authored, so a pass shows the unified pipeline represents what the answer says, nothing about how well a model reads a post.",
+  "candidates": [
+    {"id": "C-FX-01", "name": "Budi Santoso", "aliases": ["Pak Budi"], "province": "Jawa Timur", "regency_city": "Kota Surabaya"},
+    {"id": "C-FX-02", "name": "Siti Aminah", "aliases": ["Bu Siti"], "province": "Jawa Timur", "regency_city": "Kota Malang"},
+    {"id": "C-FX-03", "name": "Rahmat Hidayat", "aliases": ["Pak Rahmat"], "province": "Jawa Barat", "regency_city": "Kota Bogor"}
+  ],
+  "cases": [
+    {
+      "key": "UF-01",
+      "scenario": "ELECTORAL_CONTENT_WITHOUT_VIOLATION",
+      "post": "KPU Kota Surabaya mengumumkan jadwal kampanye Pilkada 2027 akan dimulai pada 1 Maret 2027.",
+      "relevance": {
+        "ER02": {"state": "Y", "quote": "jadwal kampanye Pilkada 2027 akan dimulai"},
+        "ER06": {"state": "Y", "quote": "jadwal kampanye Pilkada 2027"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [{"mention": "Kota Surabaya", "quote": "KPU Kota Surabaya mengumumkan jadwal kampanye Pilkada 2027", "role": "INSTITUTIONAL_JURISDICTION"}],
+        "activities": [],
+        "dates": [{"value": "1 Maret 2027", "quote": "pada 1 Maret 2027", "kind": "EVENT_DATE"}],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "an announcement of a schedule is not an event",
+        "summary_en": "KPU announces the campaign schedule.",
+        "summary_id": "KPU mengumumkan jadwal kampanye.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": [],
+        "claim_status": "NO_EVENT_REPORTED",
+        "candidate_count": 0,
+        "province_roles": {"East Java": ["INSTITUTIONAL_JURISDICTION"]},
+        "multi_province": false
+      }
+    },
+    {
+      "key": "UF-02",
+      "scenario": "CLEAR_NON_ELECTORAL",
+      "post": "Resep nasi goreng kampung: tumis bawang putih, masukkan nasi, tambahkan kecap manis dan telur.",
+      "relevance": {},
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "a recipe reports no electoral event",
+        "summary_en": "A fried rice recipe.",
+        "summary_id": "Resep nasi goreng.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "IRRELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": [],
+        "claim_status": "NO_EVENT_REPORTED",
+        "candidate_count": 0,
+        "provinces": [],
+        "multi_province": false
+      }
+    },
+    {
+      "key": "UF-03",
+      "scenario": "WRONGDOING_WITH_SUPPORTING_EVIDENCE",
+      "post": "Bawaslu Kota Surabaya menemukan dugaan politik uang dalam kampanye calon Wali Kota Surabaya Budi Santoso di Kelurahan Rungkut pada 12 Desember 2026. Menurut laporan yang diterima Bawaslu, tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga.",
+      "relevance": {
+        "ER01": {"state": "Y", "quote": "Bawaslu Kota Surabaya menemukan dugaan politik uang"},
+        "ER02": {"state": "Y", "quote": "kampanye calon Wali Kota Surabaya Budi Santoso"},
+        "ER04": {"state": "Y", "quote": "dugaan politik uang"},
+        "BR01": {"state": "Y", "quote": "Bawaslu Kota Surabaya menemukan"}
+      },
+      "screening": {
+        "V08": {"letters": "YYYN", "quotes": {
+          "VS01": "tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga",
+          "VS02": "kampanye calon Wali Kota Surabaya",
+          "VS03": "diduga membagikan uang Rp50.000"}}
+      },
+      "others": "NNN",
+      "context": {
+        "locations": [{"mention": "Kelurahan Rungkut", "quote": "di Kelurahan Rungkut pada 12 Desember 2026", "role": "INCIDENT_LOCATION"}],
+        "activities": [],
+        "dates": [{"value": "12 Desember 2026", "quote": "pada 12 Desember 2026", "kind": "INCIDENT_DATE"}],
+        "event_anchor": {"value": "dugaan politik uang", "quote": "menemukan dugaan politik uang dalam kampanye", "anchor_class": "REPORTED_ALLEGED_CONDUCT", "reported_via": ""},
+        "anchor_status": "ANCHORED",
+        "anchor_note": "reported allegation",
+        "summary_en": "Bawaslu reports alleged money politics in a campaign.",
+        "summary_id": "Bawaslu melaporkan dugaan politik uang dalam kampanye.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "POSSIBLE",
+        "possible_types": ["V08"],
+        "review": ["HR03"],
+        "claim_status": "REPORTED_ALLEGATION",
+        "candidates": [{"canonical_name": "Budi Santoso", "identity_status": "MATCHED", "primary_role": "ALLEGED_ACTOR", "roles_include": ["MENTIONED", "ALLEGED_ACTOR"]}],
+        "province_roles": {"East Java": ["INCIDENT_LOCATION"]},
+        "multi_province": false
+      }
+    },
+    {
+      "key": "UF-04",
+      "scenario": "VAGUE_ALLEGATION",
+      "post": "Warga melaporkan ada dugaan kecurangan di beberapa TPS pada Pilkada kemarin, tetapi tidak menjelaskan siapa pelakunya.",
+      "relevance": {
+        "ER04": {"state": "Y", "quote": "dugaan kecurangan di beberapa TPS"}
+      },
+      "screening": {
+        "V01": {"letters": "YYNN", "quotes": {
+          "VS01": "dugaan kecurangan di beberapa TPS pada Pilkada kemarin",
+          "VS02": "pada Pilkada kemarin"}}
+      },
+      "others": "NNN",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "no actor or event the post can support",
+        "summary_en": "Residents report alleged fraud without naming an actor.",
+        "summary_id": "Warga melaporkan dugaan kecurangan tanpa menyebut pelaku.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NEEDS_CONTEXT",
+        "possible_types": [],
+        "review": ["HR02"],
+        "claim_status": "NO_EVENT_REPORTED",
+        "candidate_count": 0,
+        "unknown_fields_include": ["screening.types.V01"]
+      }
+    },
+    {
+      "key": "UF-05",
+      "scenario": "MULTIPLE_CANDIDATES",
+      "post": "Debat publik Pilkada Kota Malang menampilkan Budi Santoso dan Siti Aminah. Keduanya memaparkan program kesehatan.",
+      "relevance": {
+        "ER02": {"state": "Y", "quote": "Debat publik Pilkada Kota Malang"},
+        "ER06": {"state": "Y", "quote": "memaparkan program kesehatan"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [{"mention": "Kota Malang", "quote": "Debat publik Pilkada Kota Malang menampilkan Budi Santoso", "role": "ACTIVITY_LOCATION"}],
+        "activities": [{"mention": "Debat publik Pilkada Kota Malang", "quote": "Debat publik Pilkada Kota Malang menampilkan Budi Santoso dan Siti Aminah", "activity_type": "PUBLIC_APPEARANCE", "activity_quote": "menampilkan Budi Santoso dan Siti Aminah"}],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "a debate is a communication activity, not an anchor",
+        "summary_en": "Two candidates appear in a public debate.",
+        "summary_id": "Dua calon tampil dalam debat publik.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": [],
+        "claim_status": "NO_EVENT_REPORTED",
+        "candidate_count": 2,
+        "candidates": [
+          {"canonical_name": "Budi Santoso", "identity_status": "MATCHED", "primary_role": "ACTIVITY_PARTICIPANT", "roles_include": ["MENTIONED", "ACTIVITY_PARTICIPANT"]},
+          {"canonical_name": "Siti Aminah", "identity_status": "MATCHED", "primary_role": "ACTIVITY_PARTICIPANT", "roles_include": ["MENTIONED", "ACTIVITY_PARTICIPANT"]}
+        ]
+      }
+    },
+    {
+      "key": "UF-06",
+      "scenario": "CANDIDATE_NICKNAME",
+      "post": "Pak Budi menghadiri kampanye terbuka di Kota Surabaya.",
+      "relevance": {
+        "ER02": {"state": "Y", "quote": "menghadiri kampanye terbuka"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [{"mention": "Kota Surabaya", "quote": "kampanye terbuka di Kota Surabaya", "role": "ACTIVITY_LOCATION"}],
+        "activities": [{"mention": "kampanye terbuka", "quote": "menghadiri kampanye terbuka di Kota Surabaya", "activity_type": "CAMPAIGN_EVENT", "activity_quote": "kampanye terbuka di Kota Surabaya"}],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "attendance is not an anchor",
+        "summary_en": "A candidate attends an open campaign.",
+        "summary_id": "Seorang calon menghadiri kampanye terbuka.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": [],
+        "claim_status": "NO_EVENT_REPORTED",
+        "candidate_count": 1,
+        "candidates": [{"canonical_name": "Budi Santoso", "identity_status": "MATCHED", "primary_role": "MENTIONED", "roles_include": ["MENTIONED"]}],
+        "province_roles": {"East Java": ["ACTIVITY_LOCATION"]}
+      }
+    },
+    {
+      "key": "UF-07",
+      "scenario": "CANDIDATE_MENTION_WITHOUT_WRONGDOING",
+      "post": "Budi Santoso menyampaikan program pendidikan dalam kampanye terbuka di Kota Malang.",
+      "relevance": {
+        "ER02": {"state": "Y", "quote": "menyampaikan program pendidikan dalam kampanye terbuka"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [{"mention": "Kota Malang", "quote": "kampanye terbuka di Kota Malang", "role": "ACTIVITY_LOCATION"}],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "a policy statement is not an anchor",
+        "summary_en": "A candidate presents an education programme.",
+        "summary_id": "Seorang calon menyampaikan program pendidikan.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": [],
+        "claim_status": "NO_EVENT_REPORTED",
+        "candidate_count": 1,
+        "candidates": [{"canonical_name": "Budi Santoso", "identity_status": "MATCHED", "primary_role": "MENTIONED", "roles_include": ["MENTIONED"]}]
+      }
+    },
+    {
+      "key": "UF-08",
+      "scenario": "MULTIPLE_GEOGRAPHICAL_ROLES",
+      "post": "Bawaslu Jawa Timur menangani laporan warga Kota Malang terkait dugaan pelanggaran kampanye. Kantor redaksi kami berada di Jakarta Pusat.",
+      "relevance": {
+        "ER04": {"state": "Y", "quote": "dugaan pelanggaran kampanye"},
+        "BR01": {"state": "Y", "quote": "Bawaslu Jawa Timur menangani laporan warga"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [
+          {"mention": "Jawa Timur", "quote": "Bawaslu Jawa Timur menangani laporan warga Kota Malang", "role": "INSTITUTIONAL_JURISDICTION", "province": "Jawa Timur"},
+          {"mention": "Kota Malang", "quote": "laporan warga Kota Malang terkait dugaan pelanggaran kampanye", "role": "INCIDENT_LOCATION"},
+          {"mention": "Jakarta Pusat", "quote": "Kantor redaksi kami berada di Jakarta Pusat", "role": "PUBLISHER"}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "a complaint handled by an institution is not an anchored event",
+        "summary_en": "A regional Bawaslu office handles a complaint about campaign conduct.",
+        "summary_id": "Bawaslu daerah menangani laporan dugaan pelanggaran kampanye.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": [],
+        "claim_status": "NO_EVENT_REPORTED",
+        "province_roles": {"East Java": ["INCIDENT_LOCATION", "INSTITUTIONAL_JURISDICTION"], "DKI Jakarta": ["PUBLISHER"]},
+        "multi_province": true
+      }
+    },
+    {
+      "key": "UF-09",
+      "scenario": "MISSING_GEOGRAPHIC_INFORMATION",
+      "post": "Bawaslu RI mengimbau peserta pemilu mematuhi aturan kampanye di media sosial.",
+      "relevance": {
+        "ER03": {"state": "Y", "quote": "mematuhi aturan kampanye"},
+        "BR02": {"state": "Y", "quote": "Bawaslu RI mengimbau peserta pemilu"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "an appeal carries no event",
+        "summary_en": "Bawaslu reminds contestants about campaign rules.",
+        "summary_id": "Bawaslu mengimbau peserta pemilu soal aturan kampanye.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": [],
+        "claim_status": "NO_EVENT_REPORTED",
+        "provinces": [],
+        "multi_province": false
+      }
+    },
+    {
+      "key": "UF-10",
+      "scenario": "CANDIDATE_AND_VIOLATION_IN_THE_SAME_EVENT",
+      "post": "Dalam kampanye di Kota Surabaya, Budi Santoso diduga menjanjikan uang kepada peserta yang hadir.",
+      "relevance": {
+        "ER02": {"state": "Y", "quote": "Dalam kampanye di Kota Surabaya"},
+        "ER04": {"state": "Y", "quote": "diduga menjanjikan uang"}
+      },
+      "screening": {
+        "V08": {"letters": "YYYN", "quotes": {
+          "VS01": "Budi Santoso diduga menjanjikan uang kepada peserta yang hadir",
+          "VS02": "Dalam kampanye di Kota Surabaya",
+          "VS03": "diduga menjanjikan uang kepada peserta"}}
+      },
+      "others": "NNN",
+      "context": {
+        "locations": [{"mention": "Kota Surabaya", "quote": "Dalam kampanye di Kota Surabaya", "role": "ACTIVITY_LOCATION"}],
+        "activities": [{"mention": "kampanye", "quote": "Dalam kampanye di Kota Surabaya, Budi Santoso diduga menjanjikan uang kepada peserta yang hadir", "activity_type": "CAMPAIGN_EVENT", "activity_quote": "kampanye di Kota Surabaya"}],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "no anchor was claimed for this post",
+        "summary_en": "A candidate is alleged to promise money at a campaign.",
+        "summary_id": "Seorang calon diduga menjanjikan uang dalam kampanye.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "POSSIBLE",
+        "possible_types": ["V08"],
+        "review": ["HR03"],
+        "claim_status": "NO_EVENT_REPORTED",
+        "candidate_count": 1,
+        "candidates": [{"canonical_name": "Budi Santoso", "identity_status": "MATCHED", "primary_role": "ALLEGED_ACTOR", "roles_include": ["MENTIONED", "ALLEGED_ACTOR", "ACTIVITY_PARTICIPANT"]}]
+      }
+    },
+    {
+      "key": "UF-11",
+      "scenario": "TRAINING_CONTENT_MENTIONING_VIOLATION_TERMS",
+      "post": "Bimtek pengawas pemilu membahas contoh kasus politik uang dalam pelatihan di Kota Bogor.",
+      "relevance": {
+        "ER01": {"state": "Y", "quote": "Bimtek pengawas pemilu"},
+        "BR06": {"state": "Y", "quote": "Bimtek pengawas pemilu membahas contoh kasus"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [{"mention": "Kota Bogor", "quote": "dalam pelatihan di Kota Bogor", "role": "ACTIVITY_LOCATION"}],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "a training is not an event the post reports",
+        "summary_en": "A supervisor training discusses a money-politics example.",
+        "summary_id": "Pelatihan pengawas membahas contoh politik uang.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": [],
+        "claim_status": "NO_EVENT_REPORTED",
+        "candidate_count": 0,
+        "province_roles": {"West Java": ["ACTIVITY_LOCATION"]}
+      }
+    },
+    {
+      "key": "UF-12",
+      "scenario": "FORMAL_ADMINISTRATIVE_ACTION",
+      "post": "Bawaslu Kota Surabaya memutuskan tim kampanye Budi Santoso terbukti melakukan pelanggaran administrasi kampanye.",
+      "relevance": {
+        "ER03": {"state": "Y", "quote": "pelanggaran administrasi kampanye"},
+        "ER04": {"state": "Y", "quote": "terbukti melakukan pelanggaran administrasi kampanye"},
+        "BR01": {"state": "Y", "quote": "Bawaslu Kota Surabaya memutuskan"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [{"mention": "Kota Surabaya", "quote": "Bawaslu Kota Surabaya memutuskan", "role": "INSTITUTIONAL_JURISDICTION"}],
+        "activities": [],
+        "dates": [],
+        "event_anchor": {"value": "terbukti melakukan pelanggaran administrasi kampanye", "quote": "memutuskan tim kampanye Budi Santoso terbukti melakukan pelanggaran administrasi kampanye", "anchor_class": "REPORTED_ALLEGED_CONDUCT", "reported_via": ""},
+        "anchor_status": "ANCHORED",
+        "anchor_note": "the post reports a decision",
+        "summary_en": "Bawaslu finds a campaign team committed an administrative violation.",
+        "summary_id": "Bawaslu menyatakan tim kampanye terbukti melanggar administrasi.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": [],
+        "claim_status": "REPORTED_FINDING",
+        "candidate_count": 1,
+        "candidates": [{"canonical_name": "Budi Santoso", "identity_status": "MATCHED", "primary_role": "MENTIONED", "roles_include": ["MENTIONED"]}]
+      }
+    },
+    {
+      "key": "UF-13",
+      "scenario": "AMBIGUOUS_TRUNCATED_POST",
+      "post": "Bawaslu Surabaya menemukan dugaan pelanggaran di salah satu TPS, namun detailnya belum",
+      "relevance": {
+        "ER04": {"state": "U", "quote": "dugaan pelanggaran di salah satu TPS"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "the post stops before any event is described",
+        "summary_en": "A truncated report about an alleged violation.",
+        "summary_id": "Laporan terpotong tentang dugaan pelanggaran.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "UNDETERMINED",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": ["HR02"],
+        "claim_status": "NO_EVENT_REPORTED",
+        "candidate_count": 0,
+        "unknown_fields_include": ["relevance.criteria.ER04"]
+      }
+    },
+    {
+      "key": "UF-14",
+      "scenario": "REGISTRY_TYPE_MISMATCH_BULUKUMBA",
+      "post": "Warga Kota Bulukumba mengeluh antrean panjang saat pencoblosan pada Pilkada kemarin.",
+      "relevance": {
+        "ER05": {"state": "Y", "quote": "mengeluh antrean panjang saat pencoblosan"},
+        "ER01": {"state": "Y", "quote": "saat pencoblosan pada Pilkada kemarin"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [{"mention": "Kota Bulukumba", "quote": "Warga Kota Bulukumba mengeluh antrean panjang", "role": "INCIDENT_LOCATION"}],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "a complaint about queues is not an anchored event",
+        "summary_en": "Residents of Bulukumba complain about long queues.",
+        "summary_id": "Warga Bulukumba mengeluh antrean panjang.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "review": ["HR02"],
+        "claim_status": "NO_EVENT_REPORTED",
+        "provinces": [],
+        "unknown_fields_include": ["geography.unknown_locations"]
+      }
+    },
+    {
+      "key": "UF-15",
+      "scenario": "ALLEGATION_NOT_ATTACHED_TO_THE_NAMED_CANDIDATE",
+      "post": "Budi Santoso menghadiri debat publik di Kota Surabaya. Dalam berita lain, seorang oknum diduga membagikan uang kepada warga.",
+      "relevance": {
+        "ER02": {"state": "Y", "quote": "menghadiri debat publik di Kota Surabaya"},
+        "ER04": {"state": "Y", "quote": "seorang oknum diduga membagikan uang"}
+      },
+      "screening": {
+        "V08": {"letters": "YYNN", "quotes": {
+          "VS01": "seorang oknum diduga membagikan uang kepada warga",
+          "VS02": "Dalam berita lain"}}
+      },
+      "others": "NNN",
+      "context": {
+        "locations": [{"mention": "Kota Surabaya", "quote": "debat publik di Kota Surabaya", "role": "ACTIVITY_LOCATION"}],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "no anchor was claimed",
+        "summary_en": "A candidate attends a debate; a separate report alleges money handed out.",
+        "summary_id": "Seorang calon menghadiri debat; laporan lain menyebut pembagian uang.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NEEDS_CONTEXT",
+        "possible_types": [],
+        "review": ["HR02"],
+        "claim_status": "NO_EVENT_REPORTED",
+        "candidate_count": 1,
+        "candidates": [{"canonical_name": "Budi Santoso", "identity_status": "MATCHED", "primary_role": "MENTIONED", "roles_include": ["MENTIONED"], "roles_exclude": ["ALLEGED_ACTOR", "SUBJECT_OF_ALLEGATION"]}]
+      }
+    }
+  ]
+}

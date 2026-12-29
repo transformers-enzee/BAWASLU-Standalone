@@ -46,11 +46,13 @@ def test_the_tracked_dataset_is_a_manifest_not_a_dataset(dataset_id):
     assert payload["public_manifest_version"] == store.PUBLIC_MANIFEST_VERSION
     assert payload["private_store"]["store_version"] == store.STORE_VERSION
     assert payload["private_store"]["sha256"]
+    assert payload["private_store"]["identifier_key_id"] == store.identifier_key_id()
     for test in payload["tests"]:
-        assert set(test) <= {"key", "stratum", "group", "snapshot"}
-        assert set(test["snapshot"]) <= {"content_fingerprint", "length"}
-        assert test["snapshot"]["content_fingerprint"]
-        assert test["snapshot"]["length"] > 0
+        assert set(test) <= {"public_id", "stratum", "group", "snapshot"}
+        assert set(test["snapshot"]) <= {"content_digest", "length_bucket"}
+        assert len(test["public_id"]) == 16
+        assert len(test["snapshot"]["content_digest"]) == 32
+        assert test["snapshot"]["length_bucket"]
 
 
 @pytest.mark.parametrize("dataset_id", sorted(MANIFESTS))
@@ -58,8 +60,21 @@ def test_no_reference_proposals_or_labels_are_tracked(dataset_id):
     payload = manifest(dataset_id)
     assert "ground_truth" not in payload
     for test in payload["tests"]:
-        assert set(test) <= {"key", "stratum", "group", "snapshot"}
-        assert set(test["snapshot"]) <= {"content_fingerprint", "length"}
+        assert set(test) <= {"public_id", "stratum", "group", "snapshot"}
+        assert set(test["snapshot"]) <= {"content_digest", "length_bucket"}
+
+
+@pytest.mark.parametrize("dataset_id", sorted(MANIFESTS))
+def test_the_tree_publishes_no_join_key_back_to_the_real_dataset(dataset_id):
+    payload = manifest(dataset_id)
+    private = store.dataset(dataset_id)
+    keys = {str(test["key"]) for test in private["tests"]}
+    fingerprints = {str(test["snapshot"]["content_fingerprint"]) for test in private["tests"]}
+    blob = json.dumps(payload)
+    for key in keys:
+        assert ('"%s"' % key) not in blob, key
+    for fingerprint in fingerprints:
+        assert fingerprint not in blob
 
 
 PROTECTED_PATHS = ("backend/tests/fixtures/c4_real_provider_answers_20261229.json",
@@ -91,10 +106,15 @@ def test_the_privacy_check_script_passes_on_the_current_tree():
 
 # --- membership survives the sanitisation ---------------------------------------------------
 
-def test_the_public_manifest_still_produces_the_30_120_split():
-    split = v5.split(manifest("BAWASLU_AI_TEST_SET_V5"), 30, 0)
-    assert split["calibration_size"] == 30
-    assert split["holdout_size"] == 120
+def test_the_tracked_tree_cannot_reproduce_the_holdout_membership():
+    """The split orders a stratum by sha256(seed, stratum, key): publishing keys leaked it."""
+    with pytest.raises(ValueError):
+        v5.split(manifest("BAWASLU_AI_TEST_SET_V5"), 30, 0)
+    recorded = store.membership()
+    assert len(recorded["calibration"]) == 30 and len(recorded["holdout"]) == 120
+    split = v5.split(store.load_dataset("BAWASLU_AI_TEST_SET_V5"), 30, 0)
+    assert sorted(split["calibration"]) == sorted(recorded["calibration"])
+    assert sorted(split["holdout"]) == sorted(recorded["holdout"])
     assert split["disjoint"] and split["preserved"]
 
 
@@ -164,6 +184,35 @@ def test_the_c5_examples_are_synthetic():
         record = json.loads(path.read_text(encoding="utf-8"))
         for text in texts.values():
             assert " ".join(text.split())[:60] not in record["source"]["text"], path.name
+
+
+def test_the_demo_bundle_and_samples_carry_no_dataset_identifier():
+    """A post key in a demo asset or a sample is a join key back to the real dataset."""
+    import re
+
+    pattern = re.compile(r"\bV[45]-\d{2,3}\b")
+    targets = [REPO / "frontend/src/demo/currentSnapshot.js",
+               REPO / "frontend/public/demo/smart-radar.html",
+               REPO / "frontend/public/demo/watchlist.html",
+               REPO / "frontend/public/demo/snapshot-bridge.js"]
+    targets += sorted((REPO / "docs" / "architecture" / "samples").glob("*.json"))
+    for path in targets:
+        blob = path.read_text(encoding="utf-8", errors="ignore")
+        assert not pattern.findall(blob), path.name
+
+
+def test_the_store_verification_reports_a_complete_store():
+    import importlib.util
+
+    script = BACKEND / "scripts" / "verify_benchmark_store_20261229.py"
+    spec = importlib.util.spec_from_file_location("verify_benchmark_store_script", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    report = module.verify()
+    assert report["problems"] == []
+    assert report["missing_categories"] == {}
+    assert report["permission_problems"] == []
+    assert report["ok"] is True
 
 
 def test_the_demo_bundle_carries_no_holdout_post():

@@ -164,6 +164,14 @@ def review_subset(dataset, size=REVIEW_SUBSET_SIZE, seed=0, spec=None):
     known = set(strata(spec))
     tests = [test for test in dataset.get("tests") or []
              if str(test.get("stratum") or "") in known]
+    unkeyed = [test for test in tests if not str(test.get("key") or "").strip()]
+    if unkeyed:
+        # A public manifest names posts by keyed identifier, not by key. Splitting one would
+        # silently produce empty keys instead of a split, so it is refused: the caller has to
+        # hydrate the dataset from the private store first.
+        raise ValueError(
+            "this document carries %d posts without a key: it is a public manifest, not a "
+            "dataset - load it through benchmark_private.load_dataset()" % len(unkeyed))
     buckets = {}
     for test in tests:
         buckets.setdefault(str(test["stratum"]), []).append(test)

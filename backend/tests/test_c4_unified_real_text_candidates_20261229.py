@@ -47,14 +47,8 @@ AUTHORIZATION = {"matter_id": "MATTER-OFFLINE-REALTEXT-1", "kind": "POTENTIAL_VI
 
 
 def _calibration_keys():
-    """The dataset's own calibration split, so a holdout post cannot slip into the fixture."""
-    import json as _json
-
-    from app import ai_test_set_v5_20261225 as v5
-
-    dataset = _json.loads((BACKEND / "app" / "ai_test_set_v5_dataset.json")
-                          .read_text(encoding="utf-8"))
-    return set(v5.split(dataset)["calibration"])
+    """The store's own calibration membership, so a holdout post cannot slip into the fixture."""
+    return set(benchmark.membership()["calibration"])
 
 
 CALIBRATION = _calibration_keys()

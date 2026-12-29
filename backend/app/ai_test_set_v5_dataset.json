@@ -1,1246 +1,1250 @@
 {
+ "dataset_id": "BAWASLU_AI_TEST_SET_V5",
+ "spec_version": "AI_TEST_SET_V5_SPEC_20261225_2",
+ "version": 5,
+ "seed": 5,
+ "similarity_threshold": 0.9,
+ "built_at": "2026-12-24",
+ "status": "PROPOSED_AWAITING_DEVELOPER_CONFIRMATION",
+ "review_workflow_version": "AI_TEST_SET_V5_DEVELOPER_CONFIRMATION_20261225_1",
+ "selection": {
+  "corpus_posts": 7375,
+  "excluded_seen_fingerprint": 26,
+  "excluded_exact_duplicate": 2,
+  "excluded_near_duplicate": 1,
+  "excluded_missing_evidence": 172,
+  "per_stratum": {
+   "PROVINCE_EXPLICIT": 35,
+   "REGENCY_RESOLUTION": 40,
+   "MULTI_OR_AMBIGUOUS": 25,
+   "ROLE_COVERAGE": 30,
+   "NO_GEOGRAPHY_OR_OUT_OF_SCOPE": 20
+  },
+  "shortages": {}
+ },
+ "public_manifest_version": "BENCHMARK_PUBLIC_MANIFEST_20261229_2",
+ "private_store": {
+  "store_version": "BENCHMARK_PRIVATE_STORE_20261229_2",
   "dataset_id": "BAWASLU_AI_TEST_SET_V5",
-  "spec_version": "AI_TEST_SET_V5_SPEC_20261225_2",
-  "version": 5,
-  "seed": 5,
-  "similarity_threshold": 0.9,
-  "built_at": "2026-12-24",
-  "status": "PROPOSED_AWAITING_DEVELOPER_CONFIRMATION",
-  "review_workflow_version": "AI_TEST_SET_V5_DEVELOPER_CONFIRMATION_20261225_1",
-  "selection": {
-    "corpus_posts": 7375,
-    "excluded_seen_fingerprint": 26,
-    "excluded_exact_duplicate": 2,
-    "excluded_near_duplicate": 1,
-    "excluded_missing_evidence": 172,
-    "per_stratum": {
-      "PROVINCE_EXPLICIT": 35,
-      "REGENCY_RESOLUTION": 40,
-      "MULTI_OR_AMBIGUOUS": 25,
-      "ROLE_COVERAGE": 30,
-      "NO_GEOGRAPHY_OR_OUT_OF_SCOPE": 20
-    },
-    "shortages": {}
+  "sha256": "7a5f31eb14f7b6ba824d42384fd3353cd684a00c4f29637e162241a6c64e32dc",
+  "identifier_key_id": "973fecef9e5c4743"
+ },
+ "redacted_fields": [
+  "text_content",
+  "canonical_url",
+  "author_name",
+  "observed_handle",
+  "published_at",
+  "collected_at",
+  "provider_result_id",
+  "label",
+  "proposed_expected",
+  "expected",
+  "human_review",
+  "content_fingerprint",
+  "key"
+ ],
+ "note_public": "Public manifest: each row names a post by a keyed identifier and a keyed content digest. The post's own key, text, labels, source identifiers and raw content fingerprint are held in the restricted private benchmark store and are never published.",
+ "tests": [
+  {
+   "public_id": "ce9df26f703844be",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "5f3c2b63d675ace6bc679099c8391147",
+    "length_bucket": "400-599"
+   }
   },
-  "public_manifest_version": "BENCHMARK_PUBLIC_MANIFEST_20261229_1",
-  "private_store": {
-    "store_version": "BENCHMARK_PRIVATE_STORE_20261229_1",
-    "dataset_id": "BAWASLU_AI_TEST_SET_V5",
-    "sha256": "7a5f31eb14f7b6ba824d42384fd3353cd684a00c4f29637e162241a6c64e32dc"
+  {
+   "public_id": "def9a986287348f6",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "ad872a31f88ac55d64806cb500b818d0",
+    "length_bucket": "400-599"
+   }
   },
-  "redacted_fields": [
-    "label",
-    "source",
-    "platform",
-    "snapshot.text_content",
-    "snapshot.canonical_url",
-    "snapshot.author_name",
-    "snapshot.published_at",
-    "proposed_expected",
-    "expected",
-    "human_review"
-  ],
-  "note_public": "Public manifest only. Post text, source identifiers, annotations, agent reference proposals and reviewer labels are held in the restricted private benchmark store and are loaded through app.benchmark_private_20261229. This file carries no protected content and cannot be used to reconstruct a post.",
-  "tests": [
-    {
-      "key": "V5-001",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "012ca1cea6b045eaab0132ca1c4cce1e2e325da5155de7c44894aacfc51012de",
-        "length": 400
-      }
-    },
-    {
-      "key": "V5-002",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "e2c536baecc30c866246430d3968c83484cf7901079e108ba24c294f81ff4101",
-        "length": 467
-      }
-    },
-    {
-      "key": "V5-003",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "d0ee5914a33f36ee34a048df159823d8dac40b872f00ae7c964d6a63e90a10ac",
-        "length": 680
-      }
-    },
-    {
-      "key": "V5-004",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "68ccd44128cae7c7d718836f5f2d4a742fea812dc8a91fceff49a34c4459c464",
-        "length": 1100
-      }
-    },
-    {
-      "key": "V5-005",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "2514dd476967359f806758b610ee2cbfb69e0c83ec9cb936947b60cd85ef7789",
-        "length": 235
-      }
-    },
-    {
-      "key": "V5-006",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "11959a6069e560278d8e8211666994a3f60d24e901dcaa0d4d239cbba7c227a0",
-        "length": 847
-      }
-    },
-    {
-      "key": "V5-007",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "97dccfebb5e736acdf0c27561a39cb1c1b51838f876a0b27eac150627f85b6b6",
-        "length": 85
-      }
-    },
-    {
-      "key": "V5-008",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "e1eb79cb9a0f917b5499bb9b127353283b98344e70df11969ba694ed08cb8e8d",
-        "length": 1611
-      }
-    },
-    {
-      "key": "V5-009",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "5b80ab265cd153a3dc9807259fdb241abb8f89022a2a195a7b837a0a215c576e",
-        "length": 2000
-      }
-    },
-    {
-      "key": "V5-010",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "74537d1affb71d2c3bab25e1ad852c52f8351032525d6b8766ffc205097837ec",
-        "length": 434
-      }
-    },
-    {
-      "key": "V5-011",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "93eefaab15a54892a9a993f302f877a2b2513edee66843cfd8866b6ee6478ea8",
-        "length": 264
-      }
-    },
-    {
-      "key": "V5-012",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "7c4f9f4e87cea56468632e1c727cabb8cd490ef1ebff87b6dbba52fdeb4e7844",
-        "length": 240
-      }
-    },
-    {
-      "key": "V5-013",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "a2a4b1059d4ccb093e8906069f56698ba361115b17a8b084401fd0293be98e3a",
-        "length": 331
-      }
-    },
-    {
-      "key": "V5-014",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "73fbd8717d658fa9f9053e7e85175cfe13e9f3e38d013198ddb7fdd6b6a5cc7f",
-        "length": 467
-      }
-    },
-    {
-      "key": "V5-015",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "eb41f828366da7773641c31b8412627e55b9d930945709d04d089cc26c201e1b",
-        "length": 928
-      }
-    },
-    {
-      "key": "V5-016",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "268638537d69a71406c79e5842e96da9c0cd5daf94387bc48af270b41b1c9ec5",
-        "length": 501
-      }
-    },
-    {
-      "key": "V5-017",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "6e1053bc8b4c40bcc158456c7e32c2e5d52970b1428d46074495ca015602a537",
-        "length": 667
-      }
-    },
-    {
-      "key": "V5-018",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "76a97c68a050e143c884323d0204325ffbdcf215cd61821ae041ba9dbe6a0f73",
-        "length": 187
-      }
-    },
-    {
-      "key": "V5-019",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "797509e4527090436267af16bc19f4181e0712ee6ddfda02dd0bd407d3bc47e0",
-        "length": 368
-      }
-    },
-    {
-      "key": "V5-020",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "676af9d148169f1c239f9d4de3ff598877983973c2783dd1d39f86b00d003c45",
-        "length": 178
-      }
-    },
-    {
-      "key": "V5-021",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "97564d1705a4fbf2d90542ea7edfd5e8ae405d821652c1b90229d1c9af3dda7e",
-        "length": 169
-      }
-    },
-    {
-      "key": "V5-022",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "fd07d470ed4b27bb6011ea852ef5c928cafc15575ff27792eb99416c8da3251a",
-        "length": 550
-      }
-    },
-    {
-      "key": "V5-023",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "43e6a2d55ee1780107f496090d26b438cfca90e6869390db54c5bac76de79c24",
-        "length": 1678
-      }
-    },
-    {
-      "key": "V5-024",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "8241c59ccc176ee4c53c149da6192de7e8c8da8e3769fd516064453d3bbfa71f",
-        "length": 652
-      }
-    },
-    {
-      "key": "V5-025",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "3f9b12ed72eb553d9db04e587ce0c8077cc5051e9b0c392a2e5e2f44d508e79a",
-        "length": 155
-      }
-    },
-    {
-      "key": "V5-026",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "1c0badf5362c240ad5d8b3e2e5c5ece4d46736f126c3c95932da21073d1128bd",
-        "length": 608
-      }
-    },
-    {
-      "key": "V5-027",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "11a94ffd1c66126ef0bf2ed26b72888c85aa204bb9e7a42fcb7420059ad632be",
-        "length": 1697
-      }
-    },
-    {
-      "key": "V5-028",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "7c3003dc360b19b4dca7b7e7dfc9dbe50e3d4865591775f28f94240d7b53e06f",
-        "length": 498
-      }
-    },
-    {
-      "key": "V5-029",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "d2d351f055828c5fe4c0dfda47748c1394466c3a7c939f1c45d9a75113d40a5e",
-        "length": 545
-      }
-    },
-    {
-      "key": "V5-030",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "d74861017fc2ba5f753b5ced896b28eaa11ce458debf542da51c09e5b5e83ced",
-        "length": 466
-      }
-    },
-    {
-      "key": "V5-031",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "135e7a4f77822e0faa36e5b28262c449aba96bac7333917141e7259ad493faf4",
-        "length": 105
-      }
-    },
-    {
-      "key": "V5-032",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "f050dfb7c0897f76a84432bcbfd6feb34c1e81967ad0267d4ed64209c8928a04",
-        "length": 379
-      }
-    },
-    {
-      "key": "V5-033",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "f4ff7b1bc0d5dc3c825a1b7c2d46005c3bd10b440c5fe7f8471c954f865e102a",
-        "length": 911
-      }
-    },
-    {
-      "key": "V5-034",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "7a59f45a2a74ab8320e54d38dcbe2e59347919a6a8c742d1d2909c7430bedca6",
-        "length": 424
-      }
-    },
-    {
-      "key": "V5-035",
-      "stratum": "PROVINCE_EXPLICIT",
-      "snapshot": {
-        "content_fingerprint": "f3e4688f9da69377ee9ce6ce19805b8fae6b4dc4b30d8b8978883680927c2783",
-        "length": 497
-      }
-    },
-    {
-      "key": "V5-036",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "76fa335744981ead0fb1428783d6ea96393338f95187246c46a0042feb5bedcf",
-        "length": 99
-      }
-    },
-    {
-      "key": "V5-037",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "d2508dfab6ef2f27ddcab3e7e0bce95b6f2d0c6f075f88a1129f548d71d506ee",
-        "length": 97
-      }
-    },
-    {
-      "key": "V5-038",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "013479d03c2528dee7066038cd393418ccbaa8472356e7f3ec05521256e61a15",
-        "length": 135
-      }
-    },
-    {
-      "key": "V5-039",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "f2e872912c3f77085066e5be2ebab1665074153bc1df6c5db32a85560d4bf037",
-        "length": 110
-      }
-    },
-    {
-      "key": "V5-040",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "2df0a3b19d3044f590c7e22b7ba30d247807ff28f1dcdf28a7df4f730e20936a",
-        "length": 495
-      }
-    },
-    {
-      "key": "V5-041",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "d3031fa0da9fc93afbbf3987e460234679872df99eb71ac3608d304d58a77908",
-        "length": 109
-      }
-    },
-    {
-      "key": "V5-042",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "b8a77731cf3c88fde38d86eb19023386ebee0c511580922fad564c1b80e70898",
-        "length": 132
-      }
-    },
-    {
-      "key": "V5-043",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "e90c512f58c70acf6d902fab300139e093313237d07f4d6df14d068a48c722bb",
-        "length": 90
-      }
-    },
-    {
-      "key": "V5-044",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "96beda7a18f95619d77ed80c3bcd9019a1e42d0fc939ac15a125097e513603bb",
-        "length": 95
-      }
-    },
-    {
-      "key": "V5-045",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "319d4d73293cd50857513c8769a96d660e2f356087db566ec091bac306ee85e8",
-        "length": 425
-      }
-    },
-    {
-      "key": "V5-046",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "f122e8789f2da3d0235ca5cc3d1ea37f77f376e7fe39b8272621a9d74801d6db",
-        "length": 568
-      }
-    },
-    {
-      "key": "V5-047",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "5922034cd2900ed03b843ec5028a433a9cb7b00d323fe542a4cef4f764689a9c",
-        "length": 154
-      }
-    },
-    {
-      "key": "V5-048",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "93f8269e5a97c36ce12b9eba413fac7114a906a921ae577447f91efb87a7c5aa",
-        "length": 102
-      }
-    },
-    {
-      "key": "V5-049",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "9dae1722efeb8e86f7b0545bdf8ffb33209ef9d69730bc2827d24af554a4d549",
-        "length": 125
-      }
-    },
-    {
-      "key": "V5-050",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "f26fa9b32674aa746a094513e92ddc1685a29124b3de23a91083f655681136a6",
-        "length": 1054
-      }
-    },
-    {
-      "key": "V5-051",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "c6c1fe9e57121b4986361c8c79816f1bc86ee45b76cd329b66dcd2c2cf1e799b",
-        "length": 1197
-      }
-    },
-    {
-      "key": "V5-052",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "478ba04eb0a27d37df662b61dde6faca36e962704d98145bdfd47a3e130949a8",
-        "length": 510
-      }
-    },
-    {
-      "key": "V5-053",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "f1b5fcd2549b6d85bd1ec8b1fea1eb93e18eee816cb17bb7a2f60a16cf0ba2e1",
-        "length": 112
-      }
-    },
-    {
-      "key": "V5-054",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "b0ec14304623ad6653fed0ba3818136fdad7962b44e2cbe5cd30d4bbc84d2296",
-        "length": 285
-      }
-    },
-    {
-      "key": "V5-055",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "ae987cc62ae130fce8c1f1627addca19566a209ef90d8433517553970d94e5e5",
-        "length": 671
-      }
-    },
-    {
-      "key": "V5-056",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "e0674f4a761bc204973cd90fe1d6b60902a1c5a52ad866335eb374c656eebd81",
-        "length": 85
-      }
-    },
-    {
-      "key": "V5-057",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "1c33e00c14a983131e3f88b70a9e20318f50535d33849a5abea1406f4a78c9e6",
-        "length": 143
-      }
-    },
-    {
-      "key": "V5-058",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "edd9b25a33a791b91ce16fc589af84785e10c4283f223268f5eaad57c6a318bd",
-        "length": 108
-      }
-    },
-    {
-      "key": "V5-059",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "16d2e59f601e96a28fb814f5be9c15fc69a30a5cd1eef3d0fa84073cb64766a7",
-        "length": 125
-      }
-    },
-    {
-      "key": "V5-060",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "12d19fd577a850e8f5bcaccf0da1b6372e422bd7b253b6105e0917351187f8e9",
-        "length": 761
-      }
-    },
-    {
-      "key": "V5-061",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "b12810b4aa2199783e577f47fcc58cabfad592446aee0587ac25350d33856b20",
-        "length": 120
-      }
-    },
-    {
-      "key": "V5-062",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "8917acaa7e7d70f87910344e382945f802c192e7255ee8405033e463af1d9678",
-        "length": 897
-      }
-    },
-    {
-      "key": "V5-063",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "c8bcd2462d8d7756f00c7eca08d0f3e1f0798c2ce0dcef9d840e59b9ed92b8fd",
-        "length": 94
-      }
-    },
-    {
-      "key": "V5-064",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "8be5d90961f2f31b66ad626cd381b5ce795250a463cc344956600091695ddd9f",
-        "length": 104
-      }
-    },
-    {
-      "key": "V5-065",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "4c3c8040b2b2809222c8ea11b7c838ac8a1d083e8f95e4e01fb31faabbc6dbdf",
-        "length": 592
-      }
-    },
-    {
-      "key": "V5-066",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "4d502a5514d80dbe33b22932329b4d6f42405a5eb50fff624ff5703ddbbfb033",
-        "length": 108
-      }
-    },
-    {
-      "key": "V5-067",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "8fd99b434decc6a5957d68d0779ffc064e4c544a4076a771af3938596687885f",
-        "length": 90
-      }
-    },
-    {
-      "key": "V5-068",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "5c8c691edbf7ee1fad819756979b40607db33303520667556832e027d3e9ac22",
-        "length": 360
-      }
-    },
-    {
-      "key": "V5-069",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "b1d47b7045a5aa6b31b1b0fb9c063491cef7386bf3de74b1e9ba852b231fe1ab",
-        "length": 87
-      }
-    },
-    {
-      "key": "V5-070",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "01fe40f8d043912a83d474a5c443d1edc7b8a2ef779be69efb0de932c80397b7",
-        "length": 103
-      }
-    },
-    {
-      "key": "V5-071",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "a1f740e69620806fcab6dd0085bf3956c9b9e6e744fbbd39e95f935896c5dafb",
-        "length": 323
-      }
-    },
-    {
-      "key": "V5-072",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "79c881d8ccc0bc54ba8ea68e327abbbd5997b943a8fac47bbfe4ff41acaf5ce6",
-        "length": 578
-      }
-    },
-    {
-      "key": "V5-073",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "2d59c262729676ee9c03df0c543111a4a8faa72ceefa963d0640a33f7b24cd39",
-        "length": 269
-      }
-    },
-    {
-      "key": "V5-074",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "ce2ec962a4a02d0b76e283a74e76d067fcda0071064141f6a4f42da134db5628",
-        "length": 643
-      }
-    },
-    {
-      "key": "V5-075",
-      "stratum": "REGENCY_RESOLUTION",
-      "snapshot": {
-        "content_fingerprint": "46db492db60b0db12fac87a4d3f110a909081be02fa261354f677242aa55e84f",
-        "length": 133
-      }
-    },
-    {
-      "key": "V5-076",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "b6ee2d29612db41a107144e608a931143c040b1359c02529ce673056733ad69d",
-        "length": 890
-      }
-    },
-    {
-      "key": "V5-077",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "583b0d193fcf88c5e580581ce85abcfe4da29e4a01ae9488bde7c1519f89d915",
-        "length": 474
-      }
-    },
-    {
-      "key": "V5-078",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "55c5aaf46d1bec31157b13130691439cc1be923435d65bcc9418c57c8f95a5fc",
-        "length": 1560
-      }
-    },
-    {
-      "key": "V5-079",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "1adcf378c1bb338605d21d6b797f2e7dd048bf0169fbb5960d26fe4ec1d00595",
-        "length": 1896
-      }
-    },
-    {
-      "key": "V5-080",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "bcde89491450fe59d9adba849537b9206d506f440259064ff461441873ea320a",
-        "length": 504
-      }
-    },
-    {
-      "key": "V5-081",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "abb2ef5ba2481337767ac2b4f9e84f2fa99ed9c5dd0e4614c25798f0cec88fdb",
-        "length": 1603
-      }
-    },
-    {
-      "key": "V5-082",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "6eb0ed1f581de99a7439ef28204a50f7eb2941326691aff3bbf6f4e980937704",
-        "length": 1644
-      }
-    },
-    {
-      "key": "V5-083",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "cbb3a80e40d6878931191d9aac1a35aef0421eec3f9f76ddcaec60d01c900256",
-        "length": 1412
-      }
-    },
-    {
-      "key": "V5-084",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "56fe3243a9eab5c66cdc08798e032e1a6243f00cc1a1f3bfcadf30469366b2dc",
-        "length": 1778
-      }
-    },
-    {
-      "key": "V5-085",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "8d82b9ec9cfc3681cfcc124fee3df18ddb1c4689cf62c38ed2adc011678ff147",
-        "length": 270
-      }
-    },
-    {
-      "key": "V5-086",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "40faf20e0c9e7d9fd83384b7cab45c642ce5099f9757abfe44bf694726769344",
-        "length": 6676
-      }
-    },
-    {
-      "key": "V5-087",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "32be7c14d1990c960caf4624d1ddacd59869a8fa2fa81af644afd088542bda12",
-        "length": 2000
-      }
-    },
-    {
-      "key": "V5-088",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "3c413161080b883eb00debc0f5a82da702bff4f329849e3c8674b40f6b13b918",
-        "length": 198
-      }
-    },
-    {
-      "key": "V5-089",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "8d21b09241822edede84a30aa88a494fa74ac4c00c6312f716c9b180edaaf7d8",
-        "length": 592
-      }
-    },
-    {
-      "key": "V5-090",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "6b47c318fbc76f01f483ee422def41cb6ae168299a4e3bc5017d467410d094ae",
-        "length": 2000
-      }
-    },
-    {
-      "key": "V5-091",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "863ae46d382b0176e69d57dcde235b679c40a6121f51e0a1a948ddd29c84b7f7",
-        "length": 2000
-      }
-    },
-    {
-      "key": "V5-092",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "0535d89883aa0b9e851246964c1731a14a949f629ae208bad2689d25fb573886",
-        "length": 6767
-      }
-    },
-    {
-      "key": "V5-093",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "dd2d0c54903f23365d84b85a276cc038a3a96c15b21964d9543561d9750d6c27",
-        "length": 1357
-      }
-    },
-    {
-      "key": "V5-094",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "bb645f0d90b39cdb321415b4e93b94e369c9b82efe9bbe639b5eea14ac416458",
-        "length": 1891
-      }
-    },
-    {
-      "key": "V5-095",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "8f4801d05bc03eb80e70ce62547909702b111e5a1851ad3b72ca9cf74be03c79",
-        "length": 346
-      }
-    },
-    {
-      "key": "V5-096",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "0c57188d5549a16240576ed3aaaa3765e7317013069d662d141b44e66dd4f2e3",
-        "length": 2000
-      }
-    },
-    {
-      "key": "V5-097",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "10ec43cfa64b31b86bcb7ddaffc669a41fef8358d383e61c502f2910daddc10a",
-        "length": 1566
-      }
-    },
-    {
-      "key": "V5-098",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "bc5872df3b575d1ff55edd378ac91c4769cd0ef0d26a3b8166304ec667d2afd6",
-        "length": 947
-      }
-    },
-    {
-      "key": "V5-099",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "456ab89a751bd3aeba9cae5341c2e5dc17257ffe7bb182c5a2b05aa6a7d2161b",
-        "length": 360
-      }
-    },
-    {
-      "key": "V5-100",
-      "stratum": "MULTI_OR_AMBIGUOUS",
-      "snapshot": {
-        "content_fingerprint": "026da040959eef2707e4ff8fd0073f01e37621dc4dbec2c2b3a2a322208c874f",
-        "length": 200
-      }
-    },
-    {
-      "key": "V5-101",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "35f970d4413c44ef08c8ef369a2516cc1f8b7a0b18a42d75eb2ae3e1fcc8cfad",
-        "length": 321
-      }
-    },
-    {
-      "key": "V5-102",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "eeb0bf672f4aef64919ccab6cde4520f5f8a820bac2958f070392289dc862108",
-        "length": 331
-      }
-    },
-    {
-      "key": "V5-103",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "bd063672a59266878f42748754032459e4114a5b1e546b4907f6964a06e92999",
-        "length": 166
-      }
-    },
-    {
-      "key": "V5-104",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "57140e5eda3b341870046d6b9af40f0eaa15ec87b486b00481a8918f1b2f649e",
-        "length": 390
-      }
-    },
-    {
-      "key": "V5-105",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "fe4763f3f19396db5edf5dc07a19b8cc95320eaa9be08b01b4710d3854c93e6a",
-        "length": 301
-      }
-    },
-    {
-      "key": "V5-106",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "c0a2227535d576885b4d59e21d5d4f464914941c832c78f1710375d280303e46",
-        "length": 485
-      }
-    },
-    {
-      "key": "V5-107",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "a9b9cf9d7100e4efc9c438019bb15e726e0c125c42c7311b5daa5b9c9445bc71",
-        "length": 1388
-      }
-    },
-    {
-      "key": "V5-108",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "cfe5a021da5a58c83b2bf787b0864eef134c4992a5cafe5e0161f555453d1bbf",
-        "length": 1910
-      }
-    },
-    {
-      "key": "V5-109",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "c8d0c5c05983c14c4bcad8797f268d34a3c8e313c4f5ce1cd8cb5a9328f83237",
-        "length": 500
-      }
-    },
-    {
-      "key": "V5-110",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "d8e062292c4ab86b7b4eb21a325f84ae032b9ddb2379b6d5196362d2851eafc0",
-        "length": 944
-      }
-    },
-    {
-      "key": "V5-111",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "2df74a4cd15dcb39626e7fed0e6b9bc571242527d664d7507c7d0a4a21020a23",
-        "length": 99
-      }
-    },
-    {
-      "key": "V5-112",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "f803dfe44694f8acf9ff1226a289cd3bfd06c2d10a66e9042231428c3a191f33",
-        "length": 934
-      }
-    },
-    {
-      "key": "V5-113",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "6021ccecabb076321f74f84485e95401b69ab050bd30c50414898f8e9c9b7031",
-        "length": 748
-      }
-    },
-    {
-      "key": "V5-114",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "e280e8199266901d06e73594af5167f5103bd52b9034d45cb7bc5fb1c8a3384f",
-        "length": 1244
-      }
-    },
-    {
-      "key": "V5-115",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "25f48e3564640f1cf1ec8f7330019f7943942ef8ff8e257177b118f5b9e111bd",
-        "length": 371
-      }
-    },
-    {
-      "key": "V5-116",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "6fa37b0c374f26cc6604fee9520f0be49e94149d183855ffe6abf1e83d5d53eb",
-        "length": 284
-      }
-    },
-    {
-      "key": "V5-117",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "2d17a5a7f0b6bc4244ee70c871e96d1c65757dcecda75a8c3705995214da16b2",
-        "length": 299
-      }
-    },
-    {
-      "key": "V5-118",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "ac71f91d075773f6850c4d30e58c2fb7ec6f63447d035aab2cc5e921986e2ef0",
-        "length": 236
-      }
-    },
-    {
-      "key": "V5-119",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "cf361469475f83d939521d314831cc195ebf79afb904bf939d8c9069cf584922",
-        "length": 457
-      }
-    },
-    {
-      "key": "V5-120",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "dff0fd35eb8c6675dd3aa90b55fd4ad6cc9e326db9cd997d3aa2df05ba22cd56",
-        "length": 704
-      }
-    },
-    {
-      "key": "V5-121",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "2bf8740adc7f030205e9a87eb5ae9aaf76adc44d086b812ef8773fc724752b96",
-        "length": 928
-      }
-    },
-    {
-      "key": "V5-122",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "2a3d301668bd94439c50e6803319261da286e3cce6c16931d6a96d015e38efa6",
-        "length": 465
-      }
-    },
-    {
-      "key": "V5-123",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "9e83f950a21b575f18e8091edfd656870630d1604cb7ea3415362a645af20652",
-        "length": 232
-      }
-    },
-    {
-      "key": "V5-124",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "d46039711b0921a74c7fe96747436ee48f77d8393d0d52648cdc6f2f37ebcf5d",
-        "length": 2121
-      }
-    },
-    {
-      "key": "V5-125",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "32e4a194f641da7de227885c366ef505baf6d20e9f27654dce85c2b57c8b8420",
-        "length": 1566
-      }
-    },
-    {
-      "key": "V5-126",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "a96b97e249b34ec21dd800a8e6e44d02f405e8ad572d5a97e9beaac6868a57cc",
-        "length": 261
-      }
-    },
-    {
-      "key": "V5-127",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "5e61c67fdf093b65865a7295784183eb791670fb00d4f3ffb06130b5c0e3a8ac",
-        "length": 384
-      }
-    },
-    {
-      "key": "V5-128",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "797edcc93a5c7674424d71e043d08e94c869b6a5ade526e5ec7331166764e7a2",
-        "length": 278
-      }
-    },
-    {
-      "key": "V5-129",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "2157f176faac7de6bf72fc1d63e1e0309cfd5206ceb4922bdf886f5a73aba9ad",
-        "length": 782
-      }
-    },
-    {
-      "key": "V5-130",
-      "stratum": "ROLE_COVERAGE",
-      "snapshot": {
-        "content_fingerprint": "a613530379746ca2aa73e5410b35cfee21c21b318dda5b7b0623ca55ade0a6a4",
-        "length": 254
-      }
-    },
-    {
-      "key": "V5-131",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "a9f0c373b2f0a0de022d96a65f3c13e005559994daf4c97acf01fabf0c09ce7f",
-        "length": 325
-      }
-    },
-    {
-      "key": "V5-132",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "e30de1fce468d40f26bcd8a3038075f4f2ba5a287e697138bb6f744877e07371",
-        "length": 89
-      }
-    },
-    {
-      "key": "V5-133",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "b2d64b24a2c59521668d270a1d81de8871923ac19f947b6a1023355111c38a4c",
-        "length": 84
-      }
-    },
-    {
-      "key": "V5-134",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "c2844e4c00b7c0ad8a2e2aca0a11af6fcf33645dab8fe3f18c1609aa24e92456",
-        "length": 96
-      }
-    },
-    {
-      "key": "V5-135",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "aa38496e07beac4abf0afc6f0b75ccf3ab66c65d76eb81bf5f7e89872db92e58",
-        "length": 100
-      }
-    },
-    {
-      "key": "V5-136",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "9d95b9e1f841094f411291a9046fb5e4d1b5d02ee4f4b48fc37b2cb434d7c810",
-        "length": 92
-      }
-    },
-    {
-      "key": "V5-137",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "1fb3ecf96acebd356d68e2ea606fbb4e1c1dcb382c6c2d915b8df8be29668977",
-        "length": 321
-      }
-    },
-    {
-      "key": "V5-138",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "02839e45845fe13350e8cd9798f9c624c81f9969fc7cf7c85c5a44e455f54c75",
-        "length": 81
-      }
-    },
-    {
-      "key": "V5-139",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "43d4f84e0c452f177d5cc3f99a75d762a7090a77731645d1c19fdd0dc833e038",
-        "length": 80
-      }
-    },
-    {
-      "key": "V5-140",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "ab7ca15d591100bd5516b97b651136c6f1947a8a7e9edc939ea459e60093b20f",
-        "length": 357
-      }
-    },
-    {
-      "key": "V5-141",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "87e97bfe17d9ee83e952c6d1af79ed884e9a9c63c86633d63d9e0797868f7920",
-        "length": 104
-      }
-    },
-    {
-      "key": "V5-142",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "e4ebf7b954b559d298b94bf47cc39e0c8b1f727cfe892e2439e9ecb0acdff7a3",
-        "length": 100
-      }
-    },
-    {
-      "key": "V5-143",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "00736c2f82e735916c3a88f695399ef2d936611041312a2e341242544977add5",
-        "length": 90
-      }
-    },
-    {
-      "key": "V5-144",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "2e6118c9644cb5fb103e2675e0f064258be6be55d4092c156fe74b3f038e96f6",
-        "length": 365
-      }
-    },
-    {
-      "key": "V5-145",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "ae2c10cfecb9d4b1270569bedfffdd592dd3c218cf74d77453deaf4c06d77a38",
-        "length": 100
-      }
-    },
-    {
-      "key": "V5-146",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "9d63d35828e98edea604f6104980e4699bad50b386d0df6a3c1a16280daaeae1",
-        "length": 291
-      }
-    },
-    {
-      "key": "V5-147",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "45d92b3e6d1a32123791a3b9636b7b3f71bf0718fb803ed10930fc54f2c6034e",
-        "length": 95
-      }
-    },
-    {
-      "key": "V5-148",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "b47e4ad9182fbdb17f13a6c6c77d747cb64ce5f42d5e7625f656d23b3e8587a6",
-        "length": 90
-      }
-    },
-    {
-      "key": "V5-149",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "c83ea019905c51da747a9f5a7d80f9c084332c584590b846c7902c059cba73a2",
-        "length": 886
-      }
-    },
-    {
-      "key": "V5-150",
-      "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
-      "snapshot": {
-        "content_fingerprint": "4003cc107c301bb2d663edae092ab7ffde7641e83b5ecea7ed9a805bf3882e2b",
-        "length": 110
-      }
-    }
-  ]
+  {
+   "public_id": "bca233ca521d10f1",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "03d304dcff37179f99b5375b7bdf3d12",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "359e02035c44e50b",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "7253c577649a8b35a4d65fe4bbfbdc37",
+    "length_bucket": "1000-1199"
+   }
+  },
+  {
+   "public_id": "298bafd521ab8ee9",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "ed83f27f17010522203d3569b877467c",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "a1746937123eabed",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "065c2e3d7ae3e076f954ca4d3e61e01f",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "13eca3e869394abe",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "57570005185a9a65e40fb483a1e2e7c9",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "2050b5f7f5f43559",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "c9feb87ce5f77ae0e00738f2f4c7f6da",
+    "length_bucket": "1600-1799"
+   }
+  },
+  {
+   "public_id": "233acf7997ae848e",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "639fddba6bd50315df63e1aac99425b1",
+    "length_bucket": "2000-2199"
+   }
+  },
+  {
+   "public_id": "b405b69ba10eab86",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "5471f89c6266a1437648a45f87f74abb",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "787e95cd7bde19d6",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "17bb7b927d1d89a5f0bcac6db223dd5b",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "f8eed03cc7282cbc",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "7aab1eefc4b8f19ad6f1315cf0c12d9e",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "88097578c46c4aa4",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "6d8d622c8ddc14b71bd9cef851aeb06a",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "a6c966c2cfe27677",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "ab1f746af670e3f98f0e96b0cc19a49f",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "55f4c57635c717da",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "92ac4bcbc0629bb1754832c8c19cadd5",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "b7123bd3d5176237",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "a8f700c07b9184c5637dc043d781d041",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "da79b63047da73ce",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "ef1b0ab9056b24f4aa477bd48e34f390",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "1a271d11f3a22041",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "0043b1a0bd65942306fa927cc1a39e80",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "4bc5492e4ef8c691",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "5738e204cbc1b14fdab48df751e7a619",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "ad3724089e0fcbd8",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "ce64138f843de9d5f38c91ee8e41e633",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "6fae9d167c188b2e",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "96ad28d9a1bf9bd4c96b178fa954aca6",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "00ce6049257ab46e",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "f4b46c06ad9db07fcbe7c2577a4032b2",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "bcec72d3efe75661",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "ca38daf72186cb51954f4c3986a5d81c",
+    "length_bucket": "1600-1799"
+   }
+  },
+  {
+   "public_id": "508ec7e02878955d",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "aa6ba5789804dc0089ec1723f2f79c3e",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "6d8e78002a362f00",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "4e97b1401084f131a10457f4957655fb",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "e2859a4d2c1cace0",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "ecc17ba41d97963c6ef45f69196a72ae",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "f058e7d96fc2f4a2",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "2b633fb1f8d69f09cbc66dd3e1b97c91",
+    "length_bucket": "1600-1799"
+   }
+  },
+  {
+   "public_id": "03a9d0241252c508",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "2e2c34cdd977af234a3d7b5cc86aab06",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "a4be4b232cf432c8",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "4bc8b8b84f7e00a565d8c8a7f40cce87",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "6a45a4ca7694425e",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "a4345a4e8dfa07ec67e0bad9a4fc2e07",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "b805847d7991486b",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "5ea7c0e7c221ba4fe51186866bba5be6",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "979457dcae2de7e5",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "8e085d82ca1c684be797ffda009775c8",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "9b0618fe069fc45a",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "06f559600c2a0394b8dd46fe2f74648b",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "997e7c9e9e894041",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "2fece1fbc31501699fef590b94fa69a2",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "276a1cb793463c53",
+   "stratum": "PROVINCE_EXPLICIT",
+   "snapshot": {
+    "content_digest": "beb23b48cfeea541499bc9bc46986002",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "f4c7ea9857bc6a4a",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "91e3e958ca24850740e3d0180b59af7e",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "cc886fe8006cf573",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "5f4a676b179ab27ed8279f0a06f25029",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "045daee54b6f1e0c",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "aa2a846aa941bd8879f4aa7be26d1839",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "4edbcb0aed41790c",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "868ae1316ed56dc4ab96aa070db7c55a",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "ba344a38a6fc9b3b",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "4d9f55edd86c2d32f2e27b933932e0bc",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "4a9d44adfe1fece9",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "a18bdc7e97e9ca629bf9340e32c2e05d",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "572601a6ae8921e2",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "e006ae18aa43a4dba458288ca69646b6",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "9dcc1c3088eaa567",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "c05316e13151d06defc08eedc66326b1",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "4b5bbc9007c7729c",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "cd10099127b1de7bf2396a5ccb5339c3",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "ebc8c8059da42e32",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "7c4bf2892beb3875fd66d1af6536f07c",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "b86766804a89d6b9",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "98840f3bd12add800d9d41b82f32ea50",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "4b03e64ab4ea4394",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "2d6ecaac0658f2460fe62c500d4f0a85",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "ca90c589abdad64f",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "e8c00dfae82a2a7e4536c55527452b74",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "3a94811b0a719f62",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "c5f9103a0155f949aab887391f3b0be3",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "97c7cdf7db87c723",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "5333d989b5ff17218d4b17a33ab5adc1",
+    "length_bucket": "1000-1199"
+   }
+  },
+  {
+   "public_id": "1d7bfdfd9949dd8d",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "e1b7300b4de0e6b7a3ab9236996afb8a",
+    "length_bucket": "1000-1199"
+   }
+  },
+  {
+   "public_id": "3835325ba0ea19e3",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "238921171fcce102c6cc1ecd04999065",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "13f25b157efebd44",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "5923d9db87f903d5d267e8d9fed78cef",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "7977b73dd2dbe75d",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "f8e659d8ec29136021b063f3090a8a22",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "4a30744c37d0b2fb",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "f1570e33d7027ac0d3e56c4fac617984",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "ad97064d6879a56c",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "49300bda4e9c0a786e234332a5683725",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "9eebdca103d9c074",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "cdb998beeca155901e051eff163e8c17",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "abcd185bd802dc14",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "9836da7d5588f9b7b4908aac84efd90f",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "7c9a3c1dcb47e791",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "230db60561f4fe07793b73da925d4270",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "21bab2a7d798a9fb",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "6eaf0f5a4c6b339ccbfb94c8f1ca863b",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "d6504c716b9ad037",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "0953c93288d025a3ca718224c3ef7db7",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "1ac178e19543e90d",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "1c5b60142e7ea3882d4e4720079ebe25",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "a324dbab5c795652",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "b0720cefc4f7ee5877b81eb86a36ac74",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "8c91d14e35526123",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "71965c3c96ed5ddf2d79ff5252dee812",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "52324f495fc73cae",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "eac3892f8dc69941aae90f3a8dd7a9b0",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "dcb9128d54f8fc3c",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "9986ae304e0933576f7f5f5ae7b5c6ac",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "e86fb7e7b0834c28",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "ffe52893402eb5417343af22a131682e",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "03b138aa573ef781",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "d5b5288451a58c8e6694622628822bd2",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "dab4cb34db3bdab8",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "4c59e6c963e3dde2e065202afa832bff",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "065a381e2f7fbdf4",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "d19938b5130111b75e05880706523fb2",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "cf6ffb15072a0058",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "45fd27503641390798926d6ec9ecd2ef",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "16a04701dbaf479d",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "ddd4f413f884c3b2cea7bdee87e8e96c",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "57116a16c1dfe099",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "446ad8c60e4ef07b19ad480f9857df71",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "49667535d5d61f35",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "c191e0d4a097138d1f3304e105fee6b9",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "9aabb2c4052da741",
+   "stratum": "REGENCY_RESOLUTION",
+   "snapshot": {
+    "content_digest": "4e390b3900c9890a15215cbb03084327",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "238980ca7a3a04b7",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "efbd7c10517c0515c7ba5bd41cb539ed",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "fb81ecdb3282ae11",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "81cb3448693a76989b623a579bc10f51",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "987d5aec21ff70e6",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "5d82fcf2416724b1e1aeb94a6a1fe588",
+    "length_bucket": "1400-1599"
+   }
+  },
+  {
+   "public_id": "e6f5978c33b84427",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "dee383cde7c125daa98068f1b136b5a9",
+    "length_bucket": "1800-1999"
+   }
+  },
+  {
+   "public_id": "17db7b8db23f8089",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "7ffc020d69823c9bfc4fed46eb58312b",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "44afd5be1a0c5a8f",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "76af20b89b6faac1ba3e9d7792ff9241",
+    "length_bucket": "1600-1799"
+   }
+  },
+  {
+   "public_id": "0dc0fea2a4d1683f",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "05b848112c26eb31b37c3fd66e55b0a3",
+    "length_bucket": "1600-1799"
+   }
+  },
+  {
+   "public_id": "e4f604805576cc0d",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "9460142687b16f8d99f6188ae735f758",
+    "length_bucket": "1400-1599"
+   }
+  },
+  {
+   "public_id": "a5f76ca63efef9bf",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "516d4fbaef30d48d1ee1062bf808230f",
+    "length_bucket": "1600-1799"
+   }
+  },
+  {
+   "public_id": "1a19f069a5ca5b67",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "11b957a9ff728ee63128938a3f1caf9b",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "468f64b4aa4689e4",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "dd4279e0fe42a5a815c36d8c6fdb13a4",
+    "length_bucket": "6600-6799"
+   }
+  },
+  {
+   "public_id": "4336273963a4cf51",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "8b43baef0d927f3ff77f1986dc85d057",
+    "length_bucket": "2000-2199"
+   }
+  },
+  {
+   "public_id": "131cabc6175a6cd7",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "4d7b6ce0d1ea4dcfa1936ce2152776d5",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "2ee4385bc4129f37",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "43d09b3a8a46eed8443bbb19f4daa847",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "1b2633825e5bb894",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "5e942d698900f83b1ea4958fc59109cc",
+    "length_bucket": "2000-2199"
+   }
+  },
+  {
+   "public_id": "08672e990ca85b6b",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "fd753751dfa96212aa8e5aed906a6e34",
+    "length_bucket": "2000-2199"
+   }
+  },
+  {
+   "public_id": "278f13cac7e9e675",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "aa055362572d65d7fd0be0c7824981b1",
+    "length_bucket": "6600-6799"
+   }
+  },
+  {
+   "public_id": "4e92b1885398307b",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "167707a3b5f3509a050484a20fd038a5",
+    "length_bucket": "1200-1399"
+   }
+  },
+  {
+   "public_id": "ffaf49095e1e84bb",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "6f866b3d912bdde3c66e0a640e683f59",
+    "length_bucket": "1800-1999"
+   }
+  },
+  {
+   "public_id": "cae1cb179bdcf15f",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "d7b8d8ae08d9508004feaa98cb79f511",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "c1fe3dd48122c4f7",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "09e025a49cf49d7feff11094ea0ea849",
+    "length_bucket": "2000-2199"
+   }
+  },
+  {
+   "public_id": "c95badb93593dea3",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "bbf5e8de3264fc0e0765e1438577a55e",
+    "length_bucket": "1400-1599"
+   }
+  },
+  {
+   "public_id": "ed6faae31de509f8",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "0496654b4a0abd98552c2cc4a2352558",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "8e89f7dd0347912b",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "0a71d47cce5057390944abfaa616f472",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "902e2ddd55707c57",
+   "stratum": "MULTI_OR_AMBIGUOUS",
+   "snapshot": {
+    "content_digest": "b9b0b72d1216b65da087b0e216d89044",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "0ae3cefebc78ff53",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "f26f0c1eaa2aa5225fbbb8fe4d3e8b10",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "a7ee01968154b812",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "2351099fa1f232597c4efd75611201a3",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "af9dd7d643c6f4e2",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "60e84bfd583d8549cb90b62dc3cff2de",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "32a0ff94a4b54324",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "a4c4342fa8c8557bb4cbaf582f1d4596",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "dd99ec3a04e465ca",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "19ef7ce749ae897e68b0b3ec1d66a017",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "d4d2d7902178bbe2",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "f627474f0deee790b1c80c2b92b5d9d1",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "ebf49c163f223f8e",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "dcf2cf87ca02de3c9beffb0063ddbf10",
+    "length_bucket": "1200-1399"
+   }
+  },
+  {
+   "public_id": "f78928c520983840",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "57d997dbbd8bca2608f1ca0076f74e06",
+    "length_bucket": "1800-1999"
+   }
+  },
+  {
+   "public_id": "55bc31a93089d915",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "5ff075a7cbd60e0f0d6d02941729cc3a",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "569b4876f1b2e065",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "4c5687fccab067cb60dea147c6a2f224",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "42c5da1bec91a1e1",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "aab0c30a7b883d4735e89a9b1d738a51",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "bd5e656da214bdd4",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "e6095e9302c5fbbec6a377f271e17dcb",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "e89a8e06657ec0a5",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "839ebbd6d7af5b05a281e233f682852e",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "0570f3f94b242155",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "855e6d2e409d50369753a834cbbd7e1b",
+    "length_bucket": "1200-1399"
+   }
+  },
+  {
+   "public_id": "c0a9ded226af33bd",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "9647f884fd4e6fa69dbc45c4631169ed",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "41a479bb1d6c771b",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "2bce3a1cffff8c19a0d428c3dcd4c780",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "fef100836dbc64df",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "29591429b6ef3300c730cdc1c8f635a4",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "3bb2f17c493ac26f",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "9de64fe1bfd61bdb03c0067d1bc520ed",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "3960e7c1dace3a6b",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "6be805ca395b3f6b4716f49b6dded78d",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "d5afbaa9c47f644a",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "d7dbe792f2c8a4bf61edee0df3099213",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "9c5a82b89aa27978",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "16eab6929f6726d962c18c3c93ba9575",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "83c9856ec1cfc4ad",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "e417104ebb70e1f3aae67cbe310de9a5",
+    "length_bucket": "400-599"
+   }
+  },
+  {
+   "public_id": "51f3ccf1792ddb25",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "22d5430bfc34a225fa8b511c0cce130b",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "4a8b9c398089325a",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "8f5e89baeb85bdc2d8c93f5736be36ec",
+    "length_bucket": "2000-2199"
+   }
+  },
+  {
+   "public_id": "05bfb7c3239749a4",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "3db370bc09bdd800cdc128d9909b4e8d",
+    "length_bucket": "1400-1599"
+   }
+  },
+  {
+   "public_id": "25a5fbc98f9112e1",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "641873fbd4df87c2ea8e6a36e92f3ab3",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "752a2ff287e1f081",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "4e1a16b15ea8a2498db47abbf8c3a89f",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "928c5c38bf5a82ed",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "0a95a490bde586b9c7aaafeb4609bfae",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "a2d6926a195180c2",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "39b36289ee6bf8a4f7c10705f5632c20",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "5f977fbe598f6c67",
+   "stratum": "ROLE_COVERAGE",
+   "snapshot": {
+    "content_digest": "dbe059d0fbdf4016b0ec0b4913b9f338",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "4e28411049984137",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "c1c38243905573820afc42ff966aff59",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "7933af53202bc4e1",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "29ed3c91a0bdccb6a35090dafe33ef36",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "31b6bb44e33be62e",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "85152ba954359c81c5a9f853cff93498",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "0d692920fd090550",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "42ece5febcc9d22c504eec8bd6d2d8a7",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "ab35c3c18f2ef5a5",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "d239a3582b26a45568c34816a54d377f",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "b1cd3b82666d8290",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "379b69b718d127f8b4620ea559076033",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "02ed2870b03d9ab8",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "0e929a1afd617154d7badf32760c9245",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "4c43f1430bbd2072",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "053b66c88df6d9d7ae4243e5ceff1649",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "eda63c3891bc2ec0",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "6d7b048986f05c8d90ebcbce961d2c42",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "d2337761c0fc8f5b",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "5d0600a74d4a8bd3bda5c4b888bb27ac",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "632844e16c92a968",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "65e8af40611cd9db2a81b08c1bd1855e",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "c827b66868e9bce7",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "dfed9a6a10938f0a6edf8a452eb2ca0f",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "d2a8bcb405dc66b2",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "156f73f20f419c578a5b1a22d8ca6266",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "39729deb3cf8b562",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "cd91cae25d3ee8c4f4d1cb3d084bb054",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "b106e128bbf5dcf8",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "c3ba85bab8e7209204c87d3c0be4338d",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "985d7bae442d2877",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "5d00fcc9e2a04b850b0cf3796df1e8b7",
+    "length_bucket": "200-399"
+   }
+  },
+  {
+   "public_id": "8773ba46e3854232",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "d17f40b590c5df272eda9d48df12d801",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "dfc7cc3aa20f39f2",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "c2b9b7f23e9b2d5062976ec9e434baa0",
+    "length_bucket": "0-199"
+   }
+  },
+  {
+   "public_id": "0c42629f9829b9b1",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "536c0d680f36b110d21a68dfb528a447",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "be3b239a36d6b384",
+   "stratum": "NO_GEOGRAPHY_OR_OUT_OF_SCOPE",
+   "snapshot": {
+    "content_digest": "392779dc1623bc0742317d890daf6c37",
+    "length_bucket": "0-199"
+   }
+  }
+ ]
 }

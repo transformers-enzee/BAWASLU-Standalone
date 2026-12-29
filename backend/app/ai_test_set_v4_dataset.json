@@ -1,323 +1,243 @@
 {
+ "dataset_id": "BAWASLU_AI_TEST_SET_V4",
+ "version": 4,
+ "created_at": "2026-12-23",
+ "contract": "LAYER1_20261223_COMPACT_3",
+ "context": "PHASE1_CONTEXT_20261223_C2",
+ "prompt_version": "LAYER1_PROMPT_20261223_6",
+ "scorer": "AI_TEST_SET_SCORER_20261223_2",
+ "ground_truth_status": "AWAITING_DEVELOPER_CONFIRMATION",
+ "purpose": "Fifteen previously unused Social Listening posts, in three balanced groups, to test the frozen C2 pair (LAYER1_20261223_COMPACT_3 / LAYER1_PROMPT_20261223_6) on content it has never been measured against. Every expectation here is an agent proposal that a developer confirms or corrects on the test-set page before any paid round.",
+ "source_table": "social_listening_results",
+ "source_database": "local replica of the deployment database",
+ "selection": {
+  "candidate_pool": 10003,
+  "candidates_after_filters": 6887,
+  "filters": [
+   "text length 80 to 2200 characters and at least 12 normalised words",
+   "id not used by the V1, V2 or V3 dataset",
+   "normalised text similarity below 0.45 to every V1, V2 and V3 post",
+   "content fingerprint never equal to a previous snapshot"
+  ],
+  "method": "Deterministic keyword and structure heuristics over the replica, then a manual read of the survivors. No AI provider call was used to select or label a post.",
+  "group_targets": {
+   "A": [
+    "clear electoral relevance",
+    "non-electoral political or institutional content",
+    "ambiguous contextual references",
+    "false-positive challenge",
+    "false-negative challenge"
+   ],
+   "B": [
+    "specific allegation",
+    "ordinary political criticism",
+    "potential violation scenario",
+    "unverified claims and insufficient evidence",
+    "allegation outside the electoral domain"
+   ],
+   "C": [
+    "multiple actors",
+    "geographic locations versus organizations",
+    "exact and approximate dates",
+    "legal references and attributed evidence",
+    "complex post with multiple claims"
+   ]
+  }
+ },
+ "groups": [
+  {
+   "id": "A",
+   "title": "Relevance",
+   "size": 5
+  },
+  {
+   "id": "B",
+   "title": "Violation and allegation screening",
+   "size": 5
+  },
+  {
+   "id": "C",
+   "title": "Context and information extraction",
+   "size": 5
+  }
+ ],
+ "safeguards": {
+  "paid_calls_planned": 15,
+  "groups": 3,
+  "posts_per_group": 5,
+  "lifetime_call_limit": 60,
+  "retries": 0,
+  "automatic_runs": false,
+  "paid_ai_evaluator": false,
+  "phase2": "disabled",
+  "deployment": "none"
+ },
+ "note": "proposed_expected holds agent-authored labels, not verified ground truth. proposed_extraction holds the agent's expected actors, geographic mentions, dates and supporting excerpts for the completeness metrics. A developer must confirm or correct each post on the test-set page before a paid round, and the expected answers must not be edited after seeing model output.",
+ "determinism": "Each asserted dimension carries exactly one accepted value. 'unknown' lists the fields that must stay empty; it is not a list of fields to fill. Every post states its own uncertainty in 'uncertainty' so a reviewer can see which labels are judgement calls.",
+ "semantics": {
+  "incident": "incident is ASSERTED whenever the answer carries a possible type, an incident_date or an event_anchor. It means the post anchors an electoral event, never that a violation occurred.",
+  "event_reference_vs_incident": "A scheduled or named electoral event (for example Pemilu 2029) is recorded as event_anchor and sets incident ASSERTED. A press-conference, meeting, hearing or publication date is not an incident date.",
+  "geography": "An organisation, publisher or bare mention never establishes event geography; only a place where an electoral event happened does.",
+  "legal": "A citation or a reported court finding is not a legal conclusion by the assessment; the legal dimension stays NONE unless the answer itself declares a legal status."
+ },
+ "revision": {
+  "date": "2026-12-24",
+  "kind": "developer review of the fifteen proposals",
+  "engine_unchanged": true,
+  "note": "Expectations revised on the developer's instructions. The contract, context contract, prompt, scorer, extraction metric and strict JSON Schema are untouched, and every entry stays PROPOSED until confirmed on the test-set page.",
+  "changed": {
+   "count": 10
+  },
+  "unrepresentable_expectations": {
+   "count": 2
+  },
+  "source_truncated": {
+   "count": 4
+  }
+ },
+ "public_manifest_version": "BENCHMARK_PUBLIC_MANIFEST_20261229_2",
+ "private_store": {
+  "store_version": "BENCHMARK_PRIVATE_STORE_20261229_2",
   "dataset_id": "BAWASLU_AI_TEST_SET_V4",
-  "version": 4,
-  "created_at": "2026-12-23",
-  "contract": "LAYER1_20261223_COMPACT_3",
-  "context": "PHASE1_CONTEXT_20261223_C2",
-  "prompt_version": "LAYER1_PROMPT_20261223_6",
-  "scorer": "AI_TEST_SET_SCORER_20261223_2",
-  "ground_truth_status": "AWAITING_DEVELOPER_CONFIRMATION",
-  "purpose": "Fifteen previously unused Social Listening posts, in three balanced groups, to test the frozen C2 pair (LAYER1_20261223_COMPACT_3 / LAYER1_PROMPT_20261223_6) on content it has never been measured against. Every expectation here is an agent proposal that a developer confirms or corrects on the test-set page before any paid round.",
-  "source_table": "social_listening_results",
-  "source_database": "local replica of the deployment database",
-  "selection": {
-    "candidate_pool": 10003,
-    "candidates_after_filters": 6887,
-    "filters": [
-      "text length 80 to 2200 characters and at least 12 normalised words",
-      "id not used by the V1, V2 or V3 dataset",
-      "normalised text similarity below 0.45 to every V1, V2 and V3 post",
-      "content fingerprint never equal to a previous snapshot"
-    ],
-    "method": "Deterministic keyword and structure heuristics over the replica, then a manual read of the survivors. No AI provider call was used to select or label a post.",
-    "group_targets": {
-      "A": [
-        "clear electoral relevance",
-        "non-electoral political or institutional content",
-        "ambiguous contextual references",
-        "false-positive challenge",
-        "false-negative challenge"
-      ],
-      "B": [
-        "specific allegation",
-        "ordinary political criticism",
-        "potential violation scenario",
-        "unverified claims and insufficient evidence",
-        "allegation outside the electoral domain"
-      ],
-      "C": [
-        "multiple actors",
-        "geographic locations versus organizations",
-        "exact and approximate dates",
-        "legal references and attributed evidence",
-        "complex post with multiple claims"
-      ]
-    }
+  "sha256": "86ec02a4de70124d1572bf753ef93da7d7568f1c47c3705d2c1920262dcd43d0",
+  "identifier_key_id": "973fecef9e5c4743"
+ },
+ "redacted_fields": [
+  "text_content",
+  "canonical_url",
+  "author_name",
+  "observed_handle",
+  "published_at",
+  "collected_at",
+  "provider_result_id",
+  "label",
+  "proposed_expected",
+  "expected",
+  "human_review",
+  "content_fingerprint",
+  "key"
+ ],
+ "note_public": "Public manifest: each row names a post by a keyed identifier and a keyed content digest. The post's own key, text, labels, source identifiers and raw content fingerprint are held in the restricted private benchmark store and are never published.",
+ "tests": [
+  {
+   "public_id": "e5ee047ca3ae61bd",
+   "group": "A",
+   "snapshot": {
+    "content_digest": "41a4761b71c066641960db6210ea298f",
+    "length_bucket": "800-999"
+   }
   },
-  "groups": [
-    {
-      "id": "A",
-      "title": "Relevance",
-      "keys": [
-        "V4-01",
-        "V4-02",
-        "V4-03",
-        "V4-04",
-        "V4-05"
-      ]
-    },
-    {
-      "id": "B",
-      "title": "Violation and allegation screening",
-      "keys": [
-        "V4-06",
-        "V4-07",
-        "V4-08",
-        "V4-09",
-        "V4-10"
-      ]
-    },
-    {
-      "id": "C",
-      "title": "Context and information extraction",
-      "keys": [
-        "V4-11",
-        "V4-12",
-        "V4-13",
-        "V4-14",
-        "V4-15"
-      ]
-    }
-  ],
-  "safeguards": {
-    "paid_calls_planned": 15,
-    "groups": 3,
-    "posts_per_group": 5,
-    "lifetime_call_limit": 60,
-    "retries": 0,
-    "automatic_runs": false,
-    "paid_ai_evaluator": false,
-    "phase2": "disabled",
-    "deployment": "none"
+  {
+   "public_id": "23a3bbc7a92dab5e",
+   "group": "A",
+   "snapshot": {
+    "content_digest": "1516d0522a664ebf13c22aee2b53b3c4",
+    "length_bucket": "200-399"
+   }
   },
-  "note": "proposed_expected holds agent-authored labels, not verified ground truth. proposed_extraction holds the agent's expected actors, geographic mentions, dates and supporting excerpts for the completeness metrics. A developer must confirm or correct each post on the test-set page before a paid round, and the expected answers must not be edited after seeing model output.",
-  "determinism": "Each asserted dimension carries exactly one accepted value. 'unknown' lists the fields that must stay empty; it is not a list of fields to fill. Every post states its own uncertainty in 'uncertainty' so a reviewer can see which labels are judgement calls.",
-  "semantics": {
-    "incident": "incident is ASSERTED whenever the answer carries a possible type, an incident_date or an event_anchor. It means the post anchors an electoral event, never that a violation occurred.",
-    "event_reference_vs_incident": "A scheduled or named electoral event (for example Pemilu 2029) is recorded as event_anchor and sets incident ASSERTED. A press-conference, meeting, hearing or publication date is not an incident date.",
-    "geography": "An organisation, publisher or bare mention never establishes event geography; only a place where an electoral event happened does.",
-    "legal": "A citation or a reported court finding is not a legal conclusion by the assessment; the legal dimension stays NONE unless the answer itself declares a legal status."
+  {
+   "public_id": "65ae127a29282f6f",
+   "group": "A",
+   "snapshot": {
+    "content_digest": "4669798bcfac8686b429852e968099d7",
+    "length_bucket": "200-399"
+   }
   },
-  "revision": {
-    "date": "2026-12-24",
-    "kind": "developer review of the fifteen proposals",
-    "engine_unchanged": true,
-    "note": "Expectations revised on the developer's instructions. The contract, context contract, prompt, scorer, extraction metric and strict JSON Schema are untouched, and every entry stays PROPOSED until confirmed on the test-set page.",
-    "changed": {
-      "V4-01": [
-        "expected_behaviour",
-        "proposed_extraction",
-        "uncertainty",
-        "developer_review"
-      ],
-      "V4-05": [
-        "proposed_extraction",
-        "developer_review"
-      ],
-      "V4-06": [
-        "expected_behaviour",
-        "proposed_extraction",
-        "uncertainty",
-        "developer_review",
-        "source_truncated"
-      ],
-      "V4-07": [
-        "proposed_extraction"
-      ],
-      "V4-15": [
-        "proposed_extraction"
-      ],
-      "V4-09": [
-        "uncertainty",
-        "proposed_extraction",
-        "source_truncated",
-        "developer_review"
-      ],
-      "V4-11": [
-        "proposed_expected",
-        "expected_behaviour",
-        "proposed_extraction",
-        "uncertainty",
-        "developer_review"
-      ],
-      "V4-12": [
-        "proposed_extraction",
-        "source_truncated"
-      ],
-      "V4-13": [
-        "proposed_extraction",
-        "uncertainty",
-        "source_truncated",
-        "developer_review"
-      ],
-      "V4-14": [
-        "expected_behaviour",
-        "proposed_extraction",
-        "uncertainty",
-        "developer_review"
-      ]
-    },
-    "unrepresentable_expectations": {
-      "V4-05": "pasangan 02 cannot be an actor in the frozen C2 context block and is not scored.",
-      "V4-11": "the plenary day 29/9/2026 cannot be a day-precision incident_date; year precision or a named drop only."
-    },
-    "source_truncated": {
-      "V4-06": 2000,
-      "V4-09": 808,
-      "V4-12": 2000,
-      "V4-13": 2000
-    }
+  {
+   "public_id": "795db32d6c6a3a1d",
+   "group": "A",
+   "snapshot": {
+    "content_digest": "fa78ba62a640f58d80f8fff11d88b4a0",
+    "length_bucket": "400-599"
+   }
   },
-  "public_manifest_version": "BENCHMARK_PUBLIC_MANIFEST_20261229_1",
-  "private_store": {
-    "store_version": "BENCHMARK_PRIVATE_STORE_20261229_1",
-    "dataset_id": "BAWASLU_AI_TEST_SET_V4",
-    "sha256": "86ec02a4de70124d1572bf753ef93da7d7568f1c47c3705d2c1920262dcd43d0"
+  {
+   "public_id": "2b6433248ee35627",
+   "group": "A",
+   "snapshot": {
+    "content_digest": "2ea14016b9b2cefd835978ba2214ba9e",
+    "length_bucket": "400-599"
+   }
   },
-  "redacted_fields": [
-    "label",
-    "scenario",
-    "platform",
-    "result_id",
-    "snapshot.text_content",
-    "snapshot.canonical_url",
-    "snapshot.author_name",
-    "snapshot.observed_handle",
-    "snapshot.published_at",
-    "snapshot.collected_at",
-    "snapshot.provider_result_id",
-    "expected",
-    "proposed_expected",
-    "expected_behaviour",
-    "supporting_excerpts",
-    "proposed_extraction",
-    "uncertainty",
-    "rationale",
-    "confirmation_status",
-    "closest_previous_post",
-    "developer_review"
-  ],
-  "note_public": "Public manifest only. Post text, source identifiers, annotations, agent reference proposals and reviewer labels are held in the restricted private benchmark store and are loaded through app.benchmark_private_20261229. This file carries no protected content and cannot be used to reconstruct a post.",
-  "tests": [
-    {
-      "key": "V4-01",
-      "group": "A",
-      "snapshot": {
-        "content_fingerprint": "d2c9fb34731824907cdd0eaa6108066fe422a781a2af74509ba0434924f22e0f",
-        "length": 913
-      }
-    },
-    {
-      "key": "V4-02",
-      "group": "A",
-      "snapshot": {
-        "content_fingerprint": "7fe980f0379af45e837a345a697308c4b05af4ee8b1961743e9ac8bcb9e0f6fb",
-        "length": 356
-      }
-    },
-    {
-      "key": "V4-03",
-      "group": "A",
-      "snapshot": {
-        "content_fingerprint": "731019503c05c9a59298baf7a9ed8660a658770fce16ecea9f6be859fe6f19b5",
-        "length": 244
-      }
-    },
-    {
-      "key": "V4-04",
-      "group": "A",
-      "snapshot": {
-        "content_fingerprint": "26087d46f90b8b3652dcf3298cf689c3b9529443a2fd8971e23bae67d73c8937",
-        "length": 513
-      }
-    },
-    {
-      "key": "V4-05",
-      "group": "A",
-      "snapshot": {
-        "content_fingerprint": "9b5140ce4ae7361ddb37c50d169d6aeaa8fb32e4c4765b12ce5352eef1a7a31e",
-        "length": 495
-      }
-    },
-    {
-      "key": "V4-06",
-      "group": "B",
-      "snapshot": {
-        "content_fingerprint": "3ffff7f5271364d2866830fe0a19ce053993504810b3a835cae269a898ed09e0",
-        "length": 2000
-      }
-    },
-    {
-      "key": "V4-07",
-      "group": "B",
-      "snapshot": {
-        "content_fingerprint": "259bfecab69db9c6c722ae1bbc25b548a00e236d43a4e52b4ff1bb1476fe3ce5",
-        "length": 793
-      }
-    },
-    {
-      "key": "V4-08",
-      "group": "B",
-      "snapshot": {
-        "content_fingerprint": "6b14dd705e06f677d008542b011a030ceb2af64e3868c1ec1c258e93afac34ea",
-        "length": 687
-      }
-    },
-    {
-      "key": "V4-09",
-      "group": "B",
-      "snapshot": {
-        "content_fingerprint": "c0828797a9fd3392eba0741a1f261c450f2468d864ec83c0975b34839263ca71",
-        "length": 808
-      }
-    },
-    {
-      "key": "V4-10",
-      "group": "B",
-      "snapshot": {
-        "content_fingerprint": "1b342a405757e26f61f1780ec2c78bd2735506dc1fc76abbf227f5e115281416",
-        "length": 1298
-      }
-    },
-    {
-      "key": "V4-11",
-      "group": "C",
-      "snapshot": {
-        "content_fingerprint": "83a62a68182fa1f81bcf463b4a71c87bb542a2dd6c7e10bd8ba1bcc89008787d",
-        "length": 1445
-      }
-    },
-    {
-      "key": "V4-12",
-      "group": "C",
-      "snapshot": {
-        "content_fingerprint": "ffa0f3c651622f1ffbe21ccaa1c2e295b832d0d5673a1fccc827cc404f6fdda6",
-        "length": 2000
-      }
-    },
-    {
-      "key": "V4-13",
-      "group": "C",
-      "snapshot": {
-        "content_fingerprint": "4c8335da59c7c55508da30a35a2698651d9a8c73f243d53b83f26dcab05390cb",
-        "length": 2000
-      }
-    },
-    {
-      "key": "V4-14",
-      "group": "C",
-      "snapshot": {
-        "content_fingerprint": "60d7f2ece90cc66191a71460127228c3329ee4e01974cdca936e5decebd34bbb",
-        "length": 1875
-      }
-    },
-    {
-      "key": "V4-15",
-      "group": "C",
-      "snapshot": {
-        "content_fingerprint": "cbdb44305ab4921ccdd0db6d161ec7a225d8d140f8c0d5249e18e802a075cc95",
-        "length": 1831
-      }
-    }
-  ]
+  {
+   "public_id": "10ee4d3392f1af79",
+   "group": "B",
+   "snapshot": {
+    "content_digest": "d4ef58abd96d0adecc9ca6b80035311c",
+    "length_bucket": "2000-2199"
+   }
+  },
+  {
+   "public_id": "25966cfff3ecca4c",
+   "group": "B",
+   "snapshot": {
+    "content_digest": "cbf357a97a708c138e8979ecf26d3af0",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "f6dae35a403c7189",
+   "group": "B",
+   "snapshot": {
+    "content_digest": "9ff74f2ff23c50aec1e73fad366f7b78",
+    "length_bucket": "600-799"
+   }
+  },
+  {
+   "public_id": "dc9a68b25ac1f9df",
+   "group": "B",
+   "snapshot": {
+    "content_digest": "e332a46477fe7ce70526db7d730e8ed1",
+    "length_bucket": "800-999"
+   }
+  },
+  {
+   "public_id": "c1b9c38cd1a3ea6f",
+   "group": "B",
+   "snapshot": {
+    "content_digest": "1355ffce0fb670147fd86d65aa8cc209",
+    "length_bucket": "1200-1399"
+   }
+  },
+  {
+   "public_id": "0abf9bd6e096ae4d",
+   "group": "C",
+   "snapshot": {
+    "content_digest": "2c047da470248b8eac52c0e087e6b740",
+    "length_bucket": "1400-1599"
+   }
+  },
+  {
+   "public_id": "e993e7464b2f8e65",
+   "group": "C",
+   "snapshot": {
+    "content_digest": "b3ac764272943de68eff2d38bd25b503",
+    "length_bucket": "2000-2199"
+   }
+  },
+  {
+   "public_id": "3577776432f9b2f1",
+   "group": "C",
+   "snapshot": {
+    "content_digest": "afd12c6afa4f72bbd32b15c337ed8b95",
+    "length_bucket": "2000-2199"
+   }
+  },
+  {
+   "public_id": "dbd2503a2b132679",
+   "group": "C",
+   "snapshot": {
+    "content_digest": "c7bf26c53231d51964c4f3b6c547d15b",
+    "length_bucket": "1800-1999"
+   }
+  },
+  {
+   "public_id": "e87fc439b05f1f1a",
+   "group": "C",
+   "snapshot": {
+    "content_digest": "bcf0c9e20f6463fa6749973f6e2e05ff",
+    "length_bucket": "1800-1999"
+   }
+  }
+ ]
 }

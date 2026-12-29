@@ -22,9 +22,9 @@ from app import c4_comparison_20261228 as comparison
 
 BACKEND = Path(__file__).resolve().parents[1]
 CANARY = BACKEND / "scripts" / "c4_canary.py"
-# The tracked V5 file is a public manifest, and this module only needs the split and the
-# identifiers from it - never a post or a label - so it keeps reading the tracked file.
-DATASET = BACKEND / "app" / "ai_test_set_v5_dataset.json"
+# The tracked V5 file is a public manifest with no keys, so a split can only be computed from
+# the dataset the private store hydrates.
+DATASET = "BAWASLU_AI_TEST_SET_V5"
 # The durable V5-079 record left the repository: it is read from the private benchmark store
 # through the reference below. A checkout without the store raises the store's own controlled
 # PrivateBenchmarkUnavailable from the one test that needs it, never a silent empty record.
@@ -165,7 +165,7 @@ def test_a_missing_reference_field_is_counted_as_no_ground_truth_not_as_a_miss()
 def test_the_canary_reports_the_comparison_version_it_scored_under():
     module = canary()
     assert module.comparison_version() == comparison.COMPARISON_VERSION
-    plan = module._prepare(None, json.loads(DATASET.read_text(encoding="utf-8")))["plan"]
+    plan = module._prepare(None, benchmark.load_dataset(DATASET))["plan"]
     assert plan["comparison_version"] == comparison.COMPARISON_VERSION
 
 

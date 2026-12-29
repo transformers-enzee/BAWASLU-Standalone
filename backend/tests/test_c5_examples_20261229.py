@@ -91,13 +91,10 @@ def test_the_committed_example_matches_the_regenerated_record(key, name):
 
 
 def test_no_example_carries_a_real_dataset_post():
-    keys = {test["key"] for test in
-            json.loads((BACKEND / "app" / "ai_test_set_v5_dataset.json")
-                       .read_text(encoding="utf-8"))["tests"]}
-    for _, name in EXAMPLES:
+    """The example's post is the fixture's synthetic one, byte for byte."""
+    for key, name in EXAMPLES:
         record = json.loads((SAMPLES / name).read_text(encoding="utf-8"))
-        text = record["source"]["text"]
-        assert not any(key in text for key in keys)
+        assert record["source"]["text"] == source(CASES[key])["post"]
         assert record["source"]["input_stream"] == "SOCIAL_LISTENING"
 
 

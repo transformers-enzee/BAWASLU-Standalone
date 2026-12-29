@@ -31,9 +31,16 @@ MANIFESTS = {
 }
 FORBIDDEN_TEST_FIELDS = ("label", "source", "platform", "proposed_expected", "expected",
                          "human_review", "proposed_extraction", "supporting_excerpts",
-                         "rationale", "developer_review", "result_id", "scenario")
+                         "rationale", "developer_review", "result_id", "scenario",
+                         "key", "content_fingerprint")
 FORBIDDEN_SNAPSHOT_FIELDS = ("text_content", "canonical_url", "author_name", "observed_handle",
-                             "published_at", "collected_at", "provider_result_id")
+                             "published_at", "collected_at", "provider_result_id",
+                             "content_fingerprint", "length")
+# A version-2 manifest names a post by keyed digest only. The real key, the raw content
+# fingerprint and the exact length are all join keys against the previously exposed dataset.
+ALLOWED_TEST_FIELDS = {"public_id", "stratum", "group", "snapshot"}
+ALLOWED_SNAPSHOT_FIELDS = {"content_digest", "length_bucket"}
+PUBLIC_MANIFEST_V2 = "BENCHMARK_PUBLIC_MANIFEST_20261229_2"
 # Paths that must never be tracked again, whatever their content.
 FORBIDDEN_PATHS = (
     "docs/review/",
@@ -73,18 +80,72 @@ def manifest_problems():
         payload = json.loads(path.read_text(encoding="utf-8"))
         if not payload.get("public_manifest_version"):
             problems.append("%s: not a public manifest" % dataset_id)
+        version = payload.get("public_manifest_version")
         for index, test in enumerate(payload.get("tests") or []):
+            name = test.get("public_id") or test.get("key")
             for field in FORBIDDEN_TEST_FIELDS:
                 if field in test:
-                    problems.append("%s: test %s carries %s"
-                                    % (dataset_id, test.get("key"), field))
+                    problems.append("%s: test %s carries %s" % (dataset_id, name, field))
             for field in FORBIDDEN_SNAPSHOT_FIELDS:
                 if field in (test.get("snapshot") or {}):
                     problems.append("%s: test %s snapshot carries %s"
-                                    % (dataset_id, test.get("key"), field))
+                                    % (dataset_id, name, field))
+            if version == PUBLIC_MANIFEST_V2:
+                if not set(test) <= ALLOWED_TEST_FIELDS:
+                    problems.append("%s: test %s carries an unapproved field"
+                                    % (dataset_id, name))
+                snapshot = test.get("snapshot") or {}
+                if not set(snapshot) <= ALLOWED_SNAPSHOT_FIELDS:
+                    problems.append("%s: test %s snapshot carries an unapproved field"
+                                    % (dataset_id, name))
+                if len(str(test.get("public_id") or "")) != 16:
+                    problems.append("%s: test %s public_id is not a 16-hex identifier"
+                                    % (dataset_id, name))
+                if len(str(snapshot.get("content_digest") or "")) != 32:
+                    problems.append("%s: test %s content_digest is not a 32-hex digest"
+                                    % (dataset_id, name))
             if index > 400:
                 break
     return problems
+
+
+def identifier_problems(files):
+    """The tree must not carry a join key back to the real dataset or to the identifier key."""
+    try:
+        from app import benchmark_private_20261229 as store
+
+        key_hex = store.identifier_key_bytes().hex()
+        datasets = {dataset_id: store.dataset(dataset_id) for dataset_id in MANIFESTS}
+        index = store.identifier_index()
+    except Exception as exc:  # the store is optional for the structural check
+        return [], "identifier check skipped: private store unavailable (%s)" % exc
+    problems = []
+    for dataset_id, path in MANIFESTS.items():
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        public_ids = {str(test.get("public_id")) for test in payload.get("tests") or []}
+        digests = {str((test.get("snapshot") or {}).get("content_digest"))
+                   for test in payload.get("tests") or []}
+        private = datasets[dataset_id].get("tests") or []
+        keys = {str(test.get("key")) for test in private}
+        fingerprints = {str((test.get("snapshot") or {}).get("content_fingerprint"))
+                        for test in private}
+        if public_ids & keys:
+            problems.append("%s: a real post key is published as a public id" % dataset_id)
+        if digests & fingerprints:
+            problems.append("%s: a raw content fingerprint is published" % dataset_id)
+        if {row["key"] for row in index["datasets"][dataset_id]["entries"]} != keys:
+            problems.append("%s: the identifier index does not cover the dataset" % dataset_id)
+    for path in files:
+        target = REPO / path
+        try:
+            if not target.is_file() or target.stat().st_size > 8_000_000:
+                continue
+            blob = target.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if key_hex in blob:
+            problems.append("%s carries the public-identifier key" % path)
+    return problems, None
 
 
 def forbidden_paths(files):
@@ -133,10 +194,11 @@ def content_problems(files):
 def main():
     files = tracked_files()
     problems = manifest_problems() + forbidden_paths(files)
+    identifiers, identifier_note = identifier_problems(files)
     content, note = content_problems(files)
-    problems += content
+    problems += identifiers + content
     print(json.dumps({"check": CHECK_VERSION, "tracked_files": len(files),
-                      "problems": problems, "note": note}, indent=2))
+                      "problems": problems, "note": note or identifier_note}, indent=2))
     return 1 if problems else 0
 
 

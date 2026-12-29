@@ -307,8 +307,7 @@ def test_the_preflight_loads_and_drift_checks_the_date_checks_version():
 def test_the_canary_expects_the_date_checks_version_and_reports_it():
     module = canary()
     assert module.EXPECTED["date_checks"] == c4.DATE_CHECKS_VERSION
-    plan = module._prepare(None, json.loads(
-        (BACKEND / "app" / "ai_test_set_v5_dataset.json").read_text(encoding="utf-8")))["plan"]
+    plan = module._prepare(None, benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5"))["plan"]
     assert plan["date_checks"] == c4.DATE_CHECKS_VERSION
     assert plan["identifier_drift"] == {}
 

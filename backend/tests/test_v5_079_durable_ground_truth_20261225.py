@@ -39,7 +39,8 @@ def artifact():
 
 
 def dataset():
-    return json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+    """The hydrated dataset: restore() splits it, and a public manifest carries no keys."""
+    return benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5")
 
 
 def fingerprint(labels):

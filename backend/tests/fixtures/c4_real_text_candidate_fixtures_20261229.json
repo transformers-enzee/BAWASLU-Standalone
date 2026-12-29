@@ -1,89 +1,75 @@
 {
-  "fixture_version": "C4_REAL_TEXT_CANDIDATE_FIXTURES_20261229_1",
-  "note": "Real committed V5 calibration post text driven through the production C4 runner. The C4 wire answers here are AUTHORED for this test, not paid provider output: they describe what a C4 answer for that post would carry, so the deterministic layers (candidate identity and involvement, geography resolution, screening fold, outcome, HR recommendation, Phase 2 plan) can be exercised on real text. Nothing here is accuracy evidence and no provider request is made.",
+  "fixture_version": "C4_REAL_TEXT_CANDIDATE_FIXTURES_20261229_2",
+  "note": "Three committed-dataset posts with a C4 wire answer authored for this test. Version 2 replaces the two holdout posts (V5-125, V5-104) the first version used: the V5 split puts both in the 120-post holdout, so they may not appear in a development fixture. Every case here is a calibration post. The C5 milestone's contamination audit records the removal.",
   "provenance": {
     "post_text": "backend/app/ai_test_set_v5_dataset.json (committed dataset, unmodified)",
+    "post_split": "CALIBRATION_ONLY",
+    "split_source": "app.ai_test_set_v5_20261225.split(dataset, 30, 0)",
     "answer": "AUTHORED_FOR_TEST_NOT_PROVIDER_OUTPUT",
     "registry": "backend/tests/fixtures/c4_real_provider_answers_20261229.json registry snapshot (officer-approved registry rows, unmodified)",
     "registry_controlled_addition": "one approved alias is added for the alias case only, so a partial name in real text can be shown to resolve or not resolve; it is never written back to any registry",
     "paid_requests_made_for_this_fixture": 0,
-    "frozen_references_touched": 0
+    "frozen_references_touched": 0,
+    "holdout_posts_used": 0
   },
   "alias_additions": {
-    "Gibran Rakabuming Raka": ["Gibran"]
+    "Gibran Rakabuming Raka": [
+      "Gibran"
+    ]
   },
   "cases": [
     {
       "key": "RT-01",
-      "dataset_key": "V5-125",
-      "scenario": "REAL_POST_WITH_CANDIDATE_ALLEGATION_AND_TWO_SUPPORTED_CATEGORIES",
-      "use_alias_registry": false,
+      "dataset_key": "V5-028",
+      "scenario": "CANDIDATE_NAMED_WITHOUT_WRONGDOING_IN_A_HEARING_REPORT",
       "relevance": {
-        "ER01": {"state": "Y", "quote": "proses verifikasi syarat pendidikan Gibran"},
-        "ER03": {"state": "Y", "quote": "dugaan pelanggaran kode etik pada 2023"},
-        "ER04": {"state": "Y", "quote": "dugaan ijazah palsu Gibran Rakabuming Raka sebagai cawapres"},
-        "BR01": {"state": "Y", "quote": "Ketua Bawaslu Rahmat Bagja mengaku lembaganya tidak pernah dilibatkan KPU"}
+        "ER01": {"state": "Y", "quote": "calon wakil presiden (cawapres) pada Pilpres 2024"},
+        "ER03": {"state": "Y", "quote": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan"},
+        "BR01": {"state": "Y", "quote": "Badan Pengawas Pemilu (Bawaslu) mengungkap"},
+        "BR02": {"state": "Y", "quote": "diungkap Ketua Bawaslu Rahmat Bagja"}
       },
       "screening": {
-        "V01": {
-          "letters": "YYYN",
-          "quotes": {
-            "VS01": "dugaan ijazah palsu Gibran Rakabuming Raka sebagai cawapres",
-            "VS02": "proses verifikasi syarat pendidikan Gibran",
-            "VS03": "dugaan ijazah palsu Gibran Rakabuming Raka"
-          }
-        },
         "V24": {
           "letters": "YYYN",
           "quotes": {
-            "VS01": "pihaknya tidak pernah mendatangi dinas pendidikan untuk mengecek surat keterangan penyetaraan ijazah Gibran",
-            "VS02": "proses verifikasi syarat pendidikan Gibran",
-            "VS03": "tidak pernah mendatangi dinas pendidikan untuk mengecek surat keterangan penyetaraan ijazah"
+            "VS01": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka",
+            "VS02": "calon wakil presiden (cawapres) pada Pilpres 2024",
+            "VS03": "pihaknya tidak diberi akses oleh Komisi Pemilihan Umum (KPU)"
           }
         }
       },
+      "others": "NNN",
       "context": {
         "locations": [
           {
-            "mention": "Mahkamah Konstitusi",
-            "quote": "Sidang sengketa hasil Pilpres 2024 di Mahkamah Konstitusi",
+            "mention": "Gedung MK, Jakarta",
+            "quote": "di Gedung MK, Jakarta, Rabu (23/9/2026) malam",
             "role": "INSTITUTIONAL_JURISDICTION"
-          },
-          {
-            "mention": "Jakarta",
-            "quote": "proses verifikasi calon legislatif di Hotel Borobudur, Jakarta",
-            "role": "ACTIVITY_LOCATION"
           }
         ],
         "activities": [],
         "dates": [
           {
-            "value": "23 September 2029",
-            "quote": "Rabu (23/9/2029) malam",
+            "value": "Rabu (23/9/2026)",
+            "quote": "Rabu (23/9/2026) malam",
             "kind": "HEARING_DATE"
           }
         ],
-        "event_anchor": {
-          "value": "dugaan ijazah palsu",
-          "quote": "soal dugaan ijazah palsu Gibran Rakabuming Raka sebagai cawapres",
-          "anchor_class": "REPORTED_ALLEGED_CONDUCT",
-          "reported_via": ""
-        },
-        "anchor_status": "ANCHORED",
-        "anchor_note": "reported allegation",
-        "summary_en": "An election dispute hearing turns on an alleged false diploma for a vice-presidential candidate.",
-        "summary_id": "Sidang sengketa Pilpres membahas dugaan ijazah palsu cawapres.",
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "the post reports an institutional statement made at a hearing; the source names no substantive electoral event",
+        "summary_en": "Bawaslu says it was not given access to verify a vice-presidential candidate's education requirement, said at a Constitutional Court hearing.",
+        "summary_id": "Bawaslu menyatakan tidak diberi akses memverifikasi syarat pendidikan cawapres, disampaikan dalam sidang MK.",
         "clues": []
       },
       "expect": {
         "relevance": "RELEVANT",
         "screening": "POSSIBLE",
-        "possible_types": ["V01", "V24"],
-        "claim_status": "REPORTED_ALLEGATION",
+        "possible_types": ["V24"],
+        "claim_status": "NO_EVENT_REPORTED",
         "outcome": "SUPPORTED",
         "review": [],
         "pending": ["HR02"],
-        "authorized_review_codes": ["HR02", "HR03"],
         "phase2": "ELIGIBLE",
         "phase2_eligible": ["P203"],
         "candidate_status": "MATCHED",
@@ -92,68 +78,55 @@
           {
             "canonical_name": "Gibran Rakabuming Raka",
             "identity_status": "MATCHED",
-            "primary_role": "SUBJECT_OF_ALLEGATION",
-            "roles_include": ["MENTIONED", "SUBJECT_OF_ALLEGATION"],
-            "roles_exclude": ["ALLEGED_ACTOR"],
+            "primary_role": "MENTIONED",
+            "roles_include": ["MENTIONED"],
+            "roles_exclude": ["ALLEGED_ACTOR", "SUBJECT_OF_ALLEGATION"],
             "matching_methods_include": ["REGISTRY_ALIAS"]
           }
         ],
         "province_roles": {
-          "DKI Jakarta": ["ACTIVITY_LOCATION", "INSTITUTIONAL_JURISDICTION"]
-        },
-        "unknown_essential": ["event.dates"]
+          "DKI Jakarta": ["INSTITUTIONAL_JURISDICTION"]
+        }
       }
     },
     {
       "key": "RT-02",
-      "dataset_key": "V5-104",
-      "scenario": "REAL_POST_UNSPECIFIED_ALLEGATION_RESOLVED_BY_APPROVED_ALIAS",
+      "dataset_key": "V5-019",
+      "scenario": "PARTIAL_NAME_RESOLVED_ONLY_BY_AN_APPROVED_ALIAS",
       "use_alias_registry": true,
       "relevance": {
-        "ER01": {"state": "Y", "quote": "Pemanggilan yang dilakukan Bawaslu Jakarta Pusat kepada cawapres Gibran Rakabuming"},
-        "ER04": {"state": "Y", "quote": "soal dugaan pelanggaran Pemilu"},
-        "BR01": {"state": "Y", "quote": "Bawaslu Jakarta Pusat"}
+        "ER03": {"state": "Y", "quote": "sidang kedua di Pengadilan Tata Usaha Negara, Jakarta"},
+        "ER01": {"state": "N"},
+        "BR01": {"state": "N"}
       },
-      "screening": {
-        "V24": {
-          "letters": "YYNN",
-          "quotes": {
-            "VS01": "dugaan pelanggaran Pemilu",
-            "VS02": "Pemanggilan yang dilakukan Bawaslu Jakarta Pusat"
-          }
-        }
-      },
+      "screening": {},
+      "others": "NNN",
       "context": {
         "locations": [
           {
-            "mention": "Jakarta Pusat",
-            "quote": "Bawaslu Jakarta Pusat kepada cawapres Gibran Rakabuming",
+            "mention": "Pengadilan Tata Usaha Negara, Jakarta",
+            "quote": "di Pengadilan Tata Usaha Negara, Jakarta",
             "role": "INSTITUTIONAL_JURISDICTION"
           }
         ],
         "activities": [],
         "dates": [],
-        "event_anchor": {
-          "value": "dugaan pelanggaran Pemilu",
-          "quote": "soal dugaan pelanggaran Pemilu",
-          "anchor_class": "REPORTED_ALLEGED_CONDUCT",
-          "reported_via": ""
-        },
-        "anchor_status": "ANCHORED",
-        "anchor_note": "reported allegation",
-        "summary_en": "A summons over an alleged election violation is criticised as unprofessional.",
-        "summary_id": "Pemanggilan soal dugaan pelanggaran Pemilu dinilai tak profesional.",
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "the post reports a filing withdrawal at a hearing; no substantive electoral event is named",
+        "summary_en": "A claimant withdraws a lawsuit about a vice-president's education certificate; the panel rejects the withdrawal and the legal team walks out.",
+        "summary_id": "Penggugat mencabut gugatan soal surat penyetaraan pendidikan wapres; pencabutan ditolak dan tim kuasa hukum walkout.",
         "clues": []
       },
       "expect": {
         "relevance": "RELEVANT",
-        "screening": "NEEDS_CONTEXT",
+        "screening": "NONE",
         "possible_types": [],
-        "claim_status": "REPORTED_ALLEGATION",
-        "outcome": "UNRESOLVED",
+        "claim_status": "NO_EVENT_REPORTED",
+        "outcome": "SUPPORTED",
         "review": [],
         "pending": [],
-        "phase2": "DEFERRED",
+        "phase2": "SKIPPED",
         "phase2_eligible": [],
         "candidate_status": "MATCHED",
         "candidate_count": 1,
@@ -161,19 +134,69 @@
           {
             "canonical_name": "Gibran Rakabuming Raka",
             "identity_status": "MATCHED",
-            "primary_role": "SUBJECT_OF_ALLEGATION",
-            "roles_include": ["MENTIONED", "SUBJECT_OF_ALLEGATION", "SUBJECT_OF_CRITICISM"],
-            "roles_exclude": ["ALLEGED_ACTOR", "AFFECTED_INDIVIDUAL"],
+            "primary_role": "MENTIONED",
+            "roles_include": ["MENTIONED"],
+            "roles_exclude": ["ALLEGED_ACTOR", "SUBJECT_OF_ALLEGATION"],
             "matching_methods_include": ["REGISTRY_ALIAS"]
           }
         ],
         "province_roles": {
           "DKI Jakarta": ["INSTITUTIONAL_JURISDICTION"]
-        },
-        "regency_codes": {
-          "Jakarta Pusat": "31.71"
-        },
-        "unknown_noncritical": ["event.dates"]
+        }
+      }
+    },
+    {
+      "key": "RT-03",
+      "dataset_key": "V5-014",
+      "scenario": "CANDIDATE_STATEMENT_WITHOUT_A_REPORTED_EVENT_OR_VIOLATION",
+      "relevance": {
+        "ER03": {"state": "Y", "quote": "sidang pembuktian di Pengadilan Tata Usaha Negara (PTUN) Jakarta"},
+        "ER01": {"state": "Y", "quote": "surat penyetaraan ijazah SMA Gibran"}
+      },
+      "screening": {},
+      "others": "NNN",
+      "context": {
+        "locations": [
+          {
+            "mention": "Pengadilan Tata Usaha Negara (PTUN) Jakarta",
+            "quote": "di Pengadilan Tata Usaha Negara (PTUN) Jakarta",
+            "role": "INSTITUTIONAL_JURISDICTION"
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "the post reports a statement about documents and a pending case; no substantive event is named",
+        "summary_en": "The vice-president says his education documents are ready and leaves the case to the panel.",
+        "summary_id": "Wapres menyatakan dokumen riwayat pendidikannya siap dan menyerahkan perkara kepada majelis hakim.",
+        "clues": []
+      },
+      "expect": {
+        "relevance": "RELEVANT",
+        "screening": "NONE",
+        "possible_types": [],
+        "claim_status": "NO_EVENT_REPORTED",
+        "outcome": "SUPPORTED",
+        "review": [],
+        "pending": [],
+        "phase2": "SKIPPED",
+        "phase2_eligible": [],
+        "candidate_status": "MATCHED",
+        "candidate_count": 1,
+        "candidates": [
+          {
+            "canonical_name": "Gibran Rakabuming Raka",
+            "identity_status": "MATCHED",
+            "primary_role": "MENTIONED",
+            "roles_include": ["MENTIONED"],
+            "roles_exclude": ["ALLEGED_ACTOR"],
+            "matching_methods_include": ["REGISTRY_ALIAS"]
+          }
+        ],
+        "province_roles": {
+          "DKI Jakarta": ["INSTITUTIONAL_JURISDICTION"]
+        }
       }
     }
   ]

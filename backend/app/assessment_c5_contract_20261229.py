@@ -1,32 +1,67 @@
-"""Successor model-output contract C5: design plus a compatible adapter to frozen C4.
+"""Successor model-output contract C5: C4's answer plus actors, type claims and confidence.
 
-The unified assessment needs three things the frozen C4 wire contract never asks for, and this
-module states that boundary instead of pretending the answer contains them:
+C4 asks for relevance, a typed event anchor, six-role geography and a four-question screening
+for 24 named violation types. Three things it never asks for are the reason the assessment
+could not name a person or interpret a claim on its own:
 
-* **An actor block.** C4 has no field for a person, so candidate identity is today derived
+* **An actor block.** C4 has no field for a person, so candidate identity is derived
   deterministically from the officer-approved registry. A person who is not registered, or who
   is named only by a description, cannot be found at all.
-* **A per-type claim status.** C4 gives one quote per shortlisted type, so whether that quote
-  alleges conduct or reports a finding is inferred from cue words. The model could say it.
+* **A per-type claim.** C4 gives one quote per shortlisted type, so whether that quote alleges
+  conduct, reports an official finding, discusses misconduct or teaches about it is inferred
+  from cue words. The model can say which it is, and which reported act the type refers to.
 * **Confidence.** C4 asks for no confidence value anywhere, so no record may report one.
 
-``PHASE1_CONTEXT_20261229_C5`` adds exactly those three blocks and nothing else. It is a
-**design plus adapter**, not a live contract: no prompt, no schema and no cache identity in the
-C4 path changes, no paid request uses C5, and the frozen C4 answer stays what every stored run
-and benchmark holds. ``to_c4`` turns a C5 answer into the C4 answer it extends, so the existing
-validator, the unified assembler and every historical comparison keep working; the C5-only
-blocks come back separately and are never silently folded into a C4 field.
+``PHASE1_CONTEXT_20261229_C5`` is C4 plus exactly those three blocks. Nothing else in the wire
+shape changes: the twelve criteria, the screening questions, the others block, the event anchor,
+the dates, the six geographic roles and the support list are C4's own and are validated by C4's
+own frozen validator. The C4 prompt, its schema, its cache identity and every frozen reference
+are untouched, so a stored C4 answer keeps its contract and no provider answer is reused under a
+new identity.
 
-``C5_TO_C4_ADAPTER_20261229_1``.
+The contract deliberately stops where the model's authority stops:
+
+* an actor is a **mention in the source**, never a verdict - the backend resolves the canonical
+  registry identity and no field here may assert political affiliation, motive, guilt or a
+  legal finding;
+* a type claim is a **source-supported proposal**, never a finding - ``reported_act`` says what
+  the post reports was done, and ``claim_nature`` says what kind of statement carried it;
+* a person mentioned in a post is not thereby an alleged actor: the model states the
+  relationship it read, and the backend downgrades an unsupported one.
+
+Versions:
+
+    wire contract   PHASE1_CONTEXT_20261229_C5
+    contract        C5_CONTRACT_20261229_2
+    prompt          LAYER1_PROMPT_20261229_11
+    adapter C5->C4  C5_TO_C4_ADAPTER_20261229_2
+    adapter C4->C5  C4_TO_C5_COMPATIBILITY_20261229_1
+
+The two adapters are explicit and one-way each. ``to_c4`` turns a C5 answer into the C4 answer
+it extends so the frozen validator, the unified C4 assembler and every historical comparison
+keep working. ``from_c4`` turns a stored C4 answer into the C5 shape with its actor and claim
+blocks marked ``NOT_ASSESSED_C4_COMPATIBILITY`` - a C4 result is never silently presented as a
+fully assessed C5 result.
 """
+import copy
+
+from .assessment_context_c4_20261225 import (
+    WIRE_CONTRACT as C4_WIRE_CONTRACT,
+    strict_wire_schema as _c4_strict_schema,
+    wire_schema as _c4_wire_schema,
+)
+from .assessment_methodology_20261207 import VIOLATIONS
+from .assessment_phase1_contract_20261207 import _object as _obj
 
 CONTRACT = "PHASE1_CONTEXT_20261229_C5"
-ADAPTER_VERSION = "C5_TO_C4_ADAPTER_20261229_1"
-SUPERSEDES = "PHASE1_CONTEXT_20261225_C4"
+CONTRACT_VERSION = "C5_CONTRACT_20261229_2"
+PROMPT_VERSION = "LAYER1_PROMPT_20261229_11"
+ADAPTER_VERSION = "C5_TO_C4_ADAPTER_20261229_2"
+C4_COMPATIBILITY_VERSION = "C4_TO_C5_COMPATIBILITY_20261229_1"
+SUPERSEDES = C4_WIRE_CONTRACT
 
 # The model's own vocabulary, mapped onto the seven derived roles so a consumer reads one
-# vocabulary. An actor the model describes with a relationship outside this map is rejected
-# rather than guessed at.
+# vocabulary. A relationship outside this map is rejected rather than guessed at.
 ACTOR_RELATIONSHIPS = {
     "MENTIONED": "MENTIONED",
     "DISCUSSED": "SUBJECT_OF_DISCUSSION",
@@ -36,111 +71,287 @@ ACTOR_RELATIONSHIPS = {
     "ALLEGATION_SUBJECT": "SUBJECT_OF_ALLEGATION",
     "CRITICISED": "SUBJECT_OF_CRITICISM",
 }
-CLAIM_STATES = ("ALLEGATION", "REPORTED_FINDING", "REPORTED_EVENT", "UNSPECIFIED")
-CONFIDENCE_STATES = ("HIGH", "MEDIUM", "LOW")
-ACTOR_KEYS = ("mention", "quote", "relationship", "identity_hint", "confidence")
-C5_ONLY_KEYS = ("actors", "type_claims", "confidence", "contract_version")
+
+# What kind of statement carried a proposed type. The six the milestone names, and nothing
+# else: an alleged act, an officially reported finding, a general discussion of misconduct,
+# training or educational material, a hypothetical example, and an unclear or unsupported
+# allegation.
+ALLEGATION = "ALLEGATION"
+OFFICIAL_FINDING = "OFFICIAL_FINDING"
+GENERAL_DISCUSSION = "GENERAL_DISCUSSION"
+TRAINING_OR_EDUCATION = "TRAINING_OR_EDUCATION"
+HYPOTHETICAL = "HYPOTHETICAL"
+UNCLEAR = "UNCLEAR"
+CLAIM_NATURES = (ALLEGATION, OFFICIAL_FINDING, GENERAL_DISCUSSION, TRAINING_OR_EDUCATION,
+                 HYPOTHETICAL, UNCLEAR)
+
+HIGH = "HIGH"
+MEDIUM = "MEDIUM"
+LOW = "LOW"
+NOT_APPLICABLE = "NOT_APPLICABLE"
+CONFIDENCE_STATES = (HIGH, MEDIUM, LOW, NOT_APPLICABLE)
+
+ACTOR_KEYS = ("mention", "quote", "identity_hint", "relationship", "event_ref", "confidence")
+TYPE_CLAIM_KEYS = ("code", "claim_nature", "quote", "reported_act", "event_ref", "actors")
+CONFIDENCE_KEYS = ("relevance", "geography", "screening", "actors")
+C5_ONLY_KEYS = ("actors", "type_claims", "confidence")
+
+MAX_ACTORS = 8
+MAX_TYPE_CLAIMS = 8
+MAX_ACTORS_PER_CLAIM = 4
 
 
-def wire_schema():
-    """The C5-only blocks, described so a future prompt change is reviewable on its own.
-
-    The rest of the schema is C4's, unchanged: C5 is C4 plus these three blocks, so a reviewer
-    reads the diff rather than a rewritten contract.
-    """
+def additions():
+    """The C5-only blocks, described so a future prompt change is reviewable on its own."""
     return {
-        "contract": CONTRACT,
-        "supersedes": SUPERSEDES,
-        "adapter": ADAPTER_VERSION,
-        "additions": {
-            "actors": {"type": "array", "maxItems": 8, "items": {
-                "type": "object", "required": list(ACTOR_KEYS),
-                "properties": {
-                    "mention": {"type": "string"},
-                    "quote": {"type": "string",
-                              "description": "verbatim source excerpt naming the person"},
-                    "relationship": {"type": "string", "enum": sorted(ACTOR_RELATIONSHIPS)},
-                    "identity_hint": {"type": "string",
-                                      "description": "role, office or ballot reference the "
-                                                     "post states; never a guess"},
-                    "confidence": {"type": "string", "enum": list(CONFIDENCE_STATES)}}}},
-            "type_claims": {"type": "object",
-                            "description": "per violation type, the kind of claim its own "
-                                           "supporting excerpt carries",
-                            "additionalProperties": {"type": "string",
-                                                     "enum": list(CLAIM_STATES)}},
-            "confidence": {"type": "object", "additionalProperties": {
-                "type": "string", "enum": list(CONFIDENCE_STATES)}},
+        "actors": {
+            "description": "public people the post names, with the relationship the source "
+                           "states; never an affiliation, motive or finding",
+            "maxItems": MAX_ACTORS,
+            "items": {
+                "mention": "the name exactly as the post writes it",
+                "quote": "verbatim source excerpt naming the person",
+                "identity_hint": "the role, office or ballot reference the post itself states; "
+                                 "empty when the post states none",
+                "relationship": "one of " + ", ".join(sorted(ACTOR_RELATIONSHIPS)),
+                "event_ref": "the event this person is tied to: the anchor value, a reported "
+                             "activity's mention, or empty when the post reports no event",
+                "confidence": "HIGH, MEDIUM or LOW",
+            },
         },
-        "unchanged": ["relevance", "screening", "others", "context"],
+        "type_claims": {
+            "description": "source-supported proposals, one per violation type, with the "
+                           "reported act and the nature of the statement that carried it",
+            "maxItems": MAX_TYPE_CLAIMS,
+            "items": {
+                "code": "one of " + ", ".join(VIOLATIONS),
+                "claim_nature": ", ".join(CLAIM_NATURES),
+                "quote": "verbatim source excerpt carrying the claim",
+                "reported_act": "what the post reports was done; never a legal conclusion",
+                "event_ref": "the event the claim belongs to, or empty",
+                "actors": "the mentions from the actor block that this claim is about",
+            },
+        },
+        "confidence": {
+            "description": "the model's own confidence per block; NOT_APPLICABLE when the post "
+                           "carries nothing to judge",
+            "keys": list(CONFIDENCE_KEYS),
+            "values": list(CONFIDENCE_STATES),
+        },
     }
 
 
-def _text(value, field, limit=200):
-    if not isinstance(value, str) or not value.strip() or len(value) > limit:
-        raise ValueError("%s needs a bounded non-empty string" % field)
+def _blocks_schema():
+    text = {"type": "string"}
+    actor = _obj({"mention": text, "quote": text, "identity_hint": text,
+                  "relationship": {"type": "string", "enum": sorted(ACTOR_RELATIONSHIPS)},
+                  "event_ref": text,
+                  "confidence": {"type": "string", "enum": sorted(CONFIDENCE_STATES)}})
+    claim = _obj({"code": {"type": "string", "enum": list(VIOLATIONS)},
+                  "claim_nature": {"type": "string", "enum": list(CLAIM_NATURES)},
+                  "quote": text, "reported_act": text, "event_ref": text,
+                  "actors": {"type": "array", "items": text}})
+    confidence = _obj({key: {"type": "string", "enum": sorted(CONFIDENCE_STATES)}
+                       for key in CONFIDENCE_KEYS})
+    return {"actors": {"type": "array", "items": actor},
+            "type_claims": {"type": "array", "items": claim},
+            "confidence": confidence}
+
+
+def wire_schema(strict=False):
+    """The C5 wire schema: the C4 schema, the C5 contract enum and the three added blocks."""
+    schema = copy.deepcopy(_c4_strict_schema() if strict else _c4_wire_schema())
+    schema["properties"]["contract"]["enum"] = [CONTRACT]
+    schema["properties"].update(_blocks_schema())
+    schema["required"] = list(schema["properties"])
+    return schema
+
+
+def strict_wire_schema():
+    """The provider-enforced form of :func:`wire_schema`."""
+    return wire_schema(strict=True)
+
+
+def _text(value, field, limit=200, allow_empty=False):
+    if not isinstance(value, str) or len(value) > limit:
+        raise ValueError("%s needs a bounded string" % field)
+    if not allow_empty and not value.strip():
+        raise ValueError("%s needs a non-empty string" % field)
     return value.strip()
 
 
-def validate_c5(parsed, source):
-    """Structural check of the C5-only blocks against the post they claim to quote."""
+def validate_c5(parsed, source, diagnostics=None):
+    """Structural check of the C5-only blocks against the post they claim to quote.
+
+    Every excerpt must be a verbatim slice of the source, every relationship and claim nature
+    must come from the contract's vocabulary, every proposed type must be a registry identity,
+    and every mention a claim names must be a mention the actor block actually carries. A
+    failure raises: a malformed C5 block is a contract rejection, not a partially usable
+    answer. ``diagnostics`` receives the tolerated normalisations (a duplicate actor or claim
+    row) instead of dropping them silently.
+    """
+    diagnostics = diagnostics if diagnostics is not None else []
     if not isinstance(parsed, dict):
         raise ValueError("A C5 answer must be an object")
-    actors = parsed.get("actors") or []
-    if not isinstance(actors, list) or len(actors) > 8:
-        raise ValueError("actors must be a list of at most eight entries")
+    if parsed.get("contract") != CONTRACT:
+        raise ValueError("Wrong C5 contract: %r" % (parsed.get("contract"),))
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("Bounded original text required")
+
+    actors = parsed.get("actors")
+    if not isinstance(actors, list) or len(actors) > MAX_ACTORS:
+        raise ValueError("actors must be a list of at most %d entries" % MAX_ACTORS)
     checked = []
+    seen = set()
     for row in actors:
         if not isinstance(row, dict) or set(row) != set(ACTOR_KEYS):
             raise ValueError("an actor needs exactly %s" % ", ".join(ACTOR_KEYS))
-        mention = _text(row["mention"], "actor.mention")
+        mention = _text(row["mention"], "actor.mention", 120)
         quote = _text(row["quote"], "actor.quote", 400)
         if quote not in source:
             raise ValueError("actor quote is not a source excerpt: %r" % mention)
+        if mention not in quote:
+            raise ValueError("actor mention is not inside its own quote: %r" % mention)
         if row["relationship"] not in ACTOR_RELATIONSHIPS:
             raise ValueError("unknown actor relationship: %r" % (row["relationship"],))
         if row["confidence"] not in CONFIDENCE_STATES:
             raise ValueError("unknown confidence: %r" % (row["confidence"],))
+        key = (mention, quote, row["relationship"])
+        if key in seen:
+            diagnostics.append({"code": "C5_DUPLICATE_ACTOR", "path": "actors",
+                                "detail": "duplicate actor row ignored: %r" % (mention,)})
+            continue
+        seen.add(key)
         checked.append({"mention": mention, "quote": quote,
                         "relationship": row["relationship"],
                         "involvement": ACTOR_RELATIONSHIPS[row["relationship"]],
-                        "identity_hint": _text(row["identity_hint"], "actor.identity_hint"),
+                        "identity_hint": _text(row["identity_hint"], "actor.identity_hint",
+                                               200, allow_empty=True),
+                        "event_ref": _text(row["event_ref"], "actor.event_ref", 300,
+                                           allow_empty=True),
                         "confidence": row["confidence"]})
-    claims = parsed.get("type_claims") or {}
-    if not isinstance(claims, dict):
-        raise ValueError("type_claims must be an object")
-    for code, state in claims.items():
-        if state not in CLAIM_STATES:
-            raise ValueError("unknown claim state at %s: %r" % (code, state))
-    confidence = parsed.get("confidence") or {}
+
+    claims = parsed.get("type_claims")
+    if not isinstance(claims, list) or len(claims) > MAX_TYPE_CLAIMS:
+        raise ValueError("type_claims must be a list of at most %d entries" % MAX_TYPE_CLAIMS)
+    mentions = {row["mention"] for row in checked}
+    checked_claims = []
+    seen_codes = set()
+    for row in claims:
+        if not isinstance(row, dict) or set(row) != set(TYPE_CLAIM_KEYS):
+            raise ValueError("a type claim needs exactly %s" % ", ".join(TYPE_CLAIM_KEYS))
+        code = row["code"]
+        if code not in VIOLATIONS:
+            raise ValueError("type claim is not a registry identity: %r" % (code,))
+        if row["claim_nature"] not in CLAIM_NATURES:
+            raise ValueError("unknown claim nature at %s: %r" % (code, row["claim_nature"]))
+        quote = _text(row["quote"], "type_claims.%s.quote" % code, 600)
+        if quote not in source:
+            raise ValueError("type claim quote is not a source excerpt: %s" % code)
+        if code in seen_codes:
+            diagnostics.append({"code": "C5_DUPLICATE_TYPE_CLAIM", "path": "type_claims",
+                                "detail": "duplicate claim for %s ignored" % code})
+            continue
+        seen_codes.add(code)
+        named = row["actors"]
+        if not isinstance(named, list) or len(named) > MAX_ACTORS_PER_CLAIM:
+            raise ValueError("type claim actors must be a list of at most %d mentions"
+                             % MAX_ACTORS_PER_CLAIM)
+        kept = []
+        for mention in named:
+            mention = _text(mention, "type_claims.%s.actors" % code, 120)
+            if mention in mentions:
+                kept.append(mention)
+            else:
+                diagnostics.append({"code": "C5_CLAIM_ACTOR_NOT_IN_BLOCK",
+                                    "path": "type_claims.%s.actors" % code,
+                                    "detail": "mention %r is not in the actor block and was "
+                                              "dropped" % (mention,)})
+        checked_claims.append({"code": code, "claim_nature": row["claim_nature"],
+                               "quote": quote,
+                               "reported_act": _text(row["reported_act"],
+                                                     "type_claims.%s.reported_act" % code, 300),
+                               "event_ref": _text(row["event_ref"],
+                                                  "type_claims.%s.event_ref" % code, 300,
+                                                  allow_empty=True),
+                               "actors": kept})
+
+    confidence = parsed.get("confidence")
     if not isinstance(confidence, dict):
         raise ValueError("confidence must be an object")
-    for field, state in confidence.items():
+    if set(confidence) != set(CONFIDENCE_KEYS):
+        raise ValueError("confidence needs exactly %s" % ", ".join(CONFIDENCE_KEYS))
+    for key, state in confidence.items():
         if state not in CONFIDENCE_STATES:
-            raise ValueError("unknown confidence at %s: %r" % (field, state))
-    return {"actors": checked, "type_claims": dict(claims),
+            raise ValueError("unknown confidence at %s: %r" % (key, state))
+
+    return {"contract": CONTRACT, "contract_version": CONTRACT_VERSION,
+            "actors": checked, "type_claims": checked_claims,
             "confidence": dict(confidence)}
 
 
-def to_c4(parsed, source):
-    """A C5 answer -> the C4 answer it extends, plus the C5-only blocks.
+def to_c4(parsed, source, diagnostics=None):
+    """A C5 answer -> the C4 answer it extends, plus the validated C5-only blocks.
 
-    The C4 answer is the input with the C5-only keys removed, so every C4 field keeps its own
-    value and the frozen validator sees exactly the contract it was written for. Nothing is
+    The C4 answer is the input with the C5-only keys removed and the contract enum set to C4's
+    own, so the frozen validator sees exactly the contract it was written for. Nothing is
     inferred in either direction: a C4 field is never filled from an actor block, and an actor
     is never written into ``context`` or ``assessment``.
     """
-    if not isinstance(parsed, dict):
-        raise ValueError("A C5 answer must be an object")
-    blocks = validate_c5(parsed, source)
+    blocks = validate_c5(parsed, source, diagnostics)
     answer = {key: value for key, value in parsed.items() if key not in C5_ONLY_KEYS}
-    return {"answer": answer, "c5": dict(blocks, adapter_version=ADAPTER_VERSION,
-                                         contract=CONTRACT, supersedes=SUPERSEDES)}
+    answer["contract"] = C4_WIRE_CONTRACT
+    return {"answer": answer,
+            "c5": dict(blocks, adapter_version=ADAPTER_VERSION, supersedes=SUPERSEDES,
+                       source_contract=parsed.get("contract"))}
+
+
+def from_c4(c4_answer, source=None):
+    """A stored C4 answer -> the C5 shape, with the C5-only blocks explicitly NOT_ASSESSED.
+
+    This is the compatibility adapter the unified engine uses when it is handed a historical
+    C4 result. The answer part is the C4 answer unchanged; the actor and claim blocks say
+    ``NOT_ASSESSED_C4_COMPATIBILITY`` with the reason, so no reader can mistake a C4 record for
+    one that interpreted actors or claims. Nothing is filled in from C4's own fields: a person
+    is never reconstructed from a quote and a type is never re-derived here.
+    """
+    if not isinstance(c4_answer, dict) or c4_answer.get("contract") != C4_WIRE_CONTRACT:
+        raise ValueError("A stored %s answer is required" % C4_WIRE_CONTRACT)
+    reason = ("a %s answer carries no actor block and no per-type claim; the C5 blocks are "
+              "not assessed for it" % C4_WIRE_CONTRACT)
+    return {"answer": c4_answer,
+            "c5": {"contract": CONTRACT, "contract_version": CONTRACT_VERSION,
+                   "adapter_version": C4_COMPATIBILITY_VERSION,
+                   "source_contract": C4_WIRE_CONTRACT,
+                   "compatibility_status": "NOT_ASSESSED_C4_COMPATIBILITY",
+                   "compatibility_reason": reason,
+                   "actors": [], "type_claims": [],
+                   "confidence": {key: NOT_APPLICABLE for key in CONFIDENCE_KEYS}}}
 
 
 def unregistered_mentions(blocks):
     """The actors C4 could not have found, so the data boundary is visible per answer."""
     return [{"mention": row["mention"], "involvement": row["involvement"],
              "identity_hint": row["identity_hint"], "quote": row["quote"],
-             "source": "MODEL_ACTOR_BLOCK_C5"}
+             "event_ref": row["event_ref"], "source": "MODEL_ACTOR_BLOCK_C5"}
             for row in blocks.get("actors") or []]
+
+
+def identifiers():
+    """Every version a C5 request records, read from the objects that own them."""
+    from .assessment_context_c4_20261225 import identifiers as c4_identifiers
+
+    loaded = c4_identifiers()
+    loaded.update({"contract": CONTRACT, "wire_contract": CONTRACT,
+                   "prompt_version": PROMPT_VERSION,
+                   "c5_contract_version": CONTRACT_VERSION,
+                   "c5_adapter": ADAPTER_VERSION})
+    return loaded
+
+
+__all__ = ["CONTRACT", "CONTRACT_VERSION", "PROMPT_VERSION", "ADAPTER_VERSION",
+           "C4_COMPATIBILITY_VERSION", "SUPERSEDES", "ACTOR_RELATIONSHIPS", "CLAIM_NATURES",
+           "CONFIDENCE_STATES", "ACTOR_KEYS", "TYPE_CLAIM_KEYS", "CONFIDENCE_KEYS",
+           "C5_ONLY_KEYS", "MAX_ACTORS", "MAX_TYPE_CLAIMS", "additions", "wire_schema",
+           "strict_wire_schema", "validate_c5", "to_c4", "from_c4", "unregistered_mentions",
+           "identifiers"]

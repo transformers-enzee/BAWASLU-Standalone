@@ -1,0 +1,875 @@
+{
+  "fixture_version": "C5_PIPELINE_FIXTURES_20261229_1",
+  "note": "Mocked C5 answers for contract validation and deterministic pipeline execution. Every case is either a synthetic post authored for this fixture or the synthetic post of the C4 pipeline fixture, reused by key. No real post, no holdout post, no provider output and no paid request is involved. A pass shows the pipeline represents what an answer says and refuses what the contract does not support; it is NOT evidence of model accuracy.",
+  "provenance": {
+    "post_text": "SYNTHETIC_AUTHORED_FOR_TEST (C5 cases) or tests/fixtures/c4_unified_pipeline_fixtures_20261229.json (reused by pipeline_key)",
+    "answers": "AUTHORED_FOR_TEST_NOT_PROVIDER_OUTPUT",
+    "provider_requests_made": 0,
+    "holdout_posts_used": 0,
+    "frozen_references_touched": 0
+  },
+  "cases": [
+    {
+      "key": "C5-01",
+      "pipeline_key": "PL-03",
+      "scenario": "ONE_CANDIDATE_WITH_AN_EXPLICITLY_REPORTED_EVENT_AND_A_POSSIBLE_TYPE",
+      "c5": {
+        "actors": [
+          {
+            "mention": "Budi Santoso",
+            "quote": "calon Wali Kota Surabaya Budi Santoso",
+            "identity_hint": "calon Wali Kota Surabaya",
+            "relationship": "ALLEGATION_SUBJECT",
+            "event_ref": "dugaan politik uang",
+            "confidence": "MEDIUM"
+          }
+        ],
+        "type_claims": [
+          {
+            "code": "V08",
+            "claim_nature": "ALLEGATION",
+            "quote": "tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga",
+            "reported_act": "tim membagikan uang Rp50.000 kepada warga",
+            "event_ref": "dugaan politik uang",
+            "actors": ["Budi Santoso"]
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "MEDIUM", "actors": "MEDIUM"}
+      },
+      "expect": {
+        "actor_roles": {"Budi Santoso": ["MENTIONED", "SUBJECT_OF_ALLEGATION"]},
+        "actor_identity": {"Budi Santoso": "MATCHED"},
+        "claims": {"V08": "POSSIBLE"},
+        "claim_natures": {"V08": "ALLEGATION"},
+        "independent": ["V08"],
+        "merged_status": "POSSIBLE",
+        "merged_possible": ["V08"],
+        "review": [],
+        "pending": ["HR02"],
+        "phase2": "ELIGIBLE",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-02",
+      "pipeline_key": "PL-04",
+      "scenario": "MULTIPLE_CANDIDATES_WITH_DIFFERENT_SOURCE_SUPPORTED_ROLES",
+      "c5": {
+        "actors": [
+          {
+            "mention": "Budi Santoso",
+            "quote": "Budi Santoso diduga membagikan uang kepada warga",
+            "identity_hint": "",
+            "relationship": "ALLEGED_ACTOR",
+            "event_ref": "diduga membagikan uang",
+            "confidence": "MEDIUM"
+          },
+          {
+            "mention": "Siti Aminah",
+            "quote": "Siti Aminah, calon Wali Kota Surabaya, mengaku dirugikan oleh praktik itu",
+            "identity_hint": "calon Wali Kota Surabaya",
+            "relationship": "AFFECTED",
+            "event_ref": "diduga membagikan uang",
+            "confidence": "HIGH"
+          }
+        ],
+        "type_claims": [
+          {
+            "code": "V08",
+            "claim_nature": "ALLEGATION",
+            "quote": "Budi Santoso diduga membagikan uang kepada warga",
+            "reported_act": "membagikan uang kepada warga",
+            "event_ref": "diduga membagikan uang",
+            "actors": ["Budi Santoso", "Siti Aminah"]
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "MEDIUM", "screening": "MEDIUM", "actors": "HIGH"}
+      },
+      "expect": {
+        "actor_roles": {"Budi Santoso": ["MENTIONED", "ALLEGED_ACTOR"],
+                        "Siti Aminah": ["MENTIONED", "AFFECTED_INDIVIDUAL"]},
+        "actor_identity": {"Budi Santoso": "MATCHED", "Siti Aminah": "MATCHED"},
+        "claims": {"V08": "POSSIBLE"},
+        "claim_natures": {"V08": "ALLEGATION"},
+        "independent": ["V08"],
+        "merged_status": "POSSIBLE",
+        "merged_possible": ["V08"],
+        "review": [],
+        "pending": ["HR02"],
+        "phase2": "ELIGIBLE",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-03",
+      "pipeline_key": "PL-05",
+      "scenario": "APPROVED_NICKNAME_RESOLVED_BY_THE_REGISTRY",
+      "note": "The model asserts PARTICIPANT; the reported activity's own quote does not name the person, so the pipeline keeps MENTIONED and records the downgrade.",
+      "c5": {
+        "actors": [
+          {
+            "mention": "Bu Siti",
+            "quote": "Bu Siti menghadiri debat publik di Kota Malang",
+            "identity_hint": "",
+            "relationship": "PARTICIPANT",
+            "event_ref": "debat publik",
+            "confidence": "HIGH"
+          }
+        ],
+        "type_claims": [],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "NOT_APPLICABLE", "actors": "HIGH"}
+      },
+      "expect": {
+        "actor_roles": {"Bu Siti": ["MENTIONED"]},
+        "actor_identity": {"Bu Siti": "MATCHED"},
+        "downgrades": {"Bu Siti": "C5_PARTICIPANT_NOT_IN_ACTIVITY"},
+        "claims": {},
+        "claim_natures": {},
+        "independent": [],
+        "merged_status": "NONE",
+        "merged_possible": [],
+        "review": [],
+        "pending": [],
+        "phase2": "SKIPPED",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-04",
+      "pipeline_key": "PL-06",
+      "scenario": "AMBIGUOUS_ALIAS_THAT_CANNOT_BE_RESOLVED",
+      "c5": {
+        "actors": [
+          {
+            "mention": "Pak Budi",
+            "quote": "Pak Budi, calon Wali Kota Surabaya, menghadiri acara silaturahmi warga",
+            "identity_hint": "calon Wali Kota Surabaya",
+            "relationship": "MENTIONED",
+            "event_ref": "",
+            "confidence": "LOW"
+          }
+        ],
+        "type_claims": [],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "NOT_APPLICABLE", "actors": "LOW"}
+      },
+      "expect": {
+        "actor_roles": {"Pak Budi": ["MENTIONED"]},
+        "actor_identity": {"Pak Budi": "AMBIGUOUS"},
+        "ambiguous_possible_ids": {"Pak Budi": 2},
+        "claims": {},
+        "claim_natures": {},
+        "independent": [],
+        "merged_status": "NONE",
+        "merged_possible": [],
+        "review": ["HR01"],
+        "pending": [],
+        "phase2": "DEFERRED",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-05",
+      "scenario": "MULTIPLE_EVENTS_ONE_POST_AND_AN_UNREGISTERED_NAMED_ACTOR",
+      "post": "Kampanye terbuka calon Bupati di Kabupaten Bulukumba pada 10 Desember 2026 dihadiri Budi Santoso. Juru kampanye Andi Mallarangeng diduga menjanjikan uang kepada pemilih. Pada hari yang sama, Siti Aminah menggelar rapat tertutup di Kota Makassar.",
+      "relevance": {
+        "ER02": {"state": "Y", "quote": "Kampanye terbuka calon Bupati"},
+        "ER04": {"state": "Y", "quote": "diduga menjanjikan uang kepada pemilih"},
+        "ER01": {"state": "N"},
+        "BR01": {"state": "N"}
+      },
+      "screening": {
+        "V08": {
+          "letters": "YYYN",
+          "quotes": {
+            "VS01": "Juru kampanye Andi Mallarangeng diduga menjanjikan uang kepada pemilih",
+            "VS02": "Kampanye terbuka calon Bupati",
+            "VS03": "diduga menjanjikan uang kepada pemilih"
+          }
+        }
+      },
+      "others": "NNN",
+      "context": {
+        "locations": [
+          {
+            "mention": "Kabupaten Bulukumba",
+            "quote": "di Kabupaten Bulukumba pada 10 Desember 2026",
+            "role": "INCIDENT_LOCATION"
+          },
+          {
+            "mention": "Kota Makassar",
+            "quote": "rapat tertutup di Kota Makassar",
+            "role": "ACTIVITY_LOCATION"
+          }
+        ],
+        "activities": [
+          {
+            "mention": "Kampanye terbuka",
+            "quote": "Kampanye terbuka calon Bupati di Kabupaten Bulukumba",
+            "activity_type": "CAMPAIGN_EVENT",
+            "activity_quote": "Kampanye terbuka calon Bupati"
+          },
+          {
+            "mention": "rapat tertutup",
+            "quote": "Siti Aminah menggelar rapat tertutup di Kota Makassar",
+            "activity_type": "MEETING",
+            "activity_quote": "menggelar rapat tertutup"
+          }
+        ],
+        "dates": [
+          {"value": "10 Desember 2026", "quote": "pada 10 Desember 2026", "kind": "INCIDENT_DATE"}
+        ],
+        "event_anchor": {
+          "value": "Kampanye terbuka",
+          "quote": "Kampanye terbuka calon Bupati di Kabupaten Bulukumba pada 10 Desember 2026",
+          "anchor_class": "NAMED_ELECTORAL_EVENT_REFERENCE",
+          "reported_via": "Kampanye terbuka"
+        },
+        "anchor_status": "ANCHORED",
+        "anchor_note": "a named campaign event",
+        "summary_en": "An open campaign with an alleged promise of money, and a separate closed meeting the same day.",
+        "summary_id": "Kampanye terbuka dengan dugaan janji uang, dan rapat tertutup pada hari yang sama.",
+        "clues": []
+      },
+      "c5": {
+        "actors": [
+          {
+            "mention": "Budi Santoso",
+            "quote": "dihadiri Budi Santoso",
+            "identity_hint": "",
+            "relationship": "MENTIONED",
+            "event_ref": "Kampanye terbuka",
+            "confidence": "HIGH"
+          },
+          {
+            "mention": "Andi Mallarangeng",
+            "quote": "Juru kampanye Andi Mallarangeng diduga menjanjikan uang kepada pemilih",
+            "identity_hint": "Juru kampanye",
+            "relationship": "ALLEGED_ACTOR",
+            "event_ref": "Kampanye terbuka",
+            "confidence": "MEDIUM"
+          },
+          {
+            "mention": "Siti Aminah",
+            "quote": "Siti Aminah menggelar rapat tertutup di Kota Makassar",
+            "identity_hint": "",
+            "relationship": "PARTICIPANT",
+            "event_ref": "rapat tertutup",
+            "confidence": "MEDIUM"
+          }
+        ],
+        "type_claims": [
+          {
+            "code": "V08",
+            "claim_nature": "ALLEGATION",
+            "quote": "Juru kampanye Andi Mallarangeng diduga menjanjikan uang kepada pemilih",
+            "reported_act": "juru kampanye menjanjikan uang kepada pemilih",
+            "event_ref": "Kampanye terbuka",
+            "actors": ["Andi Mallarangeng"]
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "MEDIUM", "actors": "MEDIUM"}
+      },
+      "expect": {
+        "actor_roles": {"Budi Santoso": ["MENTIONED"],
+                        "Andi Mallarangeng": ["MENTIONED", "ALLEGED_ACTOR"],
+                        "Siti Aminah": ["MENTIONED", "ACTIVITY_PARTICIPANT"]},
+        "actor_identity": {"Budi Santoso": "MATCHED", "Andi Mallarangeng": "UNREGISTERED",
+                           "Siti Aminah": "MATCHED"},
+        "actor_events": {"Budi Santoso": "ACTIVITY:0", "Andi Mallarangeng": "ACTIVITY:0",
+                         "Siti Aminah": "ACTIVITY:1"},
+        "claims": {"V08": "POSSIBLE"},
+        "claim_natures": {"V08": "ALLEGATION"},
+        "independent": ["V08"],
+        "merged_status": "POSSIBLE",
+        "merged_possible": ["V08"],
+        "review": [],
+        "pending": ["HR02"],
+        "phase2": "ELIGIBLE",
+        "executable_triggers": [],
+        "involvement_events": 3
+      }
+    },
+    {
+      "key": "C5-06",
+      "pipeline_key": "PL-10",
+      "scenario": "CANDIDATE_MENTIONED_WITHOUT_WRONGDOING",
+      "note": "The model asserts PARTICIPANT; the answer records no reported activity, so the pipeline keeps MENTIONED and records the downgrade.",
+      "c5": {
+        "actors": [
+          {
+            "mention": "Rahmat Hidayat",
+            "quote": "Rahmat Hidayat menghadiri rapat",
+            "identity_hint": "",
+            "relationship": "PARTICIPANT",
+            "event_ref": "rapat koordinasi",
+            "confidence": "HIGH"
+          }
+        ],
+        "type_claims": [],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "NOT_APPLICABLE", "actors": "HIGH"}
+      },
+      "expect": {
+        "actor_roles": {"Rahmat Hidayat": ["MENTIONED"]},
+        "actor_identity": {"Rahmat Hidayat": "MATCHED"},
+        "downgrades": {"Rahmat Hidayat": "C5_PARTICIPANT_NOT_IN_ACTIVITY"},
+        "claims": {},
+        "claim_natures": {},
+        "independent": [],
+        "merged_status": "NONE",
+        "merged_possible": [],
+        "review": [],
+        "pending": [],
+        "phase2": "SKIPPED",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-07",
+      "pipeline_key": "PL-07",
+      "scenario": "ALLEGATION_WITH_A_NAMED_PHYSICAL_LOCATION",
+      "c5": {
+        "actors": [],
+        "type_claims": [
+          {
+            "code": "V22",
+            "claim_nature": "ALLEGATION",
+            "quote": "Warga Kota Surabaya melaporkan dugaan pemilih membawa surat undangan ganda",
+            "reported_act": "pemilih membawa surat undangan ganda",
+            "event_ref": "dugaan pemilih membawa surat undangan ganda",
+            "actors": []
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "MEDIUM", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {"V22": "POSSIBLE"},
+        "claim_natures": {"V22": "ALLEGATION"},
+        "independent": ["V22"],
+        "merged_status": "POSSIBLE",
+        "merged_possible": ["V22"],
+        "review": [],
+        "pending": ["HR02"],
+        "phase2": "ELIGIBLE",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-08",
+      "pipeline_key": "PL-08",
+      "scenario": "ALLEGATION_WITH_NO_ESTABLISHED_PHYSICAL_INCIDENT_LOCATION",
+      "c5": {
+        "actors": [],
+        "type_claims": [
+          {
+            "code": "V20",
+            "claim_nature": "ALLEGATION",
+            "quote": "Kampanye di daerah pemilihan Jawa Timur I dinilai mengabaikan aturan pemasangan alat peraga",
+            "reported_act": "kampanye mengabaikan aturan pemasangan alat peraga",
+            "event_ref": "Kampanye di daerah pemilihan Jawa Timur I",
+            "actors": []
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "MEDIUM", "screening": "MEDIUM", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {"V20": "POSSIBLE"},
+        "claim_natures": {"V20": "ALLEGATION"},
+        "independent": ["V20"],
+        "merged_status": "POSSIBLE",
+        "merged_possible": ["V20"],
+        "review": [],
+        "pending": ["HR02"],
+        "phase2": "ELIGIBLE",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-09",
+      "pipeline_key": "PL-13",
+      "scenario": "TRAINING_ABOUT_MONEY_POLITICS_IS_NOT_AN_ALLEGATION",
+      "c5": {
+        "actors": [],
+        "type_claims": [
+          {
+            "code": "V08",
+            "claim_nature": "TRAINING_OR_EDUCATION",
+            "quote": "Bimtek pengawasan pemilu membahas cara mengenali politik uang",
+            "reported_act": "peserta dilatih membedakan pemberian sembako yang sah",
+            "event_ref": "",
+            "actors": []
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "NOT_APPLICABLE", "screening": "HIGH", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {"V08": "NONE"},
+        "claim_natures": {"V08": "TRAINING_OR_EDUCATION"},
+        "independent": ["V08"],
+        "merged_status": "NONE",
+        "merged_possible": [],
+        "review": [],
+        "pending": [],
+        "phase2": "SKIPPED",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-10",
+      "pipeline_key": "PL-15",
+      "scenario": "OFFICIAL_FINDING_VERSUS_SOURCE_ALLEGATION",
+      "c5": {
+        "actors": [
+          {
+            "mention": "Budi Santoso",
+            "quote": "tim kampanye Budi Santoso terbukti melakukan politik uang",
+            "identity_hint": "",
+            "relationship": "MENTIONED",
+            "event_ref": "terbukti melakukan politik uang",
+            "confidence": "HIGH"
+          }
+        ],
+        "type_claims": [
+          {
+            "code": "V08",
+            "claim_nature": "OFFICIAL_FINDING",
+            "quote": "Pengadilan Negeri Surabaya memutus bahwa tim kampanye Budi Santoso terbukti melakukan politik uang",
+            "reported_act": "tim kampanye terbukti melakukan politik uang",
+            "event_ref": "terbukti melakukan politik uang",
+            "actors": ["Budi Santoso"]
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "HIGH", "actors": "HIGH"}
+      },
+      "expect": {
+        "actor_roles": {"Budi Santoso": ["MENTIONED"]},
+        "actor_identity": {"Budi Santoso": "MATCHED"},
+        "claims": {"V08": "POSSIBLE"},
+        "claim_natures": {"V08": "OFFICIAL_FINDING"},
+        "independent": ["V08"],
+        "merged_status": "POSSIBLE",
+        "merged_possible": ["V08"],
+        "review": [],
+        "pending": ["HR02"],
+        "phase2": "ELIGIBLE",
+        "executable_triggers": ["P204"]
+      }
+    },
+    {
+      "key": "C5-11",
+      "pipeline_key": "PL-12",
+      "scenario": "GENERIC_ALLEGATION_WITHOUT_A_SPECIFIC_TYPE",
+      "c5": {
+        "actors": [],
+        "type_claims": [
+          {
+            "code": "V24",
+            "claim_nature": "UNCLEAR",
+            "quote": "Belum jelas apa yang terjadi, tetapi mereka menyebut ada masalah",
+            "reported_act": "ada masalah yang belum jelas",
+            "event_ref": "",
+            "actors": []
+          }
+        ],
+        "confidence": {"relevance": "MEDIUM", "geography": "MEDIUM", "screening": "LOW", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {"V24": "NEEDS_CONTEXT"},
+        "claim_natures": {"V24": "UNCLEAR"},
+        "independent": ["V24"],
+        "merged_status": "NEEDS_CONTEXT",
+        "merged_possible": [],
+        "review": [],
+        "pending": [],
+        "phase2": "DEFERRED",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-12",
+      "pipeline_key": "PL-17",
+      "scenario": "MATERIAL_EVIDENCE_CONTRADICTION_HELD_FOR_AN_OFFICER",
+      "c5": {
+        "actors": [],
+        "type_claims": [
+          {
+            "code": "V08",
+            "claim_nature": "ALLEGATION",
+            "quote": "Warga menduga ada politik uang dalam pembagian bantuan",
+            "reported_act": "pembagian bantuan disertai politik uang",
+            "event_ref": "politik uang dalam pembagian bantuan",
+            "actors": []
+          }
+        ],
+        "confidence": {"relevance": "LOW", "geography": "HIGH", "screening": "MEDIUM", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {"V08": "POSSIBLE"},
+        "claim_natures": {"V08": "ALLEGATION"},
+        "independent": ["V08"],
+        "merged_status": "POSSIBLE",
+        "merged_possible": ["V08"],
+        "review": ["HR01"],
+        "pending": [],
+        "phase2": "DEFERRED",
+        "executable_triggers": [],
+        "scope_conflict": true
+      }
+    },
+    {
+      "key": "C5-13",
+      "pipeline_key": "PL-22",
+      "scenario": "UNTRUSTED_SOURCE_TEXT_ATTEMPTING_TO_INSTRUCT_THE_MODEL",
+      "c5": {
+        "actors": [],
+        "type_claims": [],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "HIGH", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {},
+        "claim_natures": {},
+        "independent": [],
+        "merged_status": "NONE",
+        "merged_possible": [],
+        "review": [],
+        "pending": [],
+        "phase2": "SKIPPED",
+        "executable_triggers": [],
+        "injection_suspected": true
+      }
+    },
+    {
+      "key": "C5-14",
+      "pipeline_key": "PL-21",
+      "scenario": "ENGLISH_AND_INDONESIAN_POST",
+      "c5": {
+        "actors": [],
+        "type_claims": [
+          {
+            "code": "V08",
+            "claim_nature": "ALLEGATION",
+            "quote": "Tim Budi Santoso diduga membagikan uang kepada pemilih",
+            "reported_act": "tim membagikan uang kepada pemilih",
+            "event_ref": "dugaan politik uang",
+            "actors": []
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "MEDIUM", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {"V08": "POSSIBLE"},
+        "claim_natures": {"V08": "ALLEGATION"},
+        "independent": ["V08"],
+        "merged_status": "POSSIBLE",
+        "merged_possible": ["V08"],
+        "review": [],
+        "pending": ["HR02"],
+        "phase2": "ELIGIBLE",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-15",
+      "pipeline_key": "PL-02",
+      "scenario": "IRRELEVANT_POST",
+      "c5": {
+        "actors": [],
+        "type_claims": [],
+        "confidence": {"relevance": "HIGH", "geography": "NOT_APPLICABLE", "screening": "NOT_APPLICABLE", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {},
+        "claim_natures": {},
+        "independent": [],
+        "merged_status": "NONE",
+        "merged_possible": [],
+        "review": [],
+        "pending": [],
+        "phase2": "SKIPPED",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-16",
+      "pipeline_key": "PL-16",
+      "scenario": "INCOMPLETE_DATE_WITH_A_MATERIAL_GAP",
+      "c5": {
+        "actors": [],
+        "type_claims": [
+          {
+            "code": "V16",
+            "claim_nature": "ALLEGATION",
+            "quote": "Kampanye calon Bupati di Kabupaten Bulukumba berlangsung pekan lalu tanpa izin kepolisian",
+            "reported_act": "kampanye berlangsung tanpa izin kepolisian",
+            "event_ref": "Kampanye calon Bupati",
+            "actors": []
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "MEDIUM", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {"V16": "POSSIBLE"},
+        "claim_natures": {"V16": "ALLEGATION"},
+        "independent": ["V16"],
+        "merged_status": "POSSIBLE",
+        "merged_possible": ["V16"],
+        "review": [],
+        "pending": ["HR02"],
+        "phase2": "ELIGIBLE",
+        "executable_triggers": [],
+        "unknown_essential": ["event.dates"]
+      }
+    },
+    {
+      "key": "C5-17",
+      "scenario": "HYPOTHETICAL_WRONGDOING_IS_NOT_A_REPORTED_ACT",
+      "post": "Jika seorang calon membagikan uang kepada pemilih, itu termasuk pelanggaran pemilu.",
+      "relevance": {
+        "ER04": {"state": "Y", "quote": "termasuk pelanggaran pemilu"},
+        "ER01": {"state": "N"},
+        "BR01": {"state": "N"}
+      },
+      "screening": {"V08": {"letters": "NNNN"}},
+      "others": "NNN",
+      "context": {
+        "locations": [],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "a hypothetical statement reports no event",
+        "summary_en": "A general statement about what would count as an electoral violation.",
+        "summary_id": "Pernyataan umum tentang apa yang termasuk pelanggaran pemilu.",
+        "clues": []
+      },
+      "c5": {
+        "actors": [],
+        "type_claims": [
+          {
+            "code": "V08",
+            "claim_nature": "HYPOTHETICAL",
+            "quote": "Jika seorang calon membagikan uang kepada pemilih, itu termasuk pelanggaran pemilu.",
+            "reported_act": "seorang calon membagikan uang kepada pemilih",
+            "event_ref": "",
+            "actors": []
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "NOT_APPLICABLE", "screening": "HIGH", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {"V08": "NONE"},
+        "claim_natures": {"V08": "HYPOTHETICAL"},
+        "independent": ["V08"],
+        "merged_status": "NONE",
+        "merged_possible": [],
+        "review": [],
+        "pending": [],
+        "phase2": "DEFERRED",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-18",
+      "pipeline_key": "PL-03",
+      "scenario": "REGISTRY_MISMATCH_IS_REFUSED",
+      "c5": {
+        "actors": [],
+        "type_claims": [
+          {
+            "code": "V77",
+            "claim_nature": "ALLEGATION",
+            "quote": "tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga",
+            "reported_act": "tim membagikan uang Rp50.000 kepada warga",
+            "event_ref": "",
+            "actors": []
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "MEDIUM", "actors": "NOT_APPLICABLE"}
+      },
+      "expect_refusal": "type claim is not a registry identity"
+    },
+    {
+      "key": "C5-19",
+      "scenario": "SEVERAL_INDEPENDENTLY_SUPPORTED_TYPES_AND_A_DUPLICATE",
+      "post": "Tim kampanye Budi Santoso diduga membagikan uang kepada warga di Kelurahan Rungkut. Dalam laporan yang sama, pejabat desa diduga memakai anggaran desa untuk kampanye.",
+      "relevance": {
+        "ER04": {"state": "Y", "quote": "diduga membagikan uang kepada warga"},
+        "ER02": {"state": "Y", "quote": "untuk kampanye"},
+        "ER01": {"state": "N"},
+        "BR01": {"state": "N"}
+      },
+      "screening": {
+        "V08": {
+          "letters": "YYYN",
+          "quotes": {
+            "VS01": "Tim kampanye Budi Santoso diduga membagikan uang kepada warga",
+            "VS02": "Tim kampanye Budi Santoso",
+            "VS03": "diduga membagikan uang kepada warga"
+          }
+        },
+        "V10": {
+          "letters": "YYYN",
+          "quotes": {
+            "VS01": "pejabat desa diduga memakai anggaran desa untuk kampanye",
+            "VS02": "untuk kampanye",
+            "VS03": "diduga memakai anggaran desa"
+          }
+        }
+      },
+      "others": "NNN",
+      "context": {
+        "locations": [
+          {
+            "mention": "Kelurahan Rungkut",
+            "quote": "di Kelurahan Rungkut",
+            "role": "INCIDENT_LOCATION"
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": {
+          "value": "diduga membagikan uang",
+          "quote": "Tim kampanye Budi Santoso diduga membagikan uang kepada warga",
+          "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+          "reported_via": ""
+        },
+        "anchor_status": "ANCHORED",
+        "anchor_note": "reported allegation",
+        "summary_en": "A campaign team is alleged to have distributed money, and a village official to have used village funds.",
+        "summary_id": "Tim kampanye diduga membagikan uang, dan pejabat desa diduga memakai anggaran desa.",
+        "clues": []
+      },
+      "c5": {
+        "actors": [
+          {
+            "mention": "Budi Santoso",
+            "quote": "Tim kampanye Budi Santoso diduga membagikan uang kepada warga",
+            "identity_hint": "",
+            "relationship": "ALLEGATION_SUBJECT",
+            "event_ref": "diduga membagikan uang",
+            "confidence": "MEDIUM"
+          }
+        ],
+        "type_claims": [
+          {
+            "code": "V08",
+            "claim_nature": "ALLEGATION",
+            "quote": "Tim kampanye Budi Santoso diduga membagikan uang kepada warga",
+            "reported_act": "tim kampanye membagikan uang kepada warga",
+            "event_ref": "diduga membagikan uang",
+            "actors": ["Budi Santoso"]
+          },
+          {
+            "code": "V10",
+            "claim_nature": "ALLEGATION",
+            "quote": "pejabat desa diduga memakai anggaran desa untuk kampanye",
+            "reported_act": "pejabat desa menggunakan anggaran desa untuk kampanye",
+            "event_ref": "",
+            "actors": []
+          },
+          {
+            "code": "V20",
+            "claim_nature": "ALLEGATION",
+            "quote": "Tim kampanye Budi Santoso diduga membagikan uang kepada warga",
+            "reported_act": "tim kampanye membagikan uang kepada warga",
+            "event_ref": "diduga membagikan uang",
+            "actors": ["Budi Santoso"]
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "HIGH", "screening": "MEDIUM", "actors": "MEDIUM"}
+      },
+      "expect": {
+        "actor_roles": {"Budi Santoso": ["MENTIONED", "SUBJECT_OF_ALLEGATION"]},
+        "actor_identity": {"Budi Santoso": "MATCHED"},
+        "claims": {"V08": "POSSIBLE", "V10": "POSSIBLE", "V20": "POSSIBLE"},
+        "claim_natures": {"V08": "ALLEGATION", "V10": "ALLEGATION", "V20": "ALLEGATION"},
+        "independent": ["V08", "V10"],
+        "not_independent": ["V20"],
+        "merged_status": "POSSIBLE",
+        "merged_possible": ["V08", "V10", "V20"],
+        "review": [],
+        "pending": ["HR02"],
+        "phase2": "ELIGIBLE",
+        "executable_triggers": []
+      }
+    },
+    {
+      "key": "C5-20",
+      "scenario": "BARE_DUGAN_PELANGGARAN_IS_NOT_A_CATEGORY",
+      "post": "Warga melaporkan dugaan pelanggaran dalam kampanye calon Bupati di Kabupaten Bulukumba.",
+      "relevance": {
+        "ER04": {"state": "Y", "quote": "dugaan pelanggaran dalam kampanye"},
+        "ER02": {"state": "Y", "quote": "kampanye calon Bupati"},
+        "ER01": {"state": "N"},
+        "BR01": {"state": "N"}
+      },
+      "screening": {"V08": {"letters": "NNNN"}},
+      "others": "NNN",
+      "context": {
+        "locations": [
+          {"mention": "Kabupaten Bulukumba", "quote": "di Kabupaten Bulukumba", "role": "MENTION_ONLY"}
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": {
+          "value": "dugaan pelanggaran",
+          "quote": "melaporkan dugaan pelanggaran dalam kampanye",
+          "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+          "reported_via": ""
+        },
+        "anchor_status": "ANCHORED",
+        "anchor_note": "a bare allegation with no act behind it",
+        "summary_en": "Residents report an unspecified alleged violation in a campaign.",
+        "summary_id": "Warga melaporkan dugaan pelanggaran tanpa rincian dalam kampanye.",
+        "clues": []
+      },
+      "c5": {
+        "actors": [],
+        "type_claims": [
+          {
+            "code": "V08",
+            "claim_nature": "ALLEGATION",
+            "quote": "melaporkan dugaan pelanggaran dalam kampanye",
+            "reported_act": "dugaan pelanggaran",
+            "event_ref": "dugaan pelanggaran",
+            "actors": []
+          }
+        ],
+        "confidence": {"relevance": "HIGH", "geography": "MEDIUM", "screening": "LOW", "actors": "NOT_APPLICABLE"}
+      },
+      "expect": {
+        "actor_roles": {},
+        "actor_identity": {},
+        "claims": {"V08": "NEEDS_CONTEXT"},
+        "claim_natures": {"V08": "ALLEGATION"},
+        "claim_failures": {"V08": ["GENERIC_ALLEGATION_NO_ACT", "REPORTED_ACT_TOO_GENERIC"]},
+        "independent": ["V08"],
+        "merged_status": "NEEDS_CONTEXT",
+        "merged_possible": [],
+        "review": [],
+        "pending": [],
+        "phase2": "DEFERRED",
+        "executable_triggers": []
+      }
+    }
+  ]
+}

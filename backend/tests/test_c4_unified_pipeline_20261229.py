@@ -414,17 +414,26 @@ def test_historical_c4_answer_keeps_its_own_contract():
 def test_c5_adapter_feeds_c4_without_changing_it():
     case = BY_KEY["PL-03"]
     answer = wire(case)
-    successor = dict(answer, actors=[{
+    successor = dict(answer, contract=c5.CONTRACT, actors=[{
         "mention": "Budi Santoso",
         "quote": "calon Wali Kota Surabaya Budi Santoso",
-        "relationship": "ALLEGED_ACTOR",
+        "relationship": "ALLEGATION_SUBJECT",
         "identity_hint": "calon Wali Kota Surabaya",
+        "event_ref": "",
         "confidence": "MEDIUM"}],
-        type_claims={"V08": "ALLEGATION"}, confidence={"relevance": "HIGH"})
+        type_claims=[{"code": "V08", "claim_nature": "ALLEGATION",
+                      "quote": "tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga",
+                      "reported_act": "tim membagikan uang Rp50.000 kepada warga",
+                      "event_ref": "", "actors": ["Budi Santoso"]}],
+        confidence={"relevance": "HIGH", "geography": "HIGH", "screening": "MEDIUM",
+                    "actors": "MEDIUM"})
     adapted = c5.to_c4(successor, case["post"])
     assert adapted["c5"]["adapter_version"] == c5.ADAPTER_VERSION
-    assert adapted["c5"]["actors"][0]["involvement"] == "ALLEGED_ACTOR"
+    assert adapted["c5"]["actors"][0]["involvement"] == "SUBJECT_OF_ALLEGATION"
+    assert adapted["c5"]["type_claims"][0]["claim_nature"] == "ALLEGATION"
     assert "actors" not in adapted["answer"] and "type_claims" not in adapted["answer"]
+    # The adapter restores the frozen C4 contract enum, so the frozen validator accepts it.
+    assert adapted["answer"]["contract"] == c4.WIRE_CONTRACT
     # The adapted answer is exactly what the frozen C4 validator accepts.
     answers = {}
     result = c4.validate_phase1_c4(adapted["answer"], case["post"], None, [], answers=answers)
@@ -438,16 +447,19 @@ def test_c5_adapter_feeds_c4_without_changing_it():
 
 def test_c5_contract_rejects_an_actor_that_is_not_a_source_excerpt():
     case = BY_KEY["PL-03"]
-    answer = wire(case)
-    bad = dict(answer, actors=[{"mention": "Siti Aminah", "quote": "not in the post",
-                                "relationship": "MENTIONED", "identity_hint": "calon",
-                                "confidence": "HIGH"}])
+    confidence = {"relevance": "HIGH", "geography": "HIGH", "screening": "MEDIUM",
+                  "actors": "MEDIUM"}
+    answer = dict(wire(case), contract=c5.CONTRACT, confidence=confidence,
+                  type_claims=[], actors=[{"mention": "Siti Aminah", "quote": "not in the post",
+                                           "relationship": "MENTIONED",
+                                           "identity_hint": "calon", "event_ref": "",
+                                           "confidence": "HIGH"}])
     with pytest.raises(ValueError):
-        c5.to_c4(bad, case["post"])
+        c5.to_c4(answer, case["post"])
     unknown = dict(answer, actors=[{"mention": "Budi Santoso",
                                     "quote": "calon Wali Kota Surabaya Budi Santoso",
                                     "relationship": "KINGMAKER", "identity_hint": "calon",
-                                    "confidence": "HIGH"}])
+                                    "event_ref": "", "confidence": "HIGH"}])
     with pytest.raises(ValueError):
         c5.to_c4(unknown, case["post"])
 
@@ -457,9 +469,14 @@ def test_the_frozen_c4_contract_is_unchanged():
     assert c5.SUPERSEDES == c4.WIRE_CONTRACT
     assert c5.CONTRACT != c4.WIRE_CONTRACT
     schema = c5.wire_schema()
-    assert schema["supersedes"] == c4.WIRE_CONTRACT
-    assert set(schema["additions"]) == {"actors", "type_claims", "confidence"}
-    assert "screening" in schema["unchanged"]
+    assert set(c5.additions()) == {"actors", "type_claims", "confidence"}
+    # The C5 schema is the C4 schema plus the three blocks, with only the contract enum changed.
+    c4_schema = c4.wire_schema()
+    assert set(schema["properties"]) - set(c4_schema["properties"]) == {
+        "actors", "type_claims", "confidence"}
+    assert set(c4_schema["properties"]) - set(schema["properties"]) == set()
+    assert schema["properties"]["states"] == c4_schema["properties"]["states"]
+    assert schema["properties"]["context"] == c4_schema["properties"]["context"]
 
 
 def test_cli_runs_the_whole_pipeline(tmp_path, capsys):

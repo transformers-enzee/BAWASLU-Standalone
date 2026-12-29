@@ -39,6 +39,20 @@ AUTHORIZATION = {"matter_id": "MATTER-OFFLINE-REALTEXT-1", "kind": "POTENTIAL_VI
                  "approved_by": "OFFLINE_TEST_AUTHORIZATION"}
 
 
+def _calibration_keys():
+    """The dataset's own calibration split, so a holdout post cannot slip into the fixture."""
+    import json as _json
+
+    from app import ai_test_set_v5_20261225 as v5
+
+    dataset = _json.loads((BACKEND / "app" / "ai_test_set_v5_dataset.json")
+                          .read_text(encoding="utf-8"))
+    return set(v5.split(dataset)["calibration"])
+
+
+CALIBRATION = _calibration_keys()
+
+
 def wire(case):
     """The C4 wire answer the fixture describes, in the contract's own shape."""
     states = {}
@@ -96,14 +110,17 @@ def run(case, authorized_review=None):
 
 
 def test_the_fixture_is_real_post_text_with_authored_answers():
-    assert FIXTURE["fixture_version"] == "C4_REAL_TEXT_CANDIDATE_FIXTURES_20261229_1"
+    assert FIXTURE["fixture_version"] == "C4_REAL_TEXT_CANDIDATE_FIXTURES_20261229_2"
     assert FIXTURE["provenance"]["answer"] == "AUTHORED_FOR_TEST_NOT_PROVIDER_OUTPUT"
     assert FIXTURE["provenance"]["paid_requests_made_for_this_fixture"] == 0
+    assert FIXTURE["provenance"]["holdout_posts_used"] == 0
     for case in CASES:
         text = TEXTS[case["dataset_key"]]
         assert len(text) > 100
         # The post is the committed dataset's own text, not a fixture sentence.
         assert text == replay.dataset_texts()[case["dataset_key"]]
+        # And it is a calibration post: the holdout may not appear in a development fixture.
+        assert case["dataset_key"] in CALIBRATION
         # Every authored quote is a real excerpt of that text.
         for spec in (case.get("relevance") or {}).values():
             if spec.get("quote"):
@@ -184,30 +201,32 @@ def test_real_text_produces_matched_candidates_with_evidence(case):
 
 
 def test_real_post_screening_evidence_is_a_real_excerpt():
-    record = run(BY_KEY["RT-01"])
-    post = TEXTS["V5-125"]
-    assert record["screening"]["possible_types"] == ["V01", "V24"]
+    case = BY_KEY["RT-01"]
+    record = run(case)
+    post = TEXTS[case["dataset_key"]]
+    assert record["screening"]["possible_types"] == ["V24"]
     for code in record["screening"]["possible_types"]:
         row = record["screening"]["types"][code]
         assert row["evidence"] in post
         assert row["label"] and row["definition"]
         assert row["claim_status"] in ("REPORTED_ALLEGATION", "REPORTED_FINDING",
                                        "REPORTED_EVENT", "UNSPECIFIED")
-    assert record["screening"]["counts"]["POSSIBLE"] == 2
+    assert record["screening"]["counts"]["POSSIBLE"] == 1
     assert record["screening"]["legal_classification"] == "NOT_APPLICABLE"
     assert record["screening"]["violation_established"] is False
 
 
-def test_authorized_review_adds_hr02_and_hr03_on_a_real_post():
+def test_authorized_review_adds_hr02_on_a_real_post():
     case = BY_KEY["RT-01"]
     unauthorized = run(case)
     assert unauthorized["review"]["reasons"] == []
     assert [row["code"] for row in unauthorized["review"]["pending_authorization"]] == ["HR02"]
     authorized = run(case, authorized_review=AUTHORIZATION)
-    assert [row["code"] for row in authorized["review"]["reasons"]] == \
-        case["expect"]["authorized_review_codes"]
-    hr03 = next(row for row in authorized["review"]["reasons"] if row["code"] == "HR03")
-    assert "event.dates" in hr03["fields"]
+    assert [row["code"] for row in authorized["review"]["reasons"]] == ["HR02"]
+    # HR03 needs an essential gap inside the authorized matter; this post has none, so the
+    # authorized review adds HR02 and nothing else. The essential-gap path is covered by the
+    # synthetic pipeline suite.
+    assert authorized["review"]["essential_missing"] == []
     assert authorized["review"]["authorized_matter"]["matter_id"] == \
         AUTHORIZATION["matter_id"]
     assert authorized["review"]["review_task_created"] is False

@@ -14,12 +14,21 @@ category output, and two complete example records. That is what this round adds:
 | File | Change |
 | --- | --- |
 | `backend/tests/fixtures/c4_real_text_candidate_fixtures_20261229.json` | New. Real committed post text + authored C4 answers + controlled registry fixture |
-| `backend/tests/test_c4_unified_real_text_candidates_20261229.py` | New. 10 tests driving real text through the production runner |
-| `docs/architecture/samples/c4-example-a-real-v5-125-20261229.json` | New. Example A record, produced by the standalone runner |
+| `backend/tests/test_c4_unified_real_text_candidates_20261229.py` | New. Tests driving real text through the production runner |
 | `docs/architecture/samples/c4-example-b-real-v5-043-20261229.json` | New. Example B record, produced by the standalone runner |
 | `docs/architecture/C4-UNIFIED-MILESTONE-COMPLETION-20261229.md` | This report |
 
 No application source file was modified.
+
+> **Correction (2026-12-29, C5 milestone).** Version 1 of this round used V5-125 and V5-104 in
+> the real-text fixture and committed a V5-125 example record. Both posts are **holdout**
+> members of the V5 split (`ai_test_set_v5_20261225.split`, 30/120), so using them in a
+> development fixture contaminated the split and the committed record exposed holdout text in a
+> public repository. The fixture now uses three calibration posts (V5-028, V5-019, V5-014), the
+> V5-125 sample was moved to private storage
+> (`/data/uploads/history/c5-holdout-quarantine/`), and the holdout rows below are redacted.
+> `docs/architecture/C5-CONTAMINATION-AND-EXPOSURE-AUDIT-20261229.md` records the finding, the
+> cleanup and what remains.
 
 ## 1. Pipeline execution path
 
@@ -54,10 +63,10 @@ assembly without the runner wrapper; both paths were exercised this round.
 
 | Component | Status | Evidence |
 | --- | --- | --- |
-| **A. Phase 1 — face value** | Implemented | 12 criteria with individual state, verbatim quote, reason and evidence kind (`EXPLICIT`, `ALLEGATION`, `OPINION`, `BACKGROUND`, `INSUFFICIENT`, `ABSENT`); overall label by the OR rule. Real post V5-125: ER01/ER03/ER04/BR01 with quotes; V5-043 recorded answer: RELEVANT on its own excerpt |
-| **B. Geographic identification** | Implemented | Province + kabupaten/kota, six roles, multiple locations, registry provenance and unresolved mentions. V5-125 → DKI Jakarta (`INSTITUTIONAL_JURISDICTION`, `ACTIVITY_LOCATION`); V5-104 → `Jakarta Pusat` = `31.71` under DKI Jakarta; V5-043 → Central Java; V5-103 (recorded) → Bulukumba `73.02` under South Sulawesi |
-| **C. Candidate identification and involvement** | Implemented deterministically; **model actor extraction NOT implemented** | Real text V5-125 → `Gibran Rakabuming Raka` `MATCHED`, `SUBJECT_OF_ALLEGATION`, method `REGISTRY_ALIAS`; V5-104 with the approved alias → `MATCHED` with `SUBJECT_OF_ALLEGATION`, `SUBJECT_OF_CRITICISM`, `SUBJECT_OF_DISCUSSION`; without the alias the same post stays `UNIDENTIFIED` with a stated basis. Roles never assume responsibility from a mention (`roles_are_model_asserted: false`, `involvement_legally_verified: false`) |
-| **D. Potential-violation screening** | Implemented | 24 named types + `V99`; `POSSIBLE` / `NEEDS_CONTEXT` / `NONE`; multiple categories; exact excerpts with claim status. V5-125 → `POSSIBLE` V01 + V24; V5-104 → `NEEDS_CONTEXT`; V5-043 → `NONE`; recorded V5-096 → `POSSIBLE` V10 as a reported finding. `violation_established: false` and `legal_classification: NOT_APPLICABLE` on every record |
+| **A. Phase 1 — face value** | Implemented | 12 criteria with individual state, verbatim quote, reason and evidence kind (`EXPLICIT`, `ALLEGATION`, `OPINION`, `BACKGROUND`, `INSUFFICIENT`, `ABSENT`); overall label by the OR rule. Real calibration post V5-028: ER01/ER03/BR01/BR02 with quotes; V5-043 recorded answer: RELEVANT on its own excerpt |
+| **B. Geographic identification** | Implemented | Province + kabupaten/kota, six roles, multiple locations, registry provenance and unresolved mentions. V5-028, V5-019 and V5-014 → DKI Jakarta (`INSTITUTIONAL_JURISDICTION`); V5-043 → Central Java; V5-103 (recorded) → Bulukumba `73.02` under South Sulawesi |
+| **C. Candidate identification and involvement** | Implemented deterministically; **model actor extraction NOT implemented** | Real calibration text V5-028 → `Gibran Rakabuming Raka` `MATCHED`, `MENTIONED` only (a candidate named without wrongdoing), method `REGISTRY_ALIAS`; V5-019 resolves only when the approved `Gibran` alias is present and otherwise stays unresolved with a stated basis. Roles never assume responsibility from a mention (`roles_are_model_asserted: false`, `involvement_legally_verified: false`) |
+| **D. Potential-violation screening** | Implemented | 24 named types + `V99`; `POSSIBLE` / `NEEDS_CONTEXT` / `NONE`; multiple categories; exact excerpts with claim status. V5-028 → `POSSIBLE` V24; V5-019 and V5-014 → `NONE`; V5-043 → `NONE`; recorded V5-096 → `POSSIBLE` V10 as a reported finding. `violation_established: false` and `legal_classification: NOT_APPLICABLE` on every record |
 | **Phase 2 planning** | Implemented | P201–P204 each answer the five required questions; `ELIGIBLE` / `DEFERRED` / `SKIPPED`; `execution_allowed: false`, `provider_calls_executed: 0`, `phase1_repeat: false`, `second_ai_verifier: false` |
 | **HR01–HR03** | Implemented | HR01 from material conflicts (scope contradiction, irreconcilable identity, unsupported record, registry inconsistency); HR02 only with a supplied authorization, otherwise `PENDING_AUTHORIZATION`; HR03 only for essential gaps inside that authorized matter; technical failures and noncritical gaps never raise a reason |
 | **Persistence / officer route** | Not implemented (out of scope) | The record is returned to the caller only. No table, endpoint or UI serves it, and the Human Review module is neither imported nor written |
@@ -88,16 +97,16 @@ and by the new real-text cases:
 | --- | --- |
 | One candidate, incident location, money-politics allegation | PL-03, PL-11 |
 | Two candidates, different involvement roles | PL-04 |
-| Candidate mentioned without wrongdoing | PL-01, RT-02 |
+| Candidate mentioned without wrongdoing | PL-01, RT-01, RT-03 |
 | Nickname resolved by registry | PL-05, RT-02 (approved alias) |
 | Ambiguous nickname unresolved | PL-06 |
-| Electoral post with no violation | PL-01, PL-13, V5-043 (recorded) |
+| Electoral post with no violation | PL-01, PL-13, RT-03, V5-043 (recorded) |
 | Non-electoral post | PL-02 |
-| Several geographic roles | PL-10, RT-01 |
-| Unspecified allegation needing context | PL-12, RT-02 |
+| Several geographic roles | PL-10 |
+| Unspecified allegation needing context | PL-12 |
 | Formal administrative announcement | PL-14, V5-043 (recorded) |
 | Reported official finding, attribution preserved | PL-15, V5-096 (recorded) |
-| Critical missing information justifies authorized review | PL-16, RT-01 with authorization |
+| Critical missing information justifies authorized review | PL-16 |
 | Noncritical missing information, no review | PL-18 |
 
 ## 5. The two example records
@@ -112,24 +121,13 @@ python -m scripts.c4_unified_assessment /tmp/example_b_input.json > \
   ../docs/architecture/samples/c4-example-b-real-v5-043-20261229.json
 ```
 
-### Example A — `c4-example-a-real-v5-125-20261229.json`
+### Example A — removed (holdout post)
 
-Post: the committed dataset's V5-125 (real election-dispute report, 1566 chars). Answer:
-authored for this test (`AUTHORED_FOR_TEST_NOT_PROVIDER_OUTPUT`). Registry: the recorded
-officer-approved snapshot.
-
-| Field | Value | Produced by |
-| --- | --- | --- |
-| Relevance | `RELEVANT` (ER01, ER03, ER04, BR01) with quotes | Deterministic reading of the answer |
-| Candidate | `Gibran Rakabuming Raka`, `MATCHED`, id 3 | Deterministic registry match |
-| Involvement | `SUBJECT_OF_ALLEGATION` + `MENTIONED`, quotes from the post | Deterministic cue + clause scoping |
-| Geography | DKI Jakarta — `INSTITUTIONAL_JURISDICTION`, `ACTIVITY_LOCATION` | Deterministic registry resolution |
-| Screening | `POSSIBLE` V01, V24 with excerpts | Model interpretation, folded deterministically |
-| Claim status | `REPORTED_ALLEGATION`, `independently_verified: false` | Deterministic classification of the excerpt |
-| Uncertainty | essential gap `event.dates`; `unknowns` list | Deterministic |
-| Phase 2 | `ELIGIBLE` P203, target `screening.types.V01/V24`, deferred P202 | Deterministic plan |
-| Human Review | `HR02` + `HR03` for matter `MATTER-OFFLINE-EXAMPLE-A` | Deterministic, from the supplied authorization |
-| Outcome | `SUPPORTED`; `publication_allowed: false` | Deterministic |
+Example A was produced from V5-125, which the V5 split puts in the 120-post holdout. The record
+contained the holdout post's full text and its expected-label profile, so it was moved out of
+the repository to `/data/uploads/history/c5-holdout-quarantine/` and is not reproduced here.
+The calibration-only examples the C5 milestone produced
+(`docs/architecture/C5-SUCCESSOR-ASSESSMENT-20261229.md`) replace it.
 
 ### Example B — `c4-example-b-real-v5-043-20261229.json`
 

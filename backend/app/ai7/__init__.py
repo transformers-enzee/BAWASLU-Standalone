@@ -1,0 +1,1 @@
+"""SmartRadar AI-7."""

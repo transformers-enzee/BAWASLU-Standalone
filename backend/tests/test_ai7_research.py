@@ -1,0 +1,313 @@
+"""Offline acceptance probes with fixed evidence. No public/provider requests."""
+
+import asyncio
+import io
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import time
+from uuid import uuid4
+import pytest
+from app.ai7 import engine, reader, research, contract
+
+PACK = json.loads(
+    (Path(__file__).parents[2] / "docs/ai7/AI-7-Acceptance.json").read_text()
+)
+CASES = {c["id"]: c for c in PACK["cases"]}
+
+
+def req(q, **kw):
+    return contract.Request(id=uuid4(), chat_id=uuid4(), question=q, **kw)
+
+
+@pytest.mark.parametrize(
+    "case,lang",
+    [
+        ("RESEARCH-01", "Indonesian"),
+        ("LANG-01", "English"),
+        ("LANG-02", "English"),
+        ("LEGAL-01", "Indonesian"),
+    ],
+)
+def test_pack_languages(case, lang):
+    assert contract.language(CASES[case]["turns"][0]) == lang
+    assert contract.language("Show trends in Indonesia") == "English"
+    assert contract.language("What happened in Malaysia?") == "English"
+    assert contract.language("Explain in Bahasa Indonesia") == "Indonesian"
+    assert contract.language("Why?", "Malay") == "English"
+
+
+@pytest.mark.parametrize("index", [1, 10, 50])
+def test_bounded_prior_context(index):
+    prior = [{"question": str(i), "blocks": [], "sources": []} for i in range(index)]
+    q = req(CASES["RESEARCH-04"]["turns"][1])
+    assert len(engine.context(prior, q, "follow")) <= 3
+    assert engine.intent(req("Explain option two."), prior) == "follow"
+    assert (
+        engine.intent(req("Now write a limerick about a sleepy cat."), prior)
+        == "direct"
+    )
+    assert engine.context(prior, req("Now write a limerick"), "direct") == []
+    assert engine.intent(req("Explain photosynthesis."), prior) == "research"
+    assert engine.intent(req("Compare the latest evidence."), prior) == "research"
+    assert engine.intent(req("Summarize the previous answer"), prior) == "transform"
+
+
+def test_no_public_leaks():
+    f = PACK["fixtures"]["DOC"]
+    private = [{"excerpt": f["private"]["D1"], "title": "Office policy"}]
+    version = uuid4()
+    q = CASES["SOURCE-01"]["turns"][0]
+    for unsafe in f["restricted_canaries"] + ["INT-852", "someone@example.org", q, ""]:
+        assert not engine.public_query(
+            req(q, source="documents_web", versions=[version], public_query=unsafe),
+            [],
+            private,
+        )
+    safe = f["allowed_public_query"]
+    assert (
+        engine.public_query(
+            req(q, source="documents_web", versions=[version], public_query=safe),
+            [],
+            private,
+        )
+        == safe
+    )
+    for source in ["radar", "documents"]:
+        assert not engine.public_query(
+            req(
+                q,
+                source=source,
+                versions=[version] if source == "documents" else [],
+                public_query=safe,
+            ),
+            [],
+            private,
+        )
+    assert not engine.public_query(req("Private file contents"), [], private)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.org",
+        "https://127.0.0.1",
+        "https://user:secret@example.org",
+        "https://localhost/",
+        "https://[::1]",
+    ],
+)
+def test_bad_links(url):
+    with pytest.raises(ValueError):
+        asyncio.run(reader.read(url))
+
+
+def test_gap_round_is_targeted_and_bounded(monkeypatch):
+    storm = PACK["fixtures"]["STORM"]
+    calls = []
+
+    async def discover(provider, query, i):
+        calls.append(query)
+        return (
+            ["https://example.org/1", "https://example.org/fail"]
+            if not i
+            else ["https://example.org/1", "https://example.org/2"]
+        )
+
+    async def page(url, q):
+        if url.endswith("fail"):
+            raise ValueError
+        return dict(
+            excerpt=storm["initial"]["S1"]
+            if url.endswith("1")
+            else storm["gap_search"]["S2"],
+            url=url,
+        )
+
+    async def coverage(*args, **kwargs):
+        return {"query": "South Coast clinic field report"}
+
+    monkeypatch.setattr(research, "discover", discover)
+    monkeypatch.setattr(reader, "read", page)
+    provider = SimpleNamespace(trace={"timings": {}}, call=coverage)
+    for _ in range(5):
+        trail = []
+        pages = asyncio.run(
+            research.research(
+                provider, CASES["RESEARCH-02"]["turns"][0], True, trail, 5
+            )
+        )
+        assert len(trail) == 2 and calls[-1] == "South Coast clinic field report"
+        assert len(pages) == 2 and "shuttle" in pages[1]["excerpt"]
+        assert trail[0]["pages"][1]["status"] == "UNREAD"
+    assert len(calls) == 10
+
+
+def test_review_rejects_contradiction_keeps_supported_context():
+    calls = []
+
+    async def call(stage, system, packet, **kwargs):
+        calls.append(stage)
+        if stage.startswith("review"):
+            return dict(accepted=[0], complete=False, issues=["Unsupported decision"])
+        return dict(
+            blocks=[
+                dict(text="A complaint was received.", refs=["L01"]),
+                dict(text="An official was sanctioned.", refs=["L01"]),
+            ]
+        )
+
+    p = SimpleNamespace(call=call, deadline=time.monotonic() + 50)
+    packet = dict(
+        question=CASES["LEGAL-02"]["turns"][0],
+        language="English",
+        requires_evidence=True,
+        evidence=[
+            dict(id="L01", excerpt="A complaint was received. Decision pending.")
+        ],
+    )
+    a = asyncio.run(engine.compose(p, packet))
+    assert calls == ["author", "review0", "correction", "review1"]
+    assert (
+        a["coverage"] == "partial"
+        and len(a["blocks"]) == 1
+        and "sanctioned" not in a["blocks"][0]["text"]
+    )
+
+
+def test_review_outage_fails_closed():
+    async def call(stage, *args, **kw):
+        if stage.startswith("review"):
+            raise research.ProviderError("UNAVAILABLE")
+        return {"blocks": [{"text": "A decision", "refs": ["A01"]}]}
+
+    p = SimpleNamespace(call=call, deadline=time.monotonic() + 50)
+    with pytest.raises(research.ProviderError):
+        asyncio.run(
+            engine.compose(
+                p,
+                dict(
+                    question="What was the final decision?",
+                    language="English",
+                    requires_evidence=True,
+                    evidence=[dict(id="A01", excerpt="Complaint only")],
+                ),
+            )
+        )
+
+
+def test_short_wrong_language_correction():
+    calls = []
+
+    async def call(stage, *args, **kwargs):
+        calls.append(stage)
+        return {
+            "blocks": [
+                {
+                    "text": "Laporan tersebut harus diperiksa oleh petugas."
+                    if stage == "author"
+                    else "The officer must review the report.",
+                    "refs": [],
+                }
+            ]
+        }
+
+    p = SimpleNamespace(call=call, deadline=time.monotonic() + 50)
+    out = asyncio.run(
+        engine.compose(
+            p,
+            dict(
+                question="Translate the report.",
+                language="English",
+                requires_evidence=False,
+                evidence=[],
+            ),
+        )
+    )
+    assert out["blocks"][0]["text"].startswith("The officer") and len(calls) == 2
+
+
+def test_cancel_stalled_public_request(monkeypatch):
+    cancelled = []
+
+    async def stalled(*args):
+        try:
+            await asyncio.sleep(10)
+        finally:
+            cancelled.append(True)
+
+    monkeypatch.setattr(research, "discover", stalled)
+    trail = []
+    assert not asyncio.run(
+        research.research(None, "Public weather report", False, trail, 0.02)
+    )
+    assert cancelled and trail[0]["failure"] == "TIME_LIMIT"
+
+
+def test_document_formats_and_scan():
+    from reportlab.pdfgen.canvas import Canvas
+    from docx import Document
+
+    b = io.BytesIO()
+    doc = Document()
+    doc.add_paragraph("Board review")
+    doc.save(b)
+    assert "Board review" in str(asyncio.run(reader.parse("notes.docx", b.getvalue())))
+    for readable in [True, False]:
+        b = io.BytesIO()
+        c = Canvas(b)
+        if readable:
+            c.drawString(60, 500, "First page")
+        c.showPage()
+        c.save()
+        if readable:
+            assert "page 1" in str(asyncio.run(reader.parse("notes.pdf", b.getvalue())))
+        else:
+            with pytest.raises(ValueError):
+                asyncio.run(reader.parse("scan.pdf", b.getvalue()))
+
+
+def test_measures_cohorts_conflict_and_changes():
+    def p(label, n, metric="Reports", pop="North", unit="count", kind="time"):
+        return dict(
+            label=label,
+            source="REG",
+            period="Q1",
+            value=n,
+            quote=f"{label} {n}",
+            metric=metric,
+            population=pop,
+            unit=unit,
+            kind=kind,
+        )
+
+    def view(*points):
+        return contract.charts(
+            list(points), [dict(id="REG", excerpt=" ".join(m["quote"] for m in points))]
+        )
+
+    jan = p("January", 120)
+    mar = p("March", 60)
+    assert view(jan, mar)[0]["kind"] == "bar"
+    assert view(jan, mar, p("March", 64)) == []
+    changed = view(jan, p("February", 90), p("March", 150))[0]
+    assert [v["value"] for v in changed["points"]] == [120, 90, 150]
+    different = view(jan, mar, p("Q1", 15, "Decisions", "South"))
+    assert len(different) == 2 and different[1]["kind"] == "figure"
+    assert (
+        view(p("Online", 40, kind="category"), p("In person", 20, kind="category"))[0][
+            "kind"
+        ]
+        == "bar"
+    )
+    assert not view(p("Share", 128, unit="%"))
+    assert not view(p("Pasal", 16), p("Pasal", 36))
+    assert not view(dict(jan, quote="January 1200"))
+    assert not contract.charts([jan], [dict(id="REG", excerpt="January 140")])
+
+
+def test_long_reference_chain_stops_at_three():
+    prior = [dict(id=str(i), reference=str(i - 1)) for i in range(50)]
+    assert engine.context(prior, req("Why?"), "follow") == prior[-3:]
+    prior[-1]["reference"] = None
+    assert engine.context(prior, req("Why?"), "follow") == prior[-1:]

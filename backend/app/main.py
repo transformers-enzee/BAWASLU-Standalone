@@ -45,6 +45,8 @@ from .unified_ai.api import router as unified_ai_router
 from .ai4.api import router as ai4_router
 from .ai5.api import router as ai5_router
 from .ai6.api import router as ai6_router, ai6_enabled
+from .ai7.api import router as ai7_router
+from .ai7.storage import enabled as ai7_enabled
 from .dania.api import router as dania_router, dania_enabled
 from .dania.knowledge.api import router as dania_knowledge_router, knowledge_enabled
 from .officer_action_v3.api import router as officer_decision_ai_router
@@ -76,6 +78,7 @@ app.include_router(unified_ai_router)
 app.include_router(ai4_router)
 app.include_router(ai5_router)
 app.include_router(ai6_router)
+app.include_router(ai7_router)
 app.include_router(dania_router)
 app.include_router(dania_knowledge_router)
 # DANIA and Knowledge Depository routers enforce independent runtime feature flags.
@@ -310,7 +313,7 @@ def logout(user:User=Depends(current_user),db:Session=Depends(get_db)):
     db.query(SessionToken).filter(SessionToken.user_id==user.id).delete(); db.commit(); return {'ok':True}
 
 @app.get('/api/public-settings')
-def public_settings(): return {'id':'bawaslu-standalone','public_settings':{'name':'BAWASLU Intelligence','registration_enabled':True,'google_login_enabled':False,'dania_enabled':dania_enabled(),'dania_knowledge_enabled':knowledge_enabled(),'ai6_enabled':ai6_enabled()}}
+def public_settings(): return {'id':'bawaslu-standalone','public_settings':{'name':'BAWASLU Intelligence','registration_enabled':True,'google_login_enabled':False,'dania_enabled':dania_enabled(),'dania_knowledge_enabled':knowledge_enabled(),'ai6_enabled':ai6_enabled(),'ai7_enabled':ai7_enabled()}}
 
 @app.post('/api/functions/intelligence')
 def intelligence(body:FunctionIn,user:User=Depends(current_user),db:Session=Depends(get_db)):

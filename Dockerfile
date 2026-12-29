@@ -84,6 +84,11 @@ ENV BAWASLU_DANIA_ENABLED=true \
     DANIA_PRIVATE_AUTO_APPROVAL_POLICY=DEV3-DANIA-AI-FIRST-V1
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-ind && rm -rf /var/lib/apt/lists/*
 
+# AI-7 has its own release target and private schema. Never migrate at boot.
+FROM runtime AS ai7-runtime
+ENV BAWASLU_AI7_ENABLED=true
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-ind && rm -rf /var/lib/apt/lists/*
+
 # Default target remains verified for manual/fallback Docker builds.
 FROM runtime AS verified
 COPY --from=backend-qa /tmp/bawaslu-backend-qa-passed /tmp/bawaslu-backend-qa-passed

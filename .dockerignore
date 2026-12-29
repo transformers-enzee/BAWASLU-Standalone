@@ -25,3 +25,6 @@
 **/*.log
 **/.DS_Store
 **/Thumbs.db
+
+**/ai7-test-results
+**/ai6-test-results

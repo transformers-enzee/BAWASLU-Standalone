@@ -17,7 +17,7 @@
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "fc2bd8485265fb75a82b22f27fd338c9f9eab51b",
     "backend/app/ai6/verification.py": "03c5adb687ad7a0afe6e60e37a7e6bfbb001848a",
-    "backend/app/ai6/context.py": "32485688900bc8bf8ce2b3db256acd9ea316d839",
+    "backend/app/ai6/context.py": "faf2aa4584f6f9cdc17273668eefc64057de77f8",
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
     "backend/app/ai6/language.py": "6ca4e51b74727f5a15583bb00fe49590b58b145d",
     "backend/app/ai6/law_sources.py": "629b615adaea8513bb445cc2cf08398f724bae0b",
@@ -305,6 +305,7 @@
     ],
     "previous_source": "2c83e0aa382c693a38bfa723b82977be1ede2be4",
     "rollback_prior_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:bb27b2877e22edbb5be27fa74d19bd926d7a7d27edd3038e9e56126b08cdd5eb",
-    "qa_status": "PENDING_OFFLINE_REGRESSION_AND_MANUAL_STAGING"
+    "qa_status": "FIXING_TARGETED_OFFLINE_TEST_FAILURES",
+    "test_followup_exception": "Recognize explicit 'you mentioned' for owner-authorized READ public non-BAWASLU research without forcing BAWASLU into the new public WWW query. This is specific to explicit reference, preserves unrelated topic isolation."
   }
 }

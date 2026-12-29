@@ -73,7 +73,8 @@ def answer(body):
 
 
 def config():
-    return {"question": Q, "source_support_audit_required": True,
+    return {"question": Q, "recent": False,
+            "source_support_audit_required": True,
             "ai6_ai5_scope_review": True, "ai6_selection_followup": True,
             "followup_referent_names": ["FieldWatch", "PublicReport", "CaseFlow"],
             "source_verification": {"status": "MODEL_REVIEW_NO_ISSUES"},
@@ -116,6 +117,7 @@ def test_prior_answer_used_for_reference_not_fact_or_external_search():
     assert ROOT not in query
     assert "FieldWatch" not in query
     assert "PublicReport" not in query
+    assert "Bawaslu election supervision in Indonesia" not in query
 
 
 def test_quoted_prior_references_prioritized_without_promoting_unread_private():

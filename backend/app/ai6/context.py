@@ -212,6 +212,13 @@ def _matching_general_antecedent(question, prior):
             return None
         if _BAWASLU_TOPIC.search(previous):
             return latest
+        # An EXPLICIT "you mentioned" reference can safely inherit the
+        # immediate owner's READ PUBLIC topic even when it is not Bawaslu.
+        # Generic "these technologies" without the stronger reference still
+        # requires the established Bawaslu scope, preventing topic bleed.
+        if (t is latest and ANSWER_REFERENCE.search(question)
+                and _has_read_public_evidence(latest)):
+            return latest
         if not (GENERAL_REFERENCE.search(previous)
                 or FOLLOWUP.search(previous)
                 or ANSWER_REFERENCE.search(previous)
@@ -333,7 +340,13 @@ def research_query(question, prior):
     # and loses the prior citations, even though the chat stays the same.
     general = _matching_general_antecedent(question, prior)
     if general is not None:
-        focused = question.strip() + PUBLIC_FOCUS + _bounded_topic_hint(prior)
+        # Preserve explicit public references across general research topics;
+        # do not force a Bawaslu search term into an unrelated topic.
+        earlier = str(general.get("question") or "")
+        if _BAWASLU_TOPIC.search(earlier):
+            focused = question.strip() + PUBLIC_FOCUS + _bounded_topic_hint(prior)
+        else:
+            focused = question.strip()
         if safe_for_public(focused):
             return focused, general
     if not FOLLOWUP.search(question):

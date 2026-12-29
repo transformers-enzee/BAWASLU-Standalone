@@ -307,6 +307,144 @@ def _ai5_completeness_parity(answer, cfg, context, sources, web_status,
     return result
 
 
+
+def _recover_explanatory_answer(cfg, sources, context, web_status, language,
+                                key, model, base):
+    """One final SOURCE-CONSTRAINED synthesis, never a verification bypass.
+
+    A full draft may be rejected because individual cited claims were not
+    supported; dropping the entire answer to four source quotes is not a
+    satisfactory response when separate READ passages support requested
+    parts. Rebuild ONLY from exact topic-relevant READ passages, audit the
+    resulting factual claims independently, and keep partial verified prose
+    if the reviewer identifies specific removable claims.
+
+    This runs only after existing correction/rebuild attempts fail. It does
+    not touch frozen AI5 prompts, retrieval, chat ownership or legal QA04.
+    """
+    plan = evidence_guidance.supported_part_packet(cfg["question"], sources)
+    supported = [part for part in plan
+                 if part["read_support_status"] == "READ_PASSAGE_FOUND"]
+    if not supported:
+        return None
+
+    # Limit repeated source evidence; no title/URL/snippet is promoted to
+    # verified fact. All selected passages originate from READ PUBLIC sources.
+    selected = []
+    source_ids = set()
+    for part in supported[:8]:
+        clean = []
+        for item in part["read_passages_not_independent_verification"][:3]:
+            sid = item["id"]
+            excerpt = item["read_excerpt"]
+            if sid and excerpt and len(clean) < 2:
+                clean.append({"id": sid, "read_excerpt": excerpt[:1100]})
+                source_ids.add(sid)
+        if clean:
+            selected.append({"requested_part": part["requested_part"],
+                             "read_passages_not_verified": clean})
+    if not selected:
+        return None
+
+    # The model cannot cite an unrelated passage just because the wider
+    # public research returned that article. Restrict both input and audit
+    # to exactly selected authorized source IDs.
+    authorized = [
+        s for s in sources if isinstance(s, dict)
+        and s.get("id") in source_ids
+        and evidence_guidance._eligible(s)
+    ]
+    if not authorized:
+        return None
+
+    request = {
+        **context,
+        "sources": _evidence_packet(cfg, authorized),
+        "read_evidence_for_each_requested_part": selected,
+        "unsupported_question_parts": [
+            part["requested_part"] for part in plan
+            if part["read_support_status"] != "READ_PASSAGE_FOUND"
+        ],
+        "answer_revision": (
+            "FINAL EVIDENCE-FIRST EXPLANATION. Compose a substantive answer "
+            "to the latest user question, not source quotes and not a list "
+            "of verification disclaimers. Cover every supported requested "
+            "part with clear headings when appropriate, at least a useful "
+            "finding and its HOW/WHY explanation, and concrete documented "
+            "examples when the passages support them. Use short factual "
+            "sentences, each with its exact READ source citation ID. "
+            "Explain what the cited evidence implies without presenting "
+            "inference, opinions, recommendations, possible technology "
+            "benefits or hypothetical ideas as deployed facts. Make "
+            "recommendations explicitly prospective and tie them to "
+            "documented challenges where possible. Do not repeat or cite "
+            "the prior failed draft. Never invent source IDs, names, "
+            "legal rules, dates, numbers or operational capabilities. "
+            "Where a part has NO READ evidence, give a specific, brief "
+            "limitation for that part, not a blanket refusal. Respond "
+            "in the exact required language. Return the frozen schema."
+        ),
+        "prior_failed_drafts_not_evidence": True,
+        "attempt_reason": "EXPLANATORY_SOURCE_CONSTRAINED_RECOVERY",
+    }
+    try:
+        raw, generation = _generate_request(request, key, model, base)
+    except Exception:
+        # Existing mocks and provider adapters may raise on an additional
+        # generation pass. Keep the previous safe failure behavior.
+        cfg["explanatory_recovery"] = {
+            "attempted": True, "generation_status": "UNAVAILABLE",
+            "supported_parts": len(selected)}
+        return None
+    diagnostic = {"attempted": True, "generation_status": generation,
+                  "supported_parts": len(selected)}
+    if generation != "COMPLETE" or strongly_mismatched(raw, language):
+        cfg["explanatory_recovery"] = diagnostic
+        return None
+
+    candidate = presentation.remove_adjacent_exact_duplicate_prose(
+        frozen.sanitize(raw, authorized, cfg, web_status))
+    report = _positive_audit(candidate, cfg, authorized, key, model, base)
+    diagnostic["audit_status"] = report.get("status")
+    if report.get("status") == "MODEL_REVIEW_NO_ISSUES":
+        cfg["source_verification"] = {
+            **report, "brain_profile": PROFILE,
+            "explanatory_source_recovery": True,
+            "independently_model_verified": True,
+            "recovery_supported_parts": len(selected)}
+        cfg["explanatory_recovery"] = diagnostic
+        return candidate
+
+    # Only precise, independently located rejection findings can remove a
+    # claim. Never emit a pruned model draft unless the whole survivor is
+    # independently reaudited; a reviewer outage cannot authorize release.
+    pruned = None
+    if report.get("status") == "UNSUPPORTED_CLAIMS":
+        pruned = verification.prune_disputed_lines(candidate, report)
+    elif report.get("status") == "UNCITED_SPECIFIC_CLAIMS":
+        pruned = verification.prune_uncited_specific_claims(candidate)
+    if pruned:
+        survivor, removed = pruned
+        survivor = presentation.repair_after_evidence_removal(
+            survivor, original=candidate, language=language)
+        if survivor:
+            checked = _positive_audit(
+                survivor, cfg, authorized, key, model, base)
+            diagnostic["survivor_audit_status"] = checked.get("status")
+            if checked.get("status") == "MODEL_REVIEW_NO_ISSUES":
+                cfg["source_verification"] = {
+                    **checked, "status": "PARTIAL_SOURCED_ANSWER",
+                    "brain_profile": PROFILE,
+                    "explanatory_source_recovery": True,
+                    "independently_model_verified": True,
+                    "removed_cited_sections": removed,
+                    "recovery_supported_parts": len(selected)}
+                cfg["explanatory_recovery"] = diagnostic
+                return survivor
+    cfg["explanatory_recovery"] = diagnostic
+    return None
+
+
 def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=()):
     """Generate using AI5's frozen core, retaining AI6 source safety boundaries."""
     if not key:
@@ -361,6 +499,18 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         if requested_parts:
             context["read_evidence_for_requested_parts_not_verification"] = (
                 requested_parts)
+            context["explicit_requested_parts_to_answer"] = [
+                part["requested_part"] for part in requested_parts]
+            context["answer_coverage_instructions"] = (
+                "Address EACH requested part with its own meaningful "
+                "finding, mechanism or explanation and relevant citations. "
+                "For longer multi-part research, provide several useful "
+                "source-backed points for EACH part; do not collapse the "
+                "entire answer into a short overview or source quotations. "
+                "Clearly distinguish observed operational facts, assessed "
+                "limitations and recommendations. If one part lacks "
+                "readable supporting evidence, disclose only that gap "
+                "and answer every other supported part substantively.")
         if focused_evidence:
             context["read_passage_focus_not_independent_evidence"] = focused_evidence
             context["source_grounded_answer_plan"] = (
@@ -738,6 +888,20 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 "audit_status": "NOT_RUN",
                 "read_focus_count": len(focused_evidence),
             }
+
+    # Final attempt for genuine multi-part READ evidence: keep explanatory
+    # prose instead of sending users a few unrelated page quotations.
+    # Every factual statement must pass the SAME independent source audit.
+    if (not specialist_law and focused_evidence
+            and verdict.get("status") != "AUDIT_UNAVAILABLE"
+            and initial_verdict.get("status") != "AUDIT_UNAVAILABLE"):
+        explanatory = _recover_explanatory_answer(
+            cfg, sources, context, web_status, language,
+            key, model, base)
+        if explanatory is not None:
+            return _ai5_completeness_parity(
+                explanatory, cfg, context, sources, web_status,
+                key, model, base, language), "COMPLETE"
 
     # Preserve bounded reasons for failed evidence attempts. Previously the
     # last-resort status overwrote the initial and post-rewrite audit results,

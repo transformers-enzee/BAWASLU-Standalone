@@ -181,6 +181,20 @@ def focus(question, sources, *, max_sources=7, max_chars=1200):
 # neither verifies claims nor generates facts, and never uses page titles,
 # search snippets, conversational history or inaccessible pages as evidence.
 _PARTS = (
+    # Treat identifying actual tools separately from explaining their use.
+    # A source discussing "digital transformation" alone cannot prove
+    # which named technologies are actually deployed.
+    ("technologies_used",
+     re.compile(r"\b(?:what|which|name|list|identify|describe|"
+                r"apakah|apa|senaraikan|sebutkan|nyatakan|jelaskan)\b"
+                r".{0,150}\b(?:technolog\w*|tools?|systems?|platforms?|"
+                r"applications?|software|teknologi|alat|sistem|aplikasi|"
+                r"perisian|perangkat)\b|"
+                r"\b(?:technologies|technology|technologies used|"
+                r"teknologi yang digunakan|sistem apa)\b", re.I),
+     re.compile(r"\b(?:tools?|systems?|platforms?|applications?|"
+                r"software|sistem|aplikasi|perangkat|"
+                r"alat\s+(?:pengawasan|pemantauan|digital|monitoring))\b", re.I)),
     ("locations",
      re.compile(r"\b(?:where|which\s+(?:countries|cities|locations|regions)|"
                 r"countries|cities|locations|negara|kota|lokasi|wilayah|"
@@ -216,10 +230,13 @@ _PARTS = (
                 r"appointed|established|terminated|berakhir|"
                 r"berakhirnya|dibubarkan)\b", re.I)),
     ("mechanisms",
-     re.compile(r"\b(?:how|why|process|mechanisms?|steps?|"
-                r"bagaimana|mengapa|kenapa|proses|langkah|cara)\b", re.I),
-     re.compile(r"\b(?:process|procedur\w*|steps?|method\w*|because|"
+     re.compile(r"\b(?:how|why|work(?:s|ing)?|function(?:s|ing)?|process|"
+                r"mechanisms?|steps?|bagaimana|mengapa|kenapa|"
+                r"berfungsi|proses|langkah|cara)\b", re.I),
+     re.compile(r"\b(?:work(?:s|ing)?|function\w*|process|procedur\w*|"
+                r"steps?|method\w*|because|through|used\s+to|"
                 r"melalui|proses|tahapan|mekanisme|kaedah|"
+                r"berfungsi|digunakan\s+untuk|memungkinkan|"
                 r"sebab|oleh\s+itu|kerana)\b", re.I)),
     ("examples",
      re.compile(r"\b(?:examples?|cases?|contoh|kasus|kes|kejadian)\b", re.I),
@@ -230,6 +247,18 @@ _PARTS = (
                 r"tantangan|kelemahan|kekangan|cabaran|risiko)\b", re.I),
      re.compile(r"\b(?:limit\w*|challenges?|risks?|kendala|"
                 r"tantangan|kelemahan|kekangan|cabaran|risiko)\b", re.I)),
+    ("improvements",
+     re.compile(r"\b(?:improv\w*|enhanc\w*|recommend\w*|"
+                r"strengthen\w*|optimis\w*|optimiz\w*|solutions?|"
+                r"meningkatkan|peningkatan|memperbaiki|perbaikan|"
+                r"penambahbaikan|cadangan|saranan|rekomendasi|"
+                r"penguatan|pengembangan|memperkukuh)\b", re.I),
+     re.compile(r"\b(?:improv\w*|enhanc\w*|recommend\w*|"
+                r"strengthen\w*|optimis\w*|optimiz\w*|solutions?|"
+                r"pengembangan|meningkatkan|peningkatan|memperbaiki|"
+                r"perbaikan|penguatan|memperkukuh|"
+                r"penambahbaikan|rekomendasi|cadangan|saranan|"
+                r"perlu\s+dikembangkan)\b", re.I)),
     ("outcomes",
      re.compile(r"\b(?:outcomes?|results?|findings?|hasil|"
                 r"putusan|temuan|keputusan|kesan|dampak)\b", re.I),
@@ -246,8 +275,8 @@ _SCOPE_SOURCE = re.compile(
     r"Panwaslu\s+(?:LN|Luar\s+Negeri)|PPLN|KBRI|KJRI)\b", re.I)
 
 
-def requested_part_evidence(question, sources, *, max_parts=5,
-                            max_per_part=2, max_chars=700):
+def requested_part_evidence(question, sources, *, max_parts=8,
+                            max_per_part=3, max_chars=1000):
     """Bounded, source-cited READ passages organized by user-requested parts.
 
     This is not an independent citation audit or proof of completeness.
@@ -302,6 +331,49 @@ def requested_part_evidence(question, sources, *, max_parts=5,
             "candidate_passages_not_verified_claims": chosen,
         })
     return plan
+
+
+
+
+
+def unresolved_public_facets(question, sources, *, max_gaps=2):
+    """Return only explicit missing parts of multi-part public research.
+
+    This is a retrieval hint, not source verification. Do not search again
+    for a broad single-part question, nor turn a metadata/title match into
+    a READ source. Generic across topics, languages and named institutions.
+    """
+    plan = requested_part_evidence(question, sources)
+    if len(plan) < 3 or not sources:
+        return []
+    return [
+        "Find official or primary publicly readable details about "
+        + row["requested_part"].replace("_", " ")
+        + " relevant to: " + str(question or "")[:230]
+        for row in plan if row["evidence_status"] == "NO_MATCHING_READ_PASSAGE"
+    ][:max_gaps]
+
+
+def supported_part_packet(question, sources, *, max_parts=8):
+    """Compact source-to-question map for a final model answer repair.
+
+    Every entry is a verbatim passage selected from an eligible READ PUBLIC
+    source; no source title, search snippet, prior answer or made-up claim
+    can become a supporting passage. The audit remains mandatory.
+    """
+    plan = requested_part_evidence(question, sources, max_parts=max_parts)
+    parts = []
+    for item in plan:
+        excerpts = item.get("candidate_passages_not_verified_claims") or []
+        parts.append({
+            "requested_part": item["requested_part"],
+            "read_support_status": item["evidence_status"],
+            "read_passages_not_independent_verification": [
+                {"id": row["id"], "read_excerpt": row["read_excerpt"]}
+                for row in excerpts[:3]
+            ],
+        })
+    return parts
 
 
 def source_grounded_repair_plan(question, sources, audit=None, *, parts=None):
@@ -394,7 +466,7 @@ def answer_plan(question, focus_rows):
             "original source identifiers.",
         ],
         "source_ids_eligible_for_focus": [row["id"] for row in focus_rows],
-        "suggested_cited_claim_lines": "6 to 12, adjusted to the question",
+        "suggested_cited_claim_lines": "Use 2-4 evidence-backed explanatory points per supported requested part for complex questions; adapt to the source depth, not a fixed length.",
     }
 
 

@@ -1,6 +1,7 @@
 """AI6 public research boundary, reusing the AI5 read-only WWW engine."""
 from typing import Callable, Optional
 from .quality import country_coverage, gaps_to_research, is_legal_request, primary_legal_evidence
+from . import evidence_guidance
 
 
 def collect_public(
@@ -64,6 +65,13 @@ def collect_public(
     # evidence, make one bounded public-only recovery attempt. We never count
     # discovered snippets or inaccessible URLs as verified research.
     gaps = gaps_to_research(query, eligible)
+    # Multi-part nonlegal research needs source evidence for EACH requested
+    # answer component. The old rescue only handled geography/statutes.
+    # Keep a single bounded public-source gap call and the existing READ
+    # eligibility/SSRF boundary; never change shared AI5 WWW research.
+    if eligible and len(gaps) < 4 and not is_legal_request(query):
+        gaps = (gaps + evidence_guidance.unresolved_public_facets(
+            query, eligible, max_gaps=4 - len(gaps)))[:4]
     recovery_status = "NOT_NEEDED" if not gaps else "NOT_CONFIGURED"
     # Offline/injected providers must never implicitly invoke real web tools.
     # Production uses the default provider and can do a bounded gap rescue.

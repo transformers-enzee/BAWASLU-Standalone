@@ -417,10 +417,11 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
                 "sistem atau keputusan kes. Butiran lain belum disahkan.")
     else:
         title = "Direct evidence from readable public sources"
-        lead = ("**Partial answer:** The full research draft did not pass "
-                "independent claim-to-source review. These are brief verbatim "
-                "passages actually read from public sources, in their "
-                "original languages—not independently verified conclusions.")
+        lead = ("**Partial answer:** Some requested details remain unsupported "
+                "by the currently readable public evidence. Below are direct "
+                "source excerpts in their original languages, not independently "
+                "verified conclusions. These excerpts are not a substitute "
+                "for a complete explanation of the requested topics.")
         last = ("These excerpts alone do not establish effectiveness, "
                 "legal findings, or other uncited details. The remaining "
                 "claims have not been established by this audit.")

@@ -12,10 +12,10 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "9170e0edb3cc47214a095b5ca5a26c253764ca2d",
+    "backend/app/ai6/ai5_replica.py": "5eb677c1eeacecfd1827b7c4e83f9a7a9656841a",
     "backend/app/ai6/chat.py": "05212844eee196902697e5c0405ce418686183be",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
-    "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
+    "backend/app/ai6/research.py": "fc2bd8485265fb75a82b22f27fd338c9f9eab51b",
     "backend/app/ai6/verification.py": "03c5adb687ad7a0afe6e60e37a7e6bfbb001848a",
     "backend/app/ai6/context.py": "32485688900bc8bf8ce2b3db256acd9ea316d839",
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
@@ -25,13 +25,13 @@
     "backend/app/ai6/procedure.py": "561a42cd5d00aaaf0107406bb80232035df95618",
     "backend/app/ai6/plenary_recovery.py": "d90ebf73d053558647341996929846b6d67aa3e8",
     "backend/app/ai6/legal.py": "d88db70449973e8bf0923debfc8946f9c17f5f91",
-    "backend/app/ai6/recovery.py": "5684295cb892eb909876c6db9268f5e4a5c265cc",
+    "backend/app/ai6/recovery.py": "3b9984180c74d882909558dbc16ea3bfa015717b",
     "backend/app/ai5/engine.py": "08dfc3ff9ee0fce7aecaa114963aa0062c6eb12d",
     "backend/app/ai5/web.py": "50117b4e9a514e1b727752636564dbb3882ed572",
     "backend/app/ai5/api.py": "20869f27c5c922c14149c735e9da7dd1cbb68c6d",
     "backend/app/ai6/qa04_full_process.py": "4a6ddb8da3e7c629e2068d6a46ddb6734652e1eb",
     "backend/app/ai6/case_evidence.py": "1269905fcc6a829af13d280291ab5ed907f16951",
-    "backend/app/ai6/evidence_guidance.py": "1d8c6dc1695135c40f24fbfc0da784ff3bf8bd25",
+    "backend/app/ai6/evidence_guidance.py": "37f15d9653ac8869b74ade47751d5e46ccb6c35b",
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "8ddb76db6c04e492159a35738dca45d369a26539",
     ".github/workflows/ai6-qa03-no-deploy.yml": "09a95098facc8aff8b988e6c58f6c72454741526",
@@ -252,5 +252,29 @@
     "previous_staging_source_sha": "8a7fc1565eb8ed0839f734e237d36ee0a15f5072",
     "previous_immutable_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:7ff5bc799b10ae07c95cbd5f3aa6458597e9aada419b6431d459ed31d3f32d33",
     "regression_state": "PENDING"
+  },
+  "qa_only_refinement_2026_12_29_phase44": {
+    "status": "QA_ONLY_NOT_PUBLISHED",
+    "description": "General AI6 answer completeness: generic multi-part facets, bounded WWW gap search, source-grounded explanatory final repair with independent audit; better non-jargon fallback",
+    "approved_scope": "User explicitly requested AI6 answer-quality fix first, not Adaptive AI. No Docker or Render approval.",
+    "protected_invariants": [
+      "AI5 unchanged",
+      "DANIA AI unchanged",
+      "Frozen AI5 snapshot/schema unchanged",
+      "Only PUBLIC READ sources eligible",
+      "No bypass of independent citation audit",
+      "Existing legal QA04 specialist unchanged",
+      "No direct Docker publication or Render deployment"
+    ],
+    "changed_components": [
+      "AI6 evidence_guidance",
+      "AI6 research",
+      "AI6 AI5 replica synthesis recovery",
+      "AI6 non-jargon final source excerpt fallback",
+      "AI6 targeted QA"
+    ],
+    "rollback_source_sha": "9da786f0d1ecb3bd67c7f7d7e9916d25f5635f35",
+    "previous_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:7dae19aa80a10466741b066633865e4fbf5f9c99660d6cb3ebd6c2a8453a6cf4",
+    "qa_status": "PENDING_AUTOMATED_AND_LIVE_RETEST"
   }
 }

@@ -243,7 +243,7 @@ def test_the_preflight_pins_the_frozen_pair_and_one_request():
     assert route.preflight()["problems"] == []
     plan = canary()._prepare(KEY, dataset())["plan"]
     assert plan["contract"] == "LAYER1_20261225_COMPACT_5"
-    assert plan["prompt_version"] == "LAYER1_PROMPT_20261225_9"
+    assert plan["prompt_version"] == "LAYER1_PROMPT_20261225_10"
     assert plan["context_contract"] == "PHASE1_CONTEXT_20261225_C4"
     assert plan["resolver"] == "BAWASLU_GEO_RESOLVER_20261225_1"
     assert plan["anchor_vocabulary"] == "C4_EVENT_ANCHOR_20261225_1"

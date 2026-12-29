@@ -24,13 +24,13 @@ CALIBRATION_ID = "C4_INDEPENDENT_CALIBRATION_20261228_1"
 EXPECTED = {
     "contract": "LAYER1_20261225_COMPACT_5",
     "wire_contract": "PHASE1_CONTEXT_20261225_C4",
-    "prompt_version": "LAYER1_PROMPT_20261225_9",
+    "prompt_version": "LAYER1_PROMPT_20261225_10",
     "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
     "aliases": "BAWASLU_GEO_ALIASES_20261225_1",
     "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
     "anchor_checks": "C4_ANCHOR_CHECKS_20261228_4",
     "date_checks": "C4_DATE_CHECKS_20261228_2",
-    "geo_checks": "C4_GEO_CHECKS_20261228_2",
+    "geo_checks": "C4_GEO_CHECKS_20261228_3",
 }
 
 # The six coverage axes this round has to exercise, so the selection is checked against the

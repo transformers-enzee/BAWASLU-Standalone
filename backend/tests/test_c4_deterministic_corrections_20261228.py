@@ -284,7 +284,7 @@ def test_a_location_in_a_quote_without_the_province_name_is_kept():
 
 def test_the_corrected_contracts_are_versioned_and_recorded():
     assert c4.ANCHOR_CHECKS_VERSION == "C4_ANCHOR_CHECKS_20261228_4"
-    assert c4.GEO_CHECKS_VERSION == "C4_GEO_CHECKS_20261228_2"
+    assert c4.GEO_CHECKS_VERSION == "C4_GEO_CHECKS_20261228_3"
     assert comparison.COMPARISON_VERSION == "C4_COMPARISON_20261228_3"
     assert derivation.DERIVATION_VERSION == "C4_SCREENING_DERIVATION_20261228_1"
     assert c4.identifiers()["anchor_checks"] == c4.ANCHOR_CHECKS_VERSION
@@ -293,7 +293,7 @@ def test_the_corrected_contracts_are_versioned_and_recorded():
 
 def test_the_prompt_wire_schema_and_reference_vocabulary_are_unchanged():
     identifiers = c4.identifiers()
-    assert identifiers["prompt_version"] == "LAYER1_PROMPT_20261225_9"
+    assert identifiers["prompt_version"] == "LAYER1_PROMPT_20261225_10"
     assert identifiers["wire_contract"] == "PHASE1_CONTEXT_20261225_C4"
     assert identifiers["contract"] == "LAYER1_20261225_COMPACT_5"
     assert identifiers["anchor_vocabulary"] == "C4_EVENT_ANCHOR_20261225_1"

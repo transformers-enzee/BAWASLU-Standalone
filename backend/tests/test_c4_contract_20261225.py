@@ -80,7 +80,7 @@ def test_the_loaded_execution_pair_is_c4():
     assert report["problems"] == []
     loaded = report["loaded"]
     assert loaded["contract"] == "LAYER1_20261225_COMPACT_5"
-    assert loaded["prompt_version"] == "LAYER1_PROMPT_20261225_9"
+    assert loaded["prompt_version"] == "LAYER1_PROMPT_20261225_10"
     assert loaded["wire_contract"] == "PHASE1_CONTEXT_20261225_C4"
     assert loaded["resolver"] == "BAWASLU_GEO_RESOLVER_20261225_1"
     assert loaded["anchor_vocabulary"] == "C4_EVENT_ANCHOR_20261225_1"

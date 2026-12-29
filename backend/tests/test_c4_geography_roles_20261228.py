@@ -32,7 +32,7 @@ FROZEN_V5_079 = Path("/data/uploads/v5-review/v5_frozen_V5-079.json")
 
 SUMMARY = {"summary_en": "Synthetic fixture summary.",
            "summary_id": "Ringkasan fixture sintetis."}
-GEO_VERSION = "C4_GEO_CHECKS_20261228_2"
+GEO_VERSION = "C4_GEO_CHECKS_20261228_3"
 
 
 def load(path):
@@ -298,19 +298,19 @@ def test_the_frozen_reference_roles_raise_no_finding():
 def test_the_geo_checks_are_their_own_version():
     assert c4.GEO_CHECKS_VERSION == GEO_VERSION
     assert c4.identifiers()["geo_checks"] == GEO_VERSION
-    assert c4.identifiers()["prompt_version"] == "LAYER1_PROMPT_20261225_9"
+    assert c4.identifiers()["prompt_version"] == "LAYER1_PROMPT_20261225_10"
     assert c4l.EXPECTED_GEO_CHECKS == GEO_VERSION
     identity = testset.cache_identity()
     assert identity["geo_checks"] == GEO_VERSION
     assert identity["date_checks"] == c4.DATE_CHECKS_VERSION
-    assert identity["prompt_version"] == "LAYER1_PROMPT_20261225_9"
+    assert identity["prompt_version"] == "LAYER1_PROMPT_20261225_10"
 
 
 def test_the_preflight_reports_the_new_versions_and_the_geo_note():
     report = c4l.preflight()
     assert report["problems"] == []
     assert report["loaded"]["geo_checks"] == GEO_VERSION
-    assert report["loaded"]["prompt_version"] == "LAYER1_PROMPT_20261225_9"
+    assert report["loaded"]["prompt_version"] == "LAYER1_PROMPT_20261225_10"
     assert report["loaded"]["prompt_has_geo_note"] is True
     assert testset.preflight()["problems"] == []
 

@@ -1,0 +1,791 @@
+{
+  "fixture_version": "C4_DATELINE_FIXTURES_20261228_1",
+  "evidence_status": "SYNTHETIC_FIXTURE_NOT_ACCURACY_EVIDENCE",
+  "contract": "PHASE1_CONTEXT_20261225_C4",
+  "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
+  "geo_checks": "C4_GEO_CHECKS_20261228_3",
+  "note": "Sixteen hand-written Indonesian electoral posts with hand-written C4 location rows, run through the frozen C4 validator, the frozen resolver and the warning-only geographic checks C4_GEO_CHECKS_20261228_3. No provider is called. Every quote is a verbatim part of its own post. A pass says the checks report what they are meant to report and that no role, province or bucket is changed - nothing about model accuracy. DL-09 carries the two variants of one scenario (the dateline role correct and incorrect); DL-15 is the institutional-office control required by the publisher-tie rule.",
+  "cases": [
+    {
+      "key": "DL-01",
+      "scenario": "Bare uppercase news dateline with no publisher evidence",
+      "kind": "DETERMINISTIC",
+      "post": "JAKARTA \u2013 Sidang dugaan pelanggaran kampanye digelar pekan lalu. Majelis hakim menunda putusan.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "PUBLISHER",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "PUBLISHER"
+        },
+        "geo_codes": [
+          "DATELINE_AS_PUBLISHER"
+        ],
+        "dateline": {
+          "mention": "JAKARTA",
+          "dateline_form": "EN_DASH",
+          "dateline_scope": "POST"
+        },
+        "geography": {
+          "provinces": [
+            "31"
+          ],
+          "event": [],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-02",
+      "scenario": "Dateline followed by unrelated biographical geography",
+      "kind": "SEMANTIC",
+      "post": "JAKARTA \u2013 Seorang pejabat negara divonis penjara. Ia lahir di Putussibau, Kalimantan Barat, dan bersekolah di Pontianak.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "PUBLISHER",
+            "province": ""
+          },
+          {
+            "mention": "Putussibau",
+            "quote": "Ia lahir di Putussibau",
+            "role": "MENTION_ONLY",
+            "province": ""
+          },
+          {
+            "mention": "Pontianak",
+            "quote": "bersekolah di Pontianak",
+            "role": "MENTION_ONLY",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "PUBLISHER",
+          "Putussibau": "MENTION_ONLY",
+          "Pontianak": "MENTION_ONLY"
+        },
+        "geo_codes": [
+          "DATELINE_AS_PUBLISHER"
+        ],
+        "dateline": {
+          "mention": "JAKARTA",
+          "dateline_form": "EN_DASH",
+          "dateline_scope": "POST"
+        },
+        "geography": {
+          "provinces": [
+            "31",
+            "61"
+          ],
+          "event": [],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-03",
+      "scenario": "Explicit publisher headquarters and address (positive control)",
+      "kind": "DETERMINISTIC",
+      "post": "Kantor redaksi kami berada di Jalan Wahid Hasyim, Jakarta Pusat. Dugaan pelanggaran kampanye dilaporkan ke Bawaslu Kota Bandung.",
+      "context": {
+        "locations": [
+          {
+            "mention": "Jakarta Pusat",
+            "quote": "Kantor redaksi kami berada di Jalan Wahid Hasyim, Jakarta Pusat",
+            "role": "PUBLISHER",
+            "province": ""
+          },
+          {
+            "mention": "Kota Bandung",
+            "quote": "dilaporkan ke Bawaslu Kota Bandung",
+            "role": "ACTIVITY_LOCATION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "Jakarta Pusat": "PUBLISHER",
+          "Kota Bandung": "ACTIVITY_LOCATION"
+        },
+        "geo_codes": [],
+        "dateline": {},
+        "geography": {
+          "provinces": [
+            "31",
+            "32"
+          ],
+          "event": [],
+          "affected": [],
+          "activity": [
+            "32"
+          ],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-04",
+      "scenario": "Publisher or account base stated in the post text (positive control)",
+      "kind": "DETERMINISTIC",
+      "post": "Akun @wartajakarta yang berbasis di Bandung melaporkan dugaan pelanggaran kampanye di Kota Surakarta.",
+      "context": {
+        "locations": [
+          {
+            "mention": "Bandung",
+            "quote": "Akun @wartajakarta yang berbasis di Bandung",
+            "role": "PUBLISHER",
+            "province": ""
+          },
+          {
+            "mention": "Kota Surakarta",
+            "quote": "pelanggaran kampanye di Kota Surakarta",
+            "role": "INCIDENT_LOCATION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "Bandung": "PUBLISHER",
+          "Kota Surakarta": "INCIDENT_LOCATION"
+        },
+        "geo_codes": [],
+        "dateline": {},
+        "geography": {
+          "provinces": [
+            "32",
+            "33"
+          ],
+          "event": [
+            "33"
+          ],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-05",
+      "scenario": "Reporting location different from the publisher location",
+      "kind": "SEMANTIC",
+      "post": "JAKARTA \u2013 Laporan ini disusun dari Jakarta. Kantor redaksi kami di Surabaya. Dugaan politik uang terjadi di Kota Malang.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "PUBLISHER",
+            "province": ""
+          },
+          {
+            "mention": "Surabaya",
+            "quote": "Kantor redaksi kami di Surabaya",
+            "role": "PUBLISHER",
+            "province": ""
+          },
+          {
+            "mention": "Kota Malang",
+            "quote": "politik uang terjadi di Kota Malang",
+            "role": "INCIDENT_LOCATION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "PUBLISHER",
+          "Surabaya": "PUBLISHER",
+          "Kota Malang": "INCIDENT_LOCATION"
+        },
+        "geo_codes": [
+          "DATELINE_AS_PUBLISHER"
+        ],
+        "dateline": {
+          "mention": "JAKARTA",
+          "dateline_form": "EN_DASH",
+          "dateline_scope": "POST"
+        },
+        "geography": {
+          "provinces": [
+            "31",
+            "35"
+          ],
+          "event": [
+            "35"
+          ],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-06",
+      "scenario": "Explicit incident venue (role control: the incident role survives)",
+      "kind": "DETERMINISTIC",
+      "post": "JAKARTA \u2013 Massa menyerbu kantor Bawaslu Kota Makassar dan peristiwa itu terjadi pada 4 Maret 2024.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "MENTION_ONLY",
+            "province": ""
+          },
+          {
+            "mention": "Kota Makassar",
+            "quote": "kantor Bawaslu Kota Makassar",
+            "role": "INCIDENT_LOCATION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "MENTION_ONLY",
+          "Kota Makassar": "INCIDENT_LOCATION"
+        },
+        "geo_codes": [],
+        "dateline": {},
+        "geography": {
+          "provinces": [
+            "31",
+            "73"
+          ],
+          "event": [
+            "73"
+          ],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-07",
+      "scenario": "Explicit hearing venue (role control: the activity role survives)",
+      "kind": "DETERMINISTIC",
+      "post": "JAKARTA \u2013 Sidang lanjutan digelar di Pengadilan Negeri Jakarta Pusat.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "MENTION_ONLY",
+            "province": ""
+          },
+          {
+            "mention": "Pengadilan Negeri Jakarta Pusat",
+            "quote": "Sidang lanjutan digelar di Pengadilan Negeri Jakarta Pusat",
+            "role": "ACTIVITY_LOCATION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "MENTION_ONLY",
+          "Pengadilan Negeri Jakarta Pusat": "ACTIVITY_LOCATION"
+        },
+        "geo_codes": [],
+        "dateline": {},
+        "geography": {
+          "provinces": [
+            "31"
+          ],
+          "event": [],
+          "affected": [],
+          "activity": [
+            "31"
+          ],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-08",
+      "scenario": "Institutional jurisdiction (role control)",
+      "kind": "DETERMINISTIC",
+      "post": "JAKARTA \u2013 Bawaslu Provinsi Jawa Timur menindaklanjuti laporan dugaan pelanggaran kampanye.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "MENTION_ONLY",
+            "province": ""
+          },
+          {
+            "mention": "Bawaslu Provinsi Jawa Timur",
+            "quote": "Bawaslu Provinsi Jawa Timur menindaklanjuti",
+            "role": "INSTITUTIONAL_JURISDICTION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "MENTION_ONLY",
+          "Bawaslu Provinsi Jawa Timur": "INSTITUTIONAL_JURISDICTION"
+        },
+        "geo_codes": [],
+        "dateline": {},
+        "geography": {
+          "provinces": [
+            "31",
+            "35"
+          ],
+          "event": [],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": [
+            "35"
+          ]
+        }
+      }
+    },
+    {
+      "key": "DL-09",
+      "scenario": "Dateline and incident in the same city, dateline reported as MENTION_ONLY",
+      "kind": "SEMANTIC",
+      "post": "JAKARTA \u2013 Dugaan politik uang terjadi di Kecamatan Tebet, Jakarta Selatan, pada 3 Maret 2024.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "MENTION_ONLY",
+            "province": ""
+          },
+          {
+            "mention": "Kecamatan Tebet",
+            "quote": "politik uang terjadi di Kecamatan Tebet",
+            "role": "INCIDENT_LOCATION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "MENTION_ONLY",
+          "Kecamatan Tebet": "INCIDENT_LOCATION"
+        },
+        "geo_codes": [],
+        "dateline": {},
+        "geography": {
+          "provinces": [
+            "31"
+          ],
+          "event": [
+            "31"
+          ],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-09B",
+      "scenario": "Dateline and incident in the same city, dateline reported as PUBLISHER (variant of DL-09)",
+      "kind": "SEMANTIC",
+      "post": "JAKARTA \u2013 Dugaan politik uang terjadi di Kecamatan Tebet, Jakarta Selatan, pada 3 Maret 2024.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "PUBLISHER",
+            "province": ""
+          },
+          {
+            "mention": "Kecamatan Tebet",
+            "quote": "politik uang terjadi di Kecamatan Tebet",
+            "role": "INCIDENT_LOCATION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "PUBLISHER",
+          "Kecamatan Tebet": "INCIDENT_LOCATION"
+        },
+        "geo_codes": [
+          "DATELINE_AS_PUBLISHER"
+        ],
+        "dateline": {
+          "mention": "JAKARTA",
+          "dateline_form": "EN_DASH",
+          "dateline_scope": "POST"
+        },
+        "same_geography_as": "DL-09",
+        "geography": {
+          "provinces": [
+            "31"
+          ],
+          "event": [
+            "31"
+          ],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-10",
+      "scenario": "Multiple cities carrying different roles",
+      "kind": "SEMANTIC",
+      "post": "SURABAYA \u2013 Bawaslu Kota Semarang mencatat dugaan pelanggaran kampanye di Kecamatan Gajahmungkur.",
+      "context": {
+        "locations": [
+          {
+            "mention": "SURABAYA",
+            "quote": "SURABAYA",
+            "role": "PUBLISHER",
+            "province": ""
+          },
+          {
+            "mention": "Bawaslu Kota Semarang",
+            "quote": "Bawaslu Kota Semarang mencatat",
+            "role": "INSTITUTIONAL_JURISDICTION",
+            "province": ""
+          },
+          {
+            "mention": "Kecamatan Gajahmungkur",
+            "quote": "pelanggaran kampanye di Kecamatan Gajahmungkur",
+            "role": "INCIDENT_LOCATION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "SURABAYA": "PUBLISHER",
+          "Bawaslu Kota Semarang": "INSTITUTIONAL_JURISDICTION",
+          "Kecamatan Gajahmungkur": "INCIDENT_LOCATION"
+        },
+        "geo_codes": [
+          "DATELINE_AS_PUBLISHER"
+        ],
+        "dateline": {
+          "mention": "SURABAYA",
+          "dateline_form": "EN_DASH",
+          "dateline_scope": "POST"
+        },
+        "geography": {
+          "provinces": [
+            "33",
+            "35"
+          ],
+          "event": [
+            "33"
+          ],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": [
+            "33"
+          ]
+        }
+      }
+    },
+    {
+      "key": "DL-11",
+      "scenario": "Quoted or syndicated news content",
+      "kind": "SEMANTIC",
+      "post": "Dikutip dari Warta Nusantara: JAKARTA \u2013 Dugaan pelanggaran kampanye dilaporkan ke Bawaslu Kota Depok.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "PUBLISHER",
+            "province": ""
+          },
+          {
+            "mention": "Kota Depok",
+            "quote": "dilaporkan ke Bawaslu Kota Depok",
+            "role": "ACTIVITY_LOCATION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "PUBLISHER",
+          "Kota Depok": "ACTIVITY_LOCATION"
+        },
+        "geo_codes": [
+          "DATELINE_AS_PUBLISHER"
+        ],
+        "dateline": {
+          "mention": "JAKARTA",
+          "dateline_form": "EN_DASH",
+          "dateline_scope": "SYNDICATED"
+        },
+        "geography": {
+          "provinces": [
+            "31",
+            "32"
+          ],
+          "event": [],
+          "affected": [],
+          "activity": [
+            "32"
+          ],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-12",
+      "scenario": "Ambiguous or insufficient geographic evidence",
+      "kind": "SEMANTIC",
+      "post": "JAKARTA. Kasus itu masih ditelusuri.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "PUBLISHER",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "PUBLISHER"
+        },
+        "geo_codes": [
+          "DATELINE_AS_PUBLISHER"
+        ],
+        "dateline": {
+          "mention": "JAKARTA",
+          "dateline_form": "DOT",
+          "dateline_scope": "POST"
+        },
+        "geography": {
+          "provinces": [
+            "31"
+          ],
+          "event": [],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-13",
+      "scenario": "A stated account base with no dateline (negative control)",
+      "kind": "DETERMINISTIC",
+      "post": "Akun @wartajakarta yang berbasis di Jakarta melaporkan dugaan pelanggaran kampanye di Kota Surakarta.",
+      "context": {
+        "locations": [
+          {
+            "mention": "Jakarta",
+            "quote": "Akun @wartajakarta yang berbasis di Jakarta",
+            "role": "PUBLISHER",
+            "province": ""
+          },
+          {
+            "mention": "Kota Surakarta",
+            "quote": "pelanggaran kampanye di Kota Surakarta",
+            "role": "INCIDENT_LOCATION",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "Jakarta": "PUBLISHER",
+          "Kota Surakarta": "INCIDENT_LOCATION"
+        },
+        "geo_codes": [],
+        "dateline": {},
+        "geography": {
+          "provinces": [
+            "31",
+            "33"
+          ],
+          "event": [
+            "33"
+          ],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-14",
+      "scenario": "Dateline whose sentence contains a generic publisher word (negative control for the old word list)",
+      "kind": "SEMANTIC",
+      "post": "JAKARTA \u2013 Kasus itu dilaporkan media massa secara luas. Sidang berlangsung pekan lalu.",
+      "context": {
+        "locations": [
+          {
+            "mention": "JAKARTA",
+            "quote": "JAKARTA",
+            "role": "PUBLISHER",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "JAKARTA": "PUBLISHER"
+        },
+        "geo_codes": [
+          "DATELINE_AS_PUBLISHER"
+        ],
+        "dateline": {
+          "mention": "JAKARTA",
+          "dateline_form": "EN_DASH",
+          "dateline_scope": "POST"
+        },
+        "geography": {
+          "provinces": [
+            "31"
+          ],
+          "event": [],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    },
+    {
+      "key": "DL-15",
+      "scenario": "An institution's own office is not a publisher tie",
+      "kind": "SEMANTIC",
+      "post": "Bawaslu Kota Bandung membuka posko di Kantor Bawaslu Kota Bandung.",
+      "context": {
+        "locations": [
+          {
+            "mention": "Kota Bandung",
+            "quote": "Kantor Bawaslu Kota Bandung",
+            "role": "PUBLISHER",
+            "province": ""
+          }
+        ],
+        "activities": [],
+        "dates": [],
+        "event_anchor": null,
+        "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+        "anchor_note": "fixture: geography only"
+      },
+      "expect": {
+        "roles": {
+          "Kota Bandung": "PUBLISHER"
+        },
+        "geo_codes": [
+          "ROLE_UNSUPPORTED"
+        ],
+        "dateline": {},
+        "geography": {
+          "provinces": [
+            "32"
+          ],
+          "event": [],
+          "affected": [],
+          "activity": [],
+          "jurisdiction": []
+        }
+      }
+    }
+  ]
+}

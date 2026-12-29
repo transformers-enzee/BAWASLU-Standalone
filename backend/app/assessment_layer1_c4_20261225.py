@@ -12,10 +12,11 @@ The versions a run records and caches under are fixed and named:
 
     wire contract   PHASE1_CONTEXT_20261225_C4
     contract        LAYER1_20261225_COMPACT_5
-    prompt          LAYER1_PROMPT_20261225_9
+    prompt          LAYER1_PROMPT_20261225_10
     resolver        BAWASLU_GEO_RESOLVER_20261225_1
     anchor classes  C4_EVENT_ANCHOR_20261225_1
-    date checks     C4_DATE_CHECKS_20261228_1
+    date checks     C4_DATE_CHECKS_20261228_2
+    geo checks      C4_GEO_CHECKS_20261228_3
 
 :func:`preflight` reads back the objects a request would actually use - the schema's
 contract enum and anchor vocabulary, the assembled prompt and the resolver version - and
@@ -55,13 +56,13 @@ CONTRACT = COMPACT_CONTRACT
 WIRE = WIRE_CONTRACT
 
 EXPECTED_CONTRACT = "LAYER1_20261225_COMPACT_5"
-EXPECTED_PROMPT = "LAYER1_PROMPT_20261225_9"
+EXPECTED_PROMPT = "LAYER1_PROMPT_20261225_10"
 EXPECTED_WIRE = "PHASE1_CONTEXT_20261225_C4"
 EXPECTED_RESOLVER = "BAWASLU_GEO_RESOLVER_20261225_1"
 EXPECTED_ANCHOR_VOCABULARY = "C4_EVENT_ANCHOR_20261225_1"
 EXPECTED_ANCHOR_CHECKS = "C4_ANCHOR_CHECKS_20261228_4"
 EXPECTED_DATE_CHECKS = "C4_DATE_CHECKS_20261228_2"
-EXPECTED_GEO_CHECKS = "C4_GEO_CHECKS_20261228_2"
+EXPECTED_GEO_CHECKS = "C4_GEO_CHECKS_20261228_3"
 
 # The compact system prompt names ``incident_date``, which C4 replaces with a typed
 # ``dates`` list and a typed anchor. The wording is swapped rather than duplicated so the

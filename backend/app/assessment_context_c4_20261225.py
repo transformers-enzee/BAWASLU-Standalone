@@ -5,7 +5,7 @@ is wired into a frozen contract: a run has to select this pair explicitly.
 
     wire contract   PHASE1_CONTEXT_20261225_C4
     contract        LAYER1_20261225_COMPACT_5
-    prompt          LAYER1_PROMPT_20261225_9
+    prompt          LAYER1_PROMPT_20261225_10
     resolver        BAWASLU_GEO_RESOLVER_20261225_1   (unchanged from C3)
 
 What C4 changes, and only this:
@@ -58,6 +58,12 @@ What C4 changes, and only this:
   cues, and two nested mentions carrying different roles. **No check changes a role.** The
   answer's role is kept as ``role_raw`` beside the validated ``role``, every finding is a WARN,
   and nothing is invented, demoted or suppressed on a keyword.
+* **Publisher evidence is a relation, not a word.** ``PUBLISHER`` is guarded by
+  ``publisher_tie`` instead of a vocabulary list: an office or base statement has to connect the
+  place to the publisher or the account, read inside the mention's own clause. A publication
+  dateline (``JAKARTA - ...``, anywhere in the post, not only the first line) with no such tie
+  is reported as ``DATELINE_AS_PUBLISHER`` - a WARN, never a demotion. The dateline the model
+  called ``PUBLISHER`` therefore keeps its role and its comparison result.
 
 The six roles, the registry-derived provinces, the Kabupaten/Kota resolution, multi-province
 preservation, affected-versus-incident buckets, explicit versus registry-derived attribution
@@ -89,7 +95,7 @@ from .incident_context_v13 import ACTIVITY_TYPES
 
 WIRE_CONTRACT = "PHASE1_CONTEXT_20261225_C4"
 COMPACT_CONTRACT = "LAYER1_20261225_COMPACT_5"
-PROMPT_VERSION = "LAYER1_PROMPT_20261225_9"
+PROMPT_VERSION = "LAYER1_PROMPT_20261225_10"
 CONTEXT_CONTRACT = WIRE_CONTRACT
 ANCHOR_VOCABULARY = "C4_EVENT_ANCHOR_20261225_1"
 # The deterministic anchor checks are versioned apart from the vocabulary: a cue or negation
@@ -103,7 +109,7 @@ DATE_CHECKS_VERSION = "C4_DATE_CHECKS_20261228_2"
 # The geographic evidence checks are versioned the same way and for the same reason: they
 # change what a run reports about a role, never the role itself, so a run made before them
 # keeps its own version and its own recorded findings.
-GEO_CHECKS_VERSION = "C4_GEO_CHECKS_20261228_2"
+GEO_CHECKS_VERSION = "C4_GEO_CHECKS_20261228_3"
 
 # --- the anchor vocabulary ------------------------------------------------------------
 
@@ -247,9 +253,36 @@ ROLE_EVIDENCE_CUES = {
                           "kampanye"),
     "INSTITUTIONAL_JURISDICTION": ("bawaslu", "kpu", "kantor", "mahkamah", "pengadilan",
                                    "provinsi", "kabupaten", "kota"),
-    "PUBLISHER": ("akun", "berbasis", "penerbit", "media", "unggahan", "instagram", "tiktok",
-                  "youtube", "facebook", "twitter", "@"),
 }
+
+# Publisher evidence is a relation, not a vocabulary. The cue list above deliberately has no
+# PUBLISHER entry: "media", "redaksi" or "kantor" beside a place name is not a publisher tie,
+# and a word list cannot tell a newsroom address from an institution's own office. What counts
+# is a statement that connects the place to the publisher, the reporting organisation or the
+# account itself.
+PUBLISHER_OFFICE_PHRASES = ("kantor redaksi", "kantor pusat", "kantor perwakilan", "kantor kami",
+                            "redaksi kami", "sekretariat redaksi")
+# A bare "redaksi", "newsroom" or "headquarters" counts only when a locative verb follows, so an
+# outlet name that merely contains the word is not read as a stated location.
+PUBLISHER_QUALIFIED_OFFICES = ("redaksi", "newsroom", "editorial office", "head office",
+                               "headquarters")
+PUBLISHER_BASE_VERBS = ("berbasis", "berkedudukan", "bermarkas", "beralamat", "berkantor",
+                        "berpusat")
+PUBLISHER_LOCATIVE_VERBS = ("berada", "beralamat", "berkantor", "berpusat", "terletak",
+                            "bermarkas")
+# How many words may sit between the tie and the place it is tied to: an address needs a few
+# ("berada di Jalan Wahid Hasyim, Jakarta Pusat"). A clause break is never crossed, because the
+# tie is read inside the mention's own clause.
+PUBLISHER_TIE_WINDOW = 6
+
+# A publication dateline: a bare place name that opens a paragraph or a sentence and is
+# immediately followed by a separator. The separator, not capitalisation alone, is what makes
+# it a dateline; "JAKARTA, KOMPAS.com -" and "JAKARTA." are the same statement as "JAKARTA -".
+DATELINE_SEPARATORS = (("\u2013", "EN_DASH"), ("\u2014", "EM_DASH"), ("-", "HYPHEN"),
+                       (".", "DOT"), (",", "COMMA"))
+# Wording that shows a dateline belongs to a cited outlet rather than to this publisher.
+SYNDICATION_CUES = ("dikutip dari", "mengutip", "melansir", "dilansir dari", "disadur dari",
+                    "republikasi", "sumber", "via")
 
 # --- check vocabulary --------------------------------------------------------------------
 
@@ -274,8 +307,19 @@ GEO_NOTE = (
     "incident location on its own.\n"
     "- MENTION_ONLY is a place named with no evidence for another role. Use it when the post "
     "gives no reason to choose one.\n"
-    "- PUBLISHER is the publisher's or the account's own geography. It is not event "
-    "geography.\n"
+    "- PUBLISHER is the publisher's or the account's own geography, and only when the post "
+    "itself connects a place to the publisher, the reporting organisation or the account: a "
+    "named office, a stated address, a headquarters, or an explicitly stated account base. It "
+    "is never event geography.\n"
+    "- A publication dateline alone does not establish the publisher's location. A bare place "
+    "name that opens a news section, usually capitalised and followed by a dash or a full stop "
+    "(\"JAKARTA - \"), is where the text was filed: report it as MENTION_ONLY unless separate "
+    "evidence gives that place another role.\n"
+    "- A reporting location is not publisher geography either. A dateline still takes its own "
+    "role - an incident, a hearing, an activity or a jurisdiction - when the post separately "
+    "supports that role for that place.\n"
+    "- Do not infer PUBLISHER from a general word such as \"media\", \"redaksi\" or \"kantor\" "
+    "on its own: the wording has to connect the place to the publisher or the account.\n"
     "- Do not assign INCIDENT_LOCATION only because an electoral constituency (daerah "
     "pemilihan, dapil) is named in an allegation. A constituency whose result is affected is "
     "AFFECTED_LOCATION.\n"
@@ -888,6 +932,92 @@ def _mention_sentence(source, mention):
     return ""
 
 
+def _clause(sentence, mention):
+    """The clause of a sentence that carries the mention. A tie is never read across one."""
+    for part in re.split(CLAUSE_BREAKS, sentence or ""):
+        if mention and mention in part:
+            return part
+    return ""
+
+
+def _phrase_pattern(phrase):
+    """A phrase as a whole-word pattern tolerant of punctuation and spacing."""
+    return r"(?<!\w)" + r"\W+".join(re.escape(word) for word in phrase.split()) + r"(?!\w)"
+
+
+def _tie_pattern(anchor, mention, locative_required):
+    """One publisher-tie shape: the anchor, an optional locative verb, then the place."""
+    middle = r"(?:\s+kami)?"
+    if locative_required:
+        middle += r"\s+(?:%s)" % "|".join(PUBLISHER_LOCATIVE_VERBS)
+    middle += r"(?:\s+di)?"
+    gap = r"(?:\s+[^\s]+){0,%d}\s*" % PUBLISHER_TIE_WINDOW
+    return _phrase_pattern(anchor) + middle + gap + re.escape(mention)
+
+
+def publisher_tie(source, mention):
+    """True when the mention's own clause states that the publisher or the account is there.
+
+    Two relations count, and both are statements about the publisher rather than publishing
+    vocabulary near a place:
+
+    * an office of the publisher, optionally followed by a locative verb, then the place -
+      ``kantor redaksi kami berada di Jalan Wahid Hasyim, Jakarta Pusat``;
+    * an explicit base relation - ``berbasis di Jakarta``, ``berkedudukan di Bandung``.
+
+    Neither a bare ``kantor``, ``media`` or ``redaksi`` nor an institution's own office
+    (``kantor Bawaslu Kota Bandung``) matches: the office phrase has to name the publisher's own
+    office, and the place has to be what the statement locates.
+    """
+    if not source or not mention:
+        return False
+    patterns = [_tie_pattern(phrase, mention, False) for phrase in PUBLISHER_OFFICE_PHRASES]
+    patterns += [_tie_pattern(phrase, mention, True) for phrase in PUBLISHER_QUALIFIED_OFFICES]
+    patterns += [_tie_pattern(verb, mention, False) for verb in PUBLISHER_BASE_VERBS]
+    # Every clause that names the place is read, not only the first: a post may name a city as
+    # an institution's office early and state the account's base later, and the later statement
+    # is still a tie. Each clause has to carry the tie on its own, so a clause break never
+    # lends evidence to another clause.
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", source):
+        clause = _clause(sentence, mention)
+        if clause and any(re.search(pattern, clause, re.IGNORECASE) for pattern in patterns):
+            return True
+    return False
+
+
+def _paragraph_prefix(source, position):
+    """The text of the paragraph before ``position``, so a citation phrase can be found."""
+    cut = max(source.rfind("\n", 0, position), source.rfind(". ", 0, position))
+    return source[cut + 1:position]
+
+
+def dateline_form(source, mention):
+    """(form, scope) when the mention is a publication dateline, else ``("", "")``.
+
+    A dateline is a bare place name that opens a paragraph or a sentence and is immediately
+    followed by a separator: ``JAKARTA - ...``, ``JAKARTA. ...``, ``JAKARTA, KOMPAS.com - ...``.
+    The position is read anywhere in the post, because a dateline often opens a later news
+    section rather than the text itself. The comma form is accepted only when the mention is
+    fully uppercase and opens a paragraph, since ``Jakarta, Bandung, dan Surabaya`` is a list.
+    ``scope`` says whether a citation phrase marks the dateline as another outlet's.
+    """
+    if not source or not mention:
+        return "", ""
+    for separator, name in DATELINE_SEPARATORS:
+        pattern = (r"(?:^|\n|[.!?]\s+|:\s+)\s*" + re.escape(mention) + r"\s*"
+                   + re.escape(separator))
+        for match in re.finditer(pattern, source):
+            position = source.find(mention, match.start(), match.end())
+            line_start = source.rfind("\n", 0, position) + 1
+            if separator == "," and not (mention.isupper()
+                                         and not source[line_start:position].strip()):
+                continue
+            prefix = _paragraph_prefix(source, position)
+            scope = "SYNDICATED" if _has(prefix, SYNDICATION_CUES) else "POST"
+            return name, scope
+    return "", ""
+
+
 def _named_subunit(sentence):
     """True when the sentence names a registry regency or city: a place inside a district."""
     return any(item["kind"] == "REGENCY" for item in _geo_matches(sentence))
@@ -909,10 +1039,12 @@ def geo_role_checks(locations, source):
     """
     checks = []
 
-    def add(row, code, detail):
-        checks.append({"mention": row.get("mention"), "code": code, "result": WARN,
-                       "detail": detail, "role_raw": row.get("role_raw") or row.get("role"),
-                       "role": row.get("role")})
+    def add(row, code, detail, **extra):
+        finding = {"mention": row.get("mention"), "code": code, "result": WARN,
+                   "detail": detail, "role_raw": row.get("role_raw") or row.get("role"),
+                   "role": row.get("role")}
+        finding.update(extra)
+        checks.append(finding)
 
     for row in locations:
         role = str(row.get("role") or "").upper()
@@ -933,6 +1065,22 @@ def geo_role_checks(locations, source):
             if cue:
                 add(row, "INSTITUTION_AS_INCIDENT",
                     "an institution (%r) is given as the incident place" % cue)
+        if role == "PUBLISHER":
+            # Publisher evidence is a relation, so the vocabulary branch below never applies.
+            # A place the post ties to the publisher or the account needs no finding; a dateline
+            # with no tie is reported as a dateline, and any other unsupported publisher row
+            # keeps the generic code. No role is changed either way.
+            if not publisher_tie(source, mention):
+                form, scope = dateline_form(source, mention)
+                if form:
+                    add(row, "DATELINE_AS_PUBLISHER",
+                        "the mention is a publication dateline (%s) and its own clause states "
+                        "no tie to the publisher or the account" % form,
+                        dateline_form=form, dateline_scope=scope)
+                else:
+                    add(row, "ROLE_UNSUPPORTED",
+                        "no publisher tie in the mention or in its own sentence")
+            continue
         cues = ROLE_EVIDENCE_CUES.get(role) or ()
         if cues and not (_has(mention, cues) or _has(sentence, cues)):
             add(row, "ROLE_UNSUPPORTED",
@@ -951,11 +1099,17 @@ def geo_role_checks(locations, source):
 
 
 def record_geo_checks(checks, diagnostics=None):
-    """Record every finding as its own WARN, keeping the answer's role and the validated one."""
+    """Record every finding as its own WARN, keeping the answer's role and the validated one.
+
+    A finding may carry its own structured facts - the dateline form and scope, for instance -
+    and they travel with the diagnostic so a review can weigh the evidence without the post.
+    """
     for row in checks:
+        extra = {key: value for key, value in row.items()
+                 if key not in ("mention", "code", "result", "detail", "role_raw", "role")}
         _diag(diagnostics, "C4_GEO_" + row["code"], "locations", row["detail"],
               mention=row["mention"], check=row["code"], role_raw=row["role_raw"],
-              role=row["role"])
+              role=row["role"], **extra)
     return checks
 
 

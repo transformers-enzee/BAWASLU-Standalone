@@ -355,13 +355,13 @@ def test_the_fixtures_leave_every_c4_identifier_unchanged_apart_from_the_checks(
     assert c4.identifiers() == {
         "contract": "LAYER1_20261225_COMPACT_5",
         "wire_contract": "PHASE1_CONTEXT_20261225_C4",
-        "prompt_version": "LAYER1_PROMPT_20261225_9",
+        "prompt_version": "LAYER1_PROMPT_20261225_10",
         "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
         "aliases": "BAWASLU_GEO_ALIASES_20261225_1",
         "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
         "anchor_checks": "C4_ANCHOR_CHECKS_20261228_4",
         "date_checks": "C4_DATE_CHECKS_20261228_2",
-        "geo_checks": "C4_GEO_CHECKS_20261228_2"}
+        "geo_checks": "C4_GEO_CHECKS_20261228_3"}
 
 
 def test_the_review_taxonomy_is_not_wired_into_the_frozen_c4_modules():

@@ -1,6 +1,9 @@
 # C4 dateline versus `PUBLISHER` — investigation and proposal (2026-12-28)
 
-**Status: ANALYSIS ONLY — awaiting developer approval. Nothing here is implemented.**
+**Status: approved and implemented** as `LAYER1_PROMPT_20261225_10` / `C4_GEO_CHECKS_20261228_3`
+on `feat/dev1-intelligence-engine`. See `C4-DATELINE-PUBLISHER-20261228.md` for what was built
+and measured. The analysis below is the pre-implementation record; two measured details were
+corrected during implementation and are marked in place.
 
 Scope: `feat/dev1-intelligence-engine`. No prompt, schema, resolver, validator, reference or
 canary change was made for this document, and no provider request was sent. The only write is
@@ -418,8 +421,13 @@ is a valid `PUBLISHER` (tie phrase), `Kota Malang` keeps `INCIDENT_LOCATION`.
 JAKARTA – Massa menyerbu kantor Bawaslu Kota Bulukumba pada 4 Maret 2024.
 JAKARTA → MENTION_ONLY ; Kota Bulukumba → INCIDENT_LOCATION
 ```
-Current: warns on `Kota Bulukumba` (`INSTITUTION_AS_INCIDENT` — a known expected false positive
-for a stormed office). Proposed: unchanged, and **no demotion**: the incident role survives.
+Current: warns on the incident row as `ROLE_UNSUPPORTED` — the conduct verb `menyerbu` is not an
+incident cue, a pre-existing false positive unrelated to the publisher rule. (This paragraph
+originally said `INSTITUTION_AS_INCIDENT`; that was wrong, and the measurement corrected it.)
+Proposed: unchanged, and **no demotion**: the incident role survives. The implemented fixture
+places the office in `Kota Makassar` instead of `Kota Bulukumba`, because Bulukumba is not in the
+registry and the row fell back to the post's single province, which would have encoded an
+unrelated resolver fallback in the fixture; the scenario is unchanged.
 
 ### DL-07 — explicit hearing venue (role control)
 

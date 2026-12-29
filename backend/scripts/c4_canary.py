@@ -5,11 +5,12 @@ Prepares - and only with an explicit authorisation flag sends - exactly one C4 r
 
     wire contract      PHASE1_CONTEXT_20261225_C4
     contract           LAYER1_20261225_COMPACT_5
-    prompt             LAYER1_PROMPT_20261225_9
+    prompt             LAYER1_PROMPT_20261225_10
     resolver           BAWASLU_GEO_RESOLVER_20261225_1
     anchor vocabulary  C4_EVENT_ANCHOR_20261225_1
     anchor checks      C4_ANCHOR_CHECKS_20261228_4
     date checks        C4_DATE_CHECKS_20261228_2
+    geo checks         C4_GEO_CHECKS_20261228_3
     comparison         C4_COMPARISON_20261228_3
     screening fold     C4_SCREENING_DERIVATION_20261228_1
     schema             STRICT_JSON_SCHEMA (enforced by the provider, never degraded)
@@ -62,13 +63,13 @@ DATASET = "BAWASLU_AI_TEST_SET_V5"
 DATASET_PATH = BACKEND / "app" / "ai_test_set_v5_dataset.json"
 CANARY_DATASET = "BAWASLU_AI_TEST_SET_V5_C4_CANARY"
 EXPECTED = {"contract": "LAYER1_20261225_COMPACT_5",
-            "prompt_version": "LAYER1_PROMPT_20261225_9",
+            "prompt_version": "LAYER1_PROMPT_20261225_10",
             "wire_contract": "PHASE1_CONTEXT_20261225_C4",
             "resolver": "BAWASLU_GEO_RESOLVER_20261225_1",
             "anchor_vocabulary": "C4_EVENT_ANCHOR_20261225_1",
             "anchor_checks": "C4_ANCHOR_CHECKS_20261228_4",
             "date_checks": "C4_DATE_CHECKS_20261228_2",
-            "geo_checks": "C4_GEO_CHECKS_20261228_2"}
+            "geo_checks": "C4_GEO_CHECKS_20261228_3"}
 
 
 def _load(path=None):

@@ -53,6 +53,7 @@ def chat(body: dict, user: User = Depends(current_user), db: Session = Depends(g
 # Complete AI-6 hybrid backend is separate from the legacy public pilot.
 # Disabled until a tested frontend and database security review are approved.
 from . import chat as hybrid_chat, history as hybrid_history
+from . import performance as ai6_performance
 
 
 def ai6_enabled():
@@ -89,7 +90,8 @@ def require_ai6(db, user):
 def hybrid_chat_turn(body: dict, user: User = Depends(current_user),
                      db: Session = Depends(get_db)):
     grant = require_ai6(db, user)
-    return hybrid_chat.run(body, db, user, grant)
+    with ai6_performance.turn_budget():
+        return hybrid_chat.run(body, db, user, grant)
 
 
 @router.get("/saved")

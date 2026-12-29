@@ -7,11 +7,13 @@ never be represented to the user as a successful source check.
 """
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
 import httpx
 
 from app.ai5 import engine
-from . import evidence_guidance
+from . import evidence_guidance, performance
 
 MAX_CLAIMS = 22
 MAX_TOTAL_CLAIMS = 66  # Three independently audited batches maximum.
@@ -261,6 +263,59 @@ def _needs_balanced_claim_batches(all_claims, sources, max_per_source=4):
     return False
 
 
+def _parallel_claim_review(all_claims, sources, question, key, model, base):
+    """Audit every claim in independent parallel bounded batches, fail-closed.
+
+    This AI6-only fast path is enabled only for an actual /chat request.
+    No source, statement, or model review is skipped. Original ordering and
+    absolute issue indexes are preserved despite completion order.
+    """
+    size = 4 if _needs_balanced_claim_batches(all_claims, sources) else 8
+    groups = [(i, all_claims[i:i + size])
+              for i in range(0, len(all_claims), size)]
+    def submit(group):
+        start, lines = group
+        subanswer = {
+            "body": "\n".join(lines), "draft": "",
+            "table": {"title": "", "columns": [], "rows": []},
+            "open_questions": [],
+        }
+        # Per-request deadline is context-local; propagate it explicitly to
+        # each worker without carrying another user's data or credentials.
+        return copy_context().run, subanswer
+    try:
+        with ThreadPoolExecutor(max_workers=min(4, len(groups))) as executor:
+            tasks = []
+            for start, lines in groups:
+                context_runner, subanswer = submit((start, lines))
+                tasks.append((start, executor.submit(
+                    context_runner, review, subanswer, sources,
+                    question, key, model, base)))
+            reports = [(start, future.result()) for start, future in tasks]
+    except Exception:
+        return {"status": "AUDIT_UNAVAILABLE", "issues": [],
+                "examined_claims": 0,
+                "total_cited_claims": len(all_claims),
+                "parallel_batches": "FAILED_CLOSED"}
+    issues = []
+    for start, report in reports:
+        if report.get("status") not in (
+                "MODEL_REVIEW_NO_ISSUES", "UNSUPPORTED_CLAIMS"):
+            return {"status": "AUDIT_UNAVAILABLE", "issues": [],
+                    "examined_claims": 0,
+                    "total_cited_claims": len(all_claims),
+                    "parallel_batches": "FAILED_CLOSED"}
+        issues.extend({**issue, "line_index": issue["line_index"] + start}
+                      for issue in report.get("issues", []))
+    return {"status": "UNSUPPORTED_CLAIMS" if issues
+            else "MODEL_REVIEW_NO_ISSUES",
+            "issues": issues,
+            "examined_claims": len(all_claims),
+            "total_cited_claims": len(all_claims),
+            "reviewed_batches": len(groups),
+            "parallel_batches": "ALL_CLAIMS_REVIEWED"}
+
+
 def review(answer, sources, question, key, model, base):
     """Return a machine-review result, never an assertion of adjudicated truth."""
     all_claims = claims_to_check(answer)
@@ -276,6 +331,12 @@ def review(answer, sources, question, key, model, base):
         # Ask synthesis to split it into shorter atomic cited statements.
         return {"status": "AUDIT_LIMIT_EXCEEDED", "issues": [],
                 "examined_claims": 0, "total_cited_claims": len(all_claims)}
+    # The legacy audit retries failed large batches one at a time; a 48-second
+    # provider timeout can multiply into minutes. During live AI6 requests,
+    # review small independent batches concurrently, never reducing coverage.
+    if performance.active() and len(all_claims) > 8:
+        return _parallel_claim_review(
+            all_claims, sources, question, key, model, base)
     batch_size = (4 if _needs_balanced_claim_batches(all_claims, sources)
                   else MAX_CLAIMS)
     if len(all_claims) > batch_size:
@@ -418,8 +479,12 @@ def review(answer, sources, question, key, model, base):
                                    "strict": True, "schema": schema}},
                "input": [{"role": "system", "content": instructions},
                          {"role": "user", "content": json.dumps(input_data, ensure_ascii=False)}]}
+    timeout = performance.request_timeout(48)
+    if timeout < 3:
+        return {"status": "AUDIT_UNAVAILABLE", "issues": [],
+                "examined_claims": 0, "total_cited_claims": len(all_claims)}
     try:
-        with httpx.Client(timeout=httpx.Timeout(48, connect=8)) as client:
+        with httpx.Client(timeout=httpx.Timeout(timeout, connect=min(8, timeout))) as client:
             response = client.post(base.rstrip("/") + "/responses",
                                    json=request, headers={
                                        "Authorization": "Bearer " + key,

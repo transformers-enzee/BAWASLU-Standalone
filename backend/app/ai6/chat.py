@@ -6,6 +6,7 @@ import logging
 import os
 import secrets
 from datetime import datetime, timezone
+from time import monotonic
 
 from fastapi import HTTPException
 
@@ -14,7 +15,7 @@ from app.ai5.api import needs_tools
 from app.ai4.core import profile_context
 from app.unified_ai.contract import safe_for_public
 from . import context as followup, history, reasoning, research, verification
-from . import evidence_guidance, qa04_full_process, followup_quality
+from . import evidence_guidance, qa04_full_process, followup_quality, performance
 
 LOG = logging.getLogger(__name__)
 
@@ -104,6 +105,11 @@ def _recover_initial_evidence(cfg, answer, status, sources, public_query,
             or evidence.get("post_correction_audit_status") == "AUDIT_UNAVAILABLE"
             or evidence.get("reason") == "AUDIT_UNAVAILABLE"):
         diagnostic["reason"] = "REVIEWER_UNAVAILABLE_NO_RESEARCH_RETRY"
+        return answer, status, sources
+    # Never restart the entire WWW + answer + audit sequence once a request
+    # is near its deadline. Preserve the previously bounded safe answer.
+    if performance.active() and not performance.has_time(75):
+        diagnostic["reason"] = "SKIPPED_LATENCY_BUDGET"
         return answer, status, sources
     # Find public evidence for each requested facet, rather than repeating a
     # generic search that tends to retrieve the same high-ranked pages. The
@@ -218,6 +224,7 @@ def _recover_initial_evidence(cfg, answer, status, sources, public_query,
 
 
 def run(body, db, user, grant, *, researcher=None, synthesizer=None):
+    started = monotonic()
     if not isinstance(body, dict):
         raise HTTPException(422, "AI-6 request must be an object")
     if body.get("sourceMode", "WEB_ONLY") != "WEB_ONLY":
@@ -282,6 +289,7 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     model = (os.getenv("OPENAI_AI6_MODEL") or os.getenv("OPENAI_AI5_MODEL")
              or os.getenv("OPENAI_MODEL") or "gpt-4.1-mini").strip()
     base = (os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip()
+    research_started = monotonic()
     if search:
         public = (researcher or research.collect_public)(
             public_query, as_of=cfg["today"], key=key, model=model, base=base)
@@ -293,6 +301,7 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
                        if not fresh_request else [])
         public = {"status": "PRIOR_READ_SNAPSHOT" if old_sources else "NOT_NEEDED",
                   "sources": old_sources, "read_count": len(old_sources)}
+    research_ms = int((monotonic() - research_started) * 1000)
     sources = [s for s in public.get("sources", []) if isinstance(s, dict)
                and str(s.get("type", "")).startswith("PUBLIC_")
                and s.get("read_status") == "READ" and s.get("excerpt")]
@@ -376,6 +385,7 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     cfg["ai6_ai5_scope_review"] = bool(
         synthesizer is None and sources)
     cfg["recent"] = fresh_request
+    synthesis_started = monotonic()
     status = "CURRENT_EVIDENCE_UNAVAILABLE" if cfg["recent"] and not sources else ""
     answer = None
     if not status:
@@ -383,6 +393,8 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
             cfg, sources, public.get("status", "NO_READABLE_PAGES"),
             profile_context(grant) if cfg["mode"] == "BAWASLU_ACTION" else {},
             key, model, base, history=history.context(prior))
+    synthesis_ms = int((monotonic() - synthesis_started) * 1000)
+    recovery_started = monotonic()
     if search and status == "COMPLETE" and isinstance(answer, dict):
         answer, status, sources = _recover_initial_evidence(
             cfg, answer, status, sources, public_query,
@@ -390,10 +402,17 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
             profile_context(grant) if cfg["mode"] == "BAWASLU_ACTION" else {},
             key, model, base, history.context(prior),
             researcher=researcher, synthesizer=synthesizer)
+    recovery_ms = int((monotonic() - recovery_started) * 1000)
     response = {"assistant": "AI-6", "conversation_id": cid, "request_id": rid,
                 "mode": cfg["mode"], "action_mode": cfg["action_mode"],
                 "source_mode": "WEB_ONLY", "answer": answer,
                 "research_status": public.get("status"), "synthesis_status": status,
+                "latency_diagnostics": {
+                    "research_ms": research_ms,
+                    "generation_and_audit_ms": synthesis_ms,
+                    "additional_recovery_ms": recovery_ms,
+                    "total_before_save_ms": int((monotonic() - started) * 1000),
+                },
                 "sources": [{k: v for k, v in s.items() if k != "excerpt"} for s in sources],
                 "country_coverage": cfg.get("country_coverage", {}),
                 "legal_evidence": cfg.get("legal_evidence", {}),

@@ -230,11 +230,16 @@ def test_model_source_rebuild_failure_never_bypasses_independent_audit(
     final, status = ai5_replica.synthesize(
         cfg, sources(), "READ_SOURCES_AVAILABLE", {},
         "test-key", "test-model", "https://mock.invalid")
-    assert len(attempts) == 3
+    # Phase 4.4 adds one final evidence-constrained explanation attempt.
+    # All four model drafts must still fail the SAME independent audit;
+    # no unsupported content is allowed through to the user.
+    assert len(attempts) == 4
     assert status == "COMPLETE"
     assert "automatically convicts" not in str(final)
     assert cfg["source_verification"]["status"] != "MODEL_REVIEW_NO_ISSUES"
     assert cfg["source_verification"]["independently_model_verified"] is False
+    assert cfg["explanatory_recovery"]["attempted"] is True
+    assert cfg["explanatory_recovery"]["audit_status"] == "UNSUPPORTED_CLAIMS"
 
 
 def test_auditor_outage_does_not_promote_unverified_rebuild(monkeypatch):

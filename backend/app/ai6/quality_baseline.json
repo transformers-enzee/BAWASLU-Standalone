@@ -12,8 +12,8 @@
   "approval_reference": null,
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
-    "backend/app/ai6/ai5_replica.py": "5eb677c1eeacecfd1827b7c4e83f9a7a9656841a",
-    "backend/app/ai6/chat.py": "05212844eee196902697e5c0405ce418686183be",
+    "backend/app/ai6/ai5_replica.py": "bb7235ac6df12eaa65c4288ac4df106a79e9ca3b",
+    "backend/app/ai6/chat.py": "8f21c5f01f89313c69a406d22503294e76fd7b70",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "fc2bd8485265fb75a82b22f27fd338c9f9eab51b",
     "backend/app/ai6/verification.py": "03c5adb687ad7a0afe6e60e37a7e6bfbb001848a",
@@ -21,7 +21,7 @@
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
     "backend/app/ai6/language.py": "6ca4e51b74727f5a15583bb00fe49590b58b145d",
     "backend/app/ai6/law_sources.py": "629b615adaea8513bb445cc2cf08398f724bae0b",
-    "backend/app/ai6/presentation.py": "fb14b83d6436d4b52e295dd84394268e484dc5ca",
+    "backend/app/ai6/presentation.py": "b2a445e00a0d2b1a7ec8e7295c873d327352664c",
     "backend/app/ai6/procedure.py": "561a42cd5d00aaaf0107406bb80232035df95618",
     "backend/app/ai6/plenary_recovery.py": "d90ebf73d053558647341996929846b6d67aa3e8",
     "backend/app/ai6/legal.py": "d88db70449973e8bf0923debfc8946f9c17f5f91",
@@ -35,7 +35,8 @@
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "8ddb76db6c04e492159a35738dca45d369a26539",
     ".github/workflows/ai6-qa03-no-deploy.yml": "09a95098facc8aff8b988e6c58f6c72454741526",
-    "backend/app/ai6/release_guard.py": "2894a1ebde81fbf7907026ff4189218b49b5c750"
+    "backend/app/ai6/release_guard.py": "2894a1ebde81fbf7907026ff4189218b49b5c750",
+    "backend/app/ai6/followup_quality.py": "b36220f8a5a66b2478bcd1608b9f1477a83880ad"
   },
   "configuration_contract": {
     "source_mode": "WEB_ONLY",
@@ -276,5 +277,34 @@
     "rollback_source_sha": "9da786f0d1ecb3bd67c7f7d7e9916d25f5635f35",
     "previous_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:7dae19aa80a10466741b066633865e4fbf5f9c99660d6cb3ebd6c2a8453a6cf4",
     "qa_status": "PENDING_AUTOMATED_AND_LIVE_RETEST"
+  },
+  "qa_only_refinement_2026_12_29_phase45": {
+    "status": "QA_ONLY_UNPUBLISHED",
+    "scope": "Selection/ranking follow-up continuity and completeness only; no Adaptive AI",
+    "observed_failure": "Follow-up requested a technology choice, reasons, strengths, weaknesses and applications; live answer returned platform report statistics with no supported choice.",
+    "root_causes": [
+      "Previously named answer candidates not explicitly supplied to follow-up generation",
+      "Earlier cited READ public evidence not prioritized in follow-up",
+      "Presentation intent did not recognize selection requests",
+      "Completeness reviewer could accept claim-audited but obligation-incomplete answers"
+    ],
+    "changes": [
+      "AI6-only decision follow-up reference contract",
+      "Owner-checked cited-READ evidence preference, max 8 prior sources and bounded source budget",
+      "Source-audited completeness rewrite for selection obligations",
+      "QA response exposes missing follow-up obligations without private text",
+      "Targeted offline regression tests across subjects, languages, topic switches and citation safeguards"
+    ],
+    "safeguards": [
+      "No new WWW query from prior answer text",
+      "No old assistant answer as independent evidence",
+      "No bypass of claim-to-source audit",
+      "No alteration of independent first-turn answers or other working AI6 features",
+      "No AI5/DANIA modifications",
+      "No Docker or Render action"
+    ],
+    "previous_source": "2c83e0aa382c693a38bfa723b82977be1ede2be4",
+    "rollback_prior_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:bb27b2877e22edbb5be27fa74d19bd926d7a7d27edd3038e9e56126b08cdd5eb",
+    "qa_status": "PENDING_OFFLINE_REGRESSION_AND_MANUAL_STAGING"
   }
 }

@@ -14,7 +14,7 @@ from app.ai5.api import needs_tools
 from app.ai4.core import profile_context
 from app.unified_ai.contract import safe_for_public
 from . import context as followup, history, reasoning, research, verification
-from . import evidence_guidance, qa04_full_process
+from . import evidence_guidance, qa04_full_process, followup_quality
 
 LOG = logging.getLogger(__name__)
 
@@ -258,6 +258,19 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     cfg["evidence_intent"] = ai5_web.evidence_intent(cfg["question"])
     previous = prior[-1] if prior else None
     public_query, antecedent = followup.research_query(cfg["question"], prior)
+    # Selection/comparison follow-ups must resolve the previous owner-checked
+    # public answer's actual candidates, not merely its generic topic.
+    # Earlier assistant text is a discourse cue, NEVER source evidence or
+    # a WWW search-query ingredient.
+    selection_followup = bool(
+        antecedent is not None
+        and followup_quality.decision_request(cfg["question"]))
+    cfg["ai6_selection_followup"] = selection_followup
+    if selection_followup:
+        cfg["followup_reference_not_evidence"] = (
+            followup_quality.reference_context(antecedent))
+        cfg["followup_referent_names"] = (
+            followup_quality.referent_names(antecedent))
     attached = []  # Intentionally no private attachments or SmartRadar records.
     # Explicit Pemilu plenary follow-ups require fresh primary legal text
     # even when AI5's generic follow-up heuristic would skip WWW research.
@@ -288,10 +301,21 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
         fresh_request and not followup.is_plenary_followup(cfg["question"])
         and followup.needs_historical_read_context(
             cfg["question"], antecedent))
+    # A selection follow-up should retain actual READ articles cited by the
+    # preceding answer, not only whichever six articles happened to be first
+    # in an older search response. Reserve a small source budget for those
+    # earlier citations without displacing normal independent new questions.
+    # New/current-fact requests do not revive stale old evidence.
+    selection_reuse = selection_followup and not fresh_request
+    previous_public = (
+        followup_quality.prioritized_prior_sources(antecedent)
+        if selection_reuse else antecedent)
     sources = followup.append_prior_public_sources(
-        sources[:34], antecedent if (not fresh_request or historical_context)
-        else None, historical_only=historical_context,
-        remap_collisions=historical_context)
+        sources[:26 if selection_reuse else 34],
+        previous_public if (not fresh_request or historical_context) else None,
+        max_old=8 if selection_reuse else 6,
+        historical_only=historical_context,
+        remap_collisions=historical_context or selection_reuse)
     cfg["research_dimensions"] = public.get("dimensions", [])
     cfg["research_coverage"] = public.get("coverage", [])
     cfg["comparative_coverage"] = public.get("comparative_coverage")
@@ -379,6 +403,19 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
                     "status": "NOT_RUN"}),
                 "answer_quality": answer_quality_status(
                     status, cfg.get("source_verification"), len(sources)),
+                "followup_quality": {
+                    "selection_followup": selection_followup,
+                    "requested_parts": (
+                        followup_quality.requested_obligations(cfg["question"])
+                        if selection_followup else []),
+                    "missing_parts": (
+                        followup_quality.missing_obligations(
+                            cfg["question"], answer,
+                            referents=cfg.get("followup_referent_names") or ())
+                        if selection_followup and isinstance(answer, dict)
+                        else []),
+                    "previous_read_sources_reused": bool(selection_reuse),
+                },
                 "actions_executed": False, "save_status": "NOT_SAVED"}
     if status != "COMPLETE" or not isinstance(answer, dict):
         return response

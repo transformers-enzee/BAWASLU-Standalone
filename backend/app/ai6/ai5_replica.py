@@ -15,7 +15,7 @@ import httpx
 from . import (
     ai5_brain_snapshot as frozen, legal, plenary_recovery, presentation,
     procedure, recovery, verification, qa04_full_process,
-    evidence_guidance,
+    evidence_guidance, followup_quality,
 )
 from .language import preferred_language, strongly_mismatched
 
@@ -226,6 +226,16 @@ def _ai5_completeness_parity(answer, cfg, context, sources, web_status,
     uncovered += ai5_engine.main_answer_evidence_gaps(answer)
     uncovered += ai5_engine.undiscussed_comparative_observations(
         cfg, answer, sources)
+    # An independently source-verified answer may still omit the user's
+    # actual selection, reasons, strengths or practical use case. Detect
+    # only obvious missing obligations for explicit referential follow-ups.
+    if cfg.get("ai6_selection_followup"):
+        uncovered += [
+            "Follow-up requirement: " + label.replace("_", " ")
+            for label in followup_quality.missing_obligations(
+                cfg["question"], answer,
+                referents=cfg.get("followup_referent_names") or ())
+        ]
     missing = list(dict.fromkeys(
         x for x in uncovered if isinstance(x, str) and x.strip()))[:8]
     if not missing:
@@ -259,6 +269,13 @@ def _ai5_completeness_parity(answer, cfg, context, sources, web_status,
             remaining += ai5_engine.main_answer_evidence_gaps(candidate)
             remaining += ai5_engine.undiscussed_comparative_observations(
                 cfg, candidate, sources)
+            if cfg.get("ai6_selection_followup"):
+                remaining += [
+                    "Follow-up requirement: " + label.replace("_", " ")
+                    for label in followup_quality.missing_obligations(
+                        cfg["question"], candidate,
+                        referents=cfg.get("followup_referent_names") or ())
+                ]
             remaining = list(dict.fromkeys(
                 x for x in remaining if isinstance(x, str) and x.strip()))
             # Do not trade a complete and verified answer for a rewrite
@@ -266,7 +283,9 @@ def _ai5_completeness_parity(answer, cfg, context, sources, web_status,
             if len(remaining) < len(missing):
                 cfg["source_verification"] = {
                     **checked, "brain_profile": PROFILE,
-                    "ai5_scope_review": again.get("status"),
+                    "ai5_scope_review": (
+                        "GAPS_FOUND" if remaining and cfg.get(
+                            "ai6_selection_followup") else again.get("status")),
                     "ai5_scope_revision": "SUPPORTED_AND_IMPROVED",
                     "remaining_scope_parts": remaining[:5],
                     "independently_model_verified": True,
@@ -291,7 +310,10 @@ def _ai5_completeness_parity(answer, cfg, context, sources, web_status,
         }
         return recovery.limited_answer(
             cfg["question"], language, "unverified_sources")
-    cfg["source_verification"]["ai5_scope_review"] = scope.get("status")
+    cfg["source_verification"]["ai5_scope_review"] = (
+        "GAPS_FOUND" if cfg.get("ai6_selection_followup")
+        and any(x.startswith("Follow-up requirement: ") for x in missing)
+        else scope.get("status"))
     cfg["source_verification"]["ai5_scope_revision"] = (
         "RETAINED_VERIFIED_ORIGINAL")
     cfg["source_verification"]["remaining_scope_parts"] = missing[:5]
@@ -490,7 +512,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
         # Protected QA04/QA04B specialist input remains byte-for-byte intact.
         context["presentation_contract"] = presentation.build_contract(
             cfg["question"], history=authorized_history,
-            dimensions=cfg.get("research_dimensions") or ())
+            dimensions=cfg.get("research_dimensions") or (),
+            selection_antecedent=bool(cfg.get("ai6_selection_followup")))
         context["universal_answer_quality_guidance"] = (
             evidence_guidance.general_answer_contract(
                 cfg["question"], bool(sources)))
@@ -511,6 +534,21 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 "limitations and recommendations. If one part lacks "
                 "readable supporting evidence, disclose only that gap "
                 "and answer every other supported part substantively.")
+        if cfg.get("ai6_selection_followup"):
+            context["followup_reference_for_discourse_not_source_evidence"] = (
+                cfg.get("followup_reference_not_evidence"))
+            context["followup_selection_quality_obligations"] = (
+                followup_quality.requested_obligations(cfg["question"]))
+            context["followup_selection_instructions"] = (
+                "This is a decision-focused follow-up, NOT a new generic "
+                "overview. Identify the previously discussed options from "
+                "the owner-authorized prior answer, then select and justify "
+                "a supported option or explain precisely why no comparison "
+                "can be verified. Describe requested strengths, weaknesses, "
+                "and practical applications. Do not claim an existing "
+                "reporting tool is a social-media detection engine unless "
+                "independent READ sources actually confirm that function. "
+                "The previous answer is context ONLY, not evidence.")
         if focused_evidence:
             context["read_passage_focus_not_independent_evidence"] = focused_evidence
             context["source_grounded_answer_plan"] = (

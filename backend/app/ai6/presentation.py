@@ -7,6 +7,7 @@ import re
 
 from .quality import COMPARISON, compared_countries, is_legal_request
 from .context import is_plenary_followup
+from . import followup_quality
 
 BRIEF = re.compile(
     r"\b(?:briefly|concise|in one sentence|short answer|in a nutshell|"
@@ -38,7 +39,8 @@ EXAMPLE_HEADING = re.compile(
     r"scenario|skenario)\b[^\n]*$")
 
 
-def build_contract(question, history=(), dimensions=()):
+def build_contract(question, history=(), dimensions=(), *,
+                   selection_antecedent=False):
     """Return stable, JSON-serialisable answer-writing expectations.
 
     This is advisory guidance for synthesis, not an automatic completeness
@@ -47,8 +49,12 @@ def build_contract(question, history=(), dimensions=()):
     question = str(question or "")
     has_prior = bool(history)
     plenary_comparison = is_plenary_followup(question)
+    decision_followup = bool(
+        selection_antecedent and has_prior
+        and followup_quality.decision_request(question))
     followup = has_prior and bool(
-        EXPLAIN_MORE.search(question) or plenary_comparison)
+        EXPLAIN_MORE.search(question) or plenary_comparison
+        or decision_followup)
     comparison = bool(COMPARISON.search(question))
     legal = is_legal_request(question)
     process = bool(PROCESS.search(question))
@@ -64,7 +70,9 @@ def build_contract(question, history=(), dimensions=()):
         and (CASE_OUTCOME.search(question) or direct_case_question))
     explicit_short = bool(BRIEF.search(question))
     countries = compared_countries(question)
-    if comparison:
+    if decision_followup:
+        kind = "selection_followup"
+    elif comparison:
         kind = "comparative"
     elif legal:
         kind = "legal"
@@ -77,6 +85,8 @@ def build_contract(question, history=(), dimensions=()):
     # requests deserve explanatory detail even when the question is brief.
     if explicit_short:
         depth = "concise_but_complete"
+    elif decision_followup:
+        depth = "substantial_followup"
     elif comparison or legal or case_lifecycle or DEPTH.search(question) or (
             process and len(dimensions) > 1):
         depth = "substantial"
@@ -98,7 +108,24 @@ def build_contract(question, history=(), dimensions=()):
         "Keep answer depth responsive to the question. Do NOT force a word "
         "limit or discard relevant verified explanations for brevity.",
     ]
-    if kind == "comparative":
+    if kind == "selection_followup":
+        instructions.extend([
+            "This is a selection/ranking follow-up. Identify what the user "
+            "means by 'which one' from the previous conversation before "
+            "evaluating it. Give the answer up front: name a supported "
+            "choice or precisely explain why no ranking is evidenced.",
+            "Justify the decision against the relevant alternatives and "
+            "the requested use case; distinguish factual descriptions "
+            "of deployed tools from proposed future capabilities.",
+            "Answer all explicitly asked strengths, weaknesses and "
+            "practical application requirements with separate substantive "
+            "explanation. Do not substitute platform statistics for a "
+            "reasoned selection or end with generic human-review cautions.",
+            "Cite verified READ sources for actual capabilities and "
+            "observations. An earlier assistant answer is context only, "
+            "never factual evidence. State missing evidence narrowly.",
+        ])
+    elif kind == "comparative":
         instructions.extend([
             "Compare the requested subjects on common criteria, identify "
             "meaningful differences, and discuss the implications instead of "
@@ -198,6 +225,10 @@ def build_contract(question, history=(), dimensions=()):
         "kind": kind,
         "depth": depth,
         "is_followup": bool(followup),
+        "selection_followup": bool(decision_followup),
+        "followup_obligations": (
+            followup_quality.requested_obligations(question)
+            if decision_followup else []),
         "compared_countries": countries,
         "case_lifecycle": case_lifecycle,
         "instructions": instructions,

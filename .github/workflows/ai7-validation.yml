@@ -1,0 +1,83 @@
+name: AI7 isolated validation
+on:
+  push:
+    branches: [feat/dev3-ai-knowledge]
+    paths:
+      - 'backend/app/ai7/**'
+      - 'backend/tests/test_ai7*.py'
+      - 'backend/scripts/ai7_*.py'
+      - 'frontend/src/pages/AI7Assistant.jsx'
+      - 'frontend/src/pages/ai7.css'
+      - 'frontend/e2e/ai7*'
+      - 'database/ai7_private.sql'
+      - '.github/workflows/ai7-validation.yml'
+  workflow_dispatch:
+    inputs:
+      profile:
+        type: choice
+        options: [offline, smoke, repeat, load]
+        default: offline
+        description: Provider trial profile
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/feat/dev3-ai-knowledge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ephemeral
+          POSTGRES_DB: ai7_ci
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres -d ai7_ci" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: 'sqlite:///:memory:'
+      BAWASLU_STARTUP_READ_ONLY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt
+      - name: Test isolated APIs and migration
+        working-directory: backend
+        env:
+          AI7_DISPOSABLE_URL: postgresql+psycopg://postgres:ephemeral@127.0.0.1:5432/ai7_ci
+        run: |
+          python -m pytest -q tests/test_ai7*.py
+          python -m scripts.ai7_postgres_qa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Browser checks
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npx playwright test --config=playwright.ai7.config.js
+      - name: Isolated provider trials against public questions
+        if: (github.event_name == 'workflow_dispatch' && inputs.profile != 'offline') || contains(github.event.head_commit.message, '[ai7-live-qa]')
+        working-directory: backend
+        env:
+          OPENAI_API_KEY: ${{ secrets.AI7_QA_OPENAI_API_KEY || secrets.OPENAI_API_KEY }}
+          PROFILE: ${{ inputs.profile || 'smoke' }}
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo '::error::Live tests blocked. No AI7_QA_OPENAI_API_KEY or OPENAI_API_KEY is configured.'
+            exit 1
+          fi
+          python -m scripts.ai7_live_qa --profile "$PROFILE" --output "$RUNNER_TEMP/ai7-trials.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai7-validation-${{ github.sha }}
+          path: |
+            frontend/ai7-test-results/
+            ${{ runner.temp }}/ai7-trials.json
+          if-no-files-found: ignore
+          retention-days: 7

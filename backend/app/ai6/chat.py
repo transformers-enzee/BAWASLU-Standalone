@@ -402,6 +402,37 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
                     {"attempted": False, "reason": "NOT_REQUIRED"}),
                 "source_verification": cfg.get("source_verification", {
                     "status": "NOT_RUN"}),
+                # Expose bounded decision-path statuses for live QA. Without
+                # these, a generic fallback conceals whether actual READ
+                # passages were found, explanatory recovery ran, or the
+                # independent reviewer failed. No drafts, prompts, source
+                # passages, private history, URLs or credentials are exposed.
+                "answer_recovery_diagnostics": {
+                    "read_facets_found": min(
+                        8, int((cfg.get("general_recovery_evidence") or {})
+                               .get("requested_read_facets") or 0)),
+                    "focused_read_passages": min(
+                        7, int((cfg.get("general_recovery_evidence") or {})
+                               .get("focused_read_passages") or 0)),
+                    "multi_part_recovery_eligible": bool(
+                        (cfg.get("general_recovery_evidence") or {})
+                        .get("multi_part_read_recovery")),
+                    "explanatory_attempted": bool(
+                        (cfg.get("explanatory_recovery") or {})
+                        .get("attempted")),
+                    "explanatory_generation_status": str(
+                        (cfg.get("explanatory_recovery") or {})
+                        .get("generation_status") or "NOT_RUN")[:64],
+                    "explanatory_audit_status": str(
+                        (cfg.get("explanatory_recovery") or {})
+                        .get("audit_status") or "NOT_RUN")[:64],
+                    "evidence_rebuild_attempted": bool(
+                        (cfg.get("evidence_rebuild_diagnostics") or {})
+                        .get("attempted")),
+                    "evidence_rebuild_audit_status": str(
+                        (cfg.get("evidence_rebuild_diagnostics") or {})
+                        .get("audit_status") or "NOT_RUN")[:64],
+                },
                 "answer_quality": answer_quality_status(
                     status, cfg.get("source_verification"), len(sources)),
                 "followup_quality": {

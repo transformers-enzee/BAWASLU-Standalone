@@ -401,7 +401,11 @@ def _recover_explanatory_answer(cfg, sources, context, web_status, language,
             "inference, opinions, recommendations, possible technology "
             "benefits or hypothetical ideas as deployed facts. Make "
             "recommendations explicitly prospective and tie them to "
-            "documented challenges where possible. Do not repeat or cite "
+            "documented challenges where possible. Distinguish factual "
+            "claims, documented problems, reasoned implications, clearly "
+            "proposed improvements and hypothetical illustrations. A "
+            "recommendation is not evidence that an organization deployed "
+            "a feature. Do not repeat or cite "
             "the prior failed draft. Never invent source IDs, names, "
             "legal rules, dates, numbers or operational capabilities. "
             "Where a part has NO READ evidence, give a specific, brief "
@@ -409,6 +413,10 @@ def _recover_explanatory_answer(cfg, sources, context, web_status, language,
             "in the exact required language. Return the frozen schema."
         ),
         "prior_failed_drafts_not_evidence": True,
+        "source_based_information_roles_not_new_gates": (
+            evidence_guidance.general_answer_contract(
+                cfg["question"], True).get(
+                    "information_roles_not_extra_verification_rules")),
         "selection_followup_recovery_instructions": (
             "For an explicit selection follow-up, first say whether evidence "
             "supports choosing a named previously discussed option. When a "
@@ -499,6 +507,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
     focused_evidence = (
         [] if specialist_law
         else evidence_guidance.focus(cfg["question"], sources))
+    requested_parts = []
     context = {
         "user_request": cfg["question"], "today_indonesia": cfg["today"],
         "conversation_mode": cfg["mode"],
@@ -854,13 +863,32 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 survivor, cfg, context, sources, web_status,
                 key, model, base, language), "COMPLETE"
 
+    # The general READ focus is a ranking hint, NOT the only evidence
+    # signal. Cross-language sources may support multiple requested parts
+    # even when literal focused-passage ranking returns no result.
+    # Previously this skipped both explanatory recovery paths and fell
+    # straight to verbatim quotations. Require two distinct READ-supported
+    # facets to activate the additional path, not source titles or links.
+    read_facets = [
+        part["requested_part"] for part in requested_parts
+        if part.get("evidence_status") == "READ_PASSAGE_FOUND"
+        and part.get("candidate_passages_not_verified_claims")
+    ]
+    has_recovery_evidence = bool(focused_evidence) or len(read_facets) >= 2
+    cfg["general_recovery_evidence"] = {
+        "focused_read_passages": len(focused_evidence),
+        "requested_read_facets": len(read_facets),
+        "multi_part_read_recovery": bool(
+            not focused_evidence and len(read_facets) >= 2),
+    }
+
     # An overloaded draft can fail the citation audit even when many READ
     # passages are available. The first correction sometimes preserves its
     # unsupported draft assumptions. For research with several INDEPENDENT
     # topical sources, perform one evidence-first REBUILD (not a rewrite).
     # Do not run this when the first audit was unavailable: a model outage
     # cannot be turned into evidence. Preserve exact QA04 protected paths.
-    if (focused_evidence
+    if (has_recovery_evidence
             and initial_verdict.get("status") != "AUDIT_UNAVAILABLE"
             and verdict.get("status") != "AUDIT_UNAVAILABLE"
             and not pair and not (
@@ -957,7 +985,7 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
     # Final attempt for genuine multi-part READ evidence: keep explanatory
     # prose instead of sending users a few unrelated page quotations.
     # Every factual statement must pass the SAME independent source audit.
-    if (not specialist_law and focused_evidence
+    if (not specialist_law and has_recovery_evidence
             and verdict.get("status") != "AUDIT_UNAVAILABLE"
             and initial_verdict.get("status") != "AUDIT_UNAVAILABLE"):
         explanatory = _recover_explanatory_answer(

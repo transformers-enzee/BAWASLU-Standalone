@@ -536,6 +536,35 @@ def general_answer_contract(question, has_read_sources):
     return {
         "status": "ANSWER_QUALITY_GUIDANCE_NOT_SOURCE_EVIDENCE",
         "latest_question": str(question or "")[:3200],
+        # Editorial distinctions, not new gates or documentary burdens.
+        # Verified source claims remain audited exactly as before; source
+        # documents need not themselves recommend proposed future features.
+        "information_roles_not_extra_verification_rules": {
+            "documented_facts": (
+                "Name real deployments, dates, counts, legal outcomes and "
+                "reported problems only when the exact READ citation "
+                "supports each assertion."),
+            "technical_explanation": (
+                "Explain the mechanism justified by documented features. "
+                "Separate generic technical possibilities from proof "
+                "that a named organization implemented them."),
+            "analysis_and_inference": (
+                "Explain cautious reasoning and implications from verified "
+                "facts; label assumptions and do not invent causal or "
+                "performance evidence."),
+            "recommendations": (
+                "When asked for improvements, give actionable PROPOSED "
+                "measures tied to supported limitations. An official "
+                "document need not already recommend the proposal, but "
+                "never present it as a deployed, proven or authorized fact."),
+            "hypothetical_examples": (
+                "Clearly label illustrations as hypothetical and avoid "
+                "inventing real events, dates, people or legal outcomes."),
+            "specific_evidence_gaps": (
+                "Identify genuinely unsupported details narrowly while "
+                "explaining every adequately supported part; do not "
+                "replace the whole response with a blanket disclaimer."),
+        },
         "requirements": [
             "Answer the latest question directly in its own language. Lead "
             "with the substantive finding and why it matters, rather than "

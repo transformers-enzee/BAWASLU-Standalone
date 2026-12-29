@@ -14,7 +14,7 @@ from app.ai5.api import needs_tools
 from app.ai4.core import profile_context
 from app.unified_ai.contract import safe_for_public
 from . import context as followup, history, reasoning, research, verification
-from . import qa04_full_process
+from . import evidence_guidance, qa04_full_process
 
 LOG = logging.getLogger(__name__)
 
@@ -75,27 +75,64 @@ def _recover_initial_evidence(cfg, answer, status, sources, public_query,
     diagnostic = {"attempted": False, "reason": "NOT_REQUIRED",
                   "added_read_sources": 0, "verified_after_retry": False}
     cfg["first_attempt_recovery"] = diagnostic
+    # Live Phase 4.1 QA exposed a missed recovery branch: an independently
+    # REJECTED draft with two uncovered user obligations was replaced by
+    # SOURCE_BOUNDED_PARTIAL_UNAUDITED. That status was absent from the retry
+    # gate, so the user had to submit the SAME question twice.
+    incomplete_bounded = (
+        decision == "SOURCE_BOUNDED_PARTIAL_UNAUDITED"
+        and evidence.get("recovery_scope_review") == "GAPS_FOUND"
+        and type(evidence.get("remaining_scope_count")) is int
+        and evidence["remaining_scope_count"] > 0
+        and evidence.get("reason") in ("UNSUPPORTED_CLAIMS",
+                                      "UNCITED_SPECIFIC_CLAIMS",
+                                      "NO_CITED_CLAIMS",
+                                      "INVALID_CITATION_REFERENCE",
+                                      "AUDIT_LIMIT_EXCEEDED"))
+    recoverable = (decision in ("EVIDENCE_LIMITED",
+                                "RECOVERY_SCOPE_MISMATCH",
+                                "DIRECT_READ_EXCERPTS_UNAUDITED")
+                   or incomplete_bounded)
     if (status != "COMPLETE" or not isinstance(answer, dict)
             or not sources or len(sources) >= 34 or not key
             or not isinstance(public_query, str)
             or cfg.get("qa04_plenary_comparison")
             or qa04_full_process.wants_full_report_process(cfg.get("question"))
-            or decision not in ("EVIDENCE_LIMITED",
-                                "RECOVERY_SCOPE_MISMATCH",
-                                "DIRECT_READ_EXCERPTS_UNAUDITED")):
+            or not recoverable):
         return answer, status, sources
     if (evidence.get("initial_audit_status") == "AUDIT_UNAVAILABLE"
             or evidence.get("post_correction_audit_status") == "AUDIT_UNAVAILABLE"
             or evidence.get("reason") == "AUDIT_UNAVAILABLE"):
         diagnostic["reason"] = "REVIEWER_UNAVAILABLE_NO_RESEARCH_RETRY"
         return answer, status, sources
-    # The original question and a fixed, topic-neutral evidence instruction
-    # are the only WWW inputs. Never publish rejected answer text or history.
+    # Find public evidence for each requested facet, rather than repeating a
+    # generic search that tends to retrieve the same high-ranked pages. The
+    # labels below come from fixed question patterns, NEVER prior model text.
+    requested = evidence_guidance.requested_part_evidence(
+        cfg["question"], sources)
+    facet_labels = [str(row["requested_part"]).replace("_", " ")
+                    for row in requested if isinstance(row, dict)
+                    and row.get("requested_part")][:6]
+    facets = ", ".join(facet_labels) or "all separately requested details"
+    institutional = any(word in cfg["question"].lower() for word in (
+        "bawaslu", "panwaslu", "perbawaslu"))
+    source_priority = (
+        "Prioritize RELEVANT BAWASLU primary publications for BAWASLU "
+        "claims, but search the wider public WWW too: KPU, Indonesian "
+        "missions abroad, independent credible news and other public "
+        "sources for additional documented facts. Never require every "
+        "claim to cite BAWASLU. "
+        if institutional else
+        "Prefer directly relevant primary material where available "
+        "and independently credible public WWW sources for corroboration. ")
+    # The original question and fixed public instructions are the only WWW
+    # inputs. Neither rejected drafts nor private prior chat are searched.
     supplemental_query = (
-        public_query[:2870] + " Find additional independently readable "
-        "official or primary records supporting the distinct requested "
-        "facts, named entities and dates. Distinguish past events from "
-        "current operation; use actual passages, not search snippets.")
+        public_query[:2220] + " Find independently readable evidence for "
+        + facets + ". " + source_priority
+        + "Use exact original passages, identify named entities/dates, "
+        + "distinguish historical events from current facts when relevant; "
+        + "do not use URL titles or snippets alone as proof.")
     if not safe_for_public(supplemental_query):
         diagnostic["reason"] = "PUBLIC_QUERY_BLOCKED"
         return answer, status, sources
@@ -113,11 +150,25 @@ def _recover_initial_evidence(cfg, answer, status, sources, public_query,
         sources, extra.get("sources") or [])
     count = len(combined) - len(sources)
     diagnostic["added_read_sources"] = count
-    if not count:
+    # A rejected draft can miss already READ evidence even without new URLs.
+    # Permit one evidence-FIRST rewrite of the existing public packet if the
+    # scope reviewer explicitly found omissions. Never loop unboundedly.
+    if not count and not incomplete_bounded:
         return answer, status, sources
+    if not count:
+        diagnostic["reason"] = "RETRY_EXISTING_READ_EVIDENCE"
     # The first failed response is never fed back as an authority.
     initial_state = cfg.get("source_verification")
+    previous_revision = cfg.get("answer_revision")
     cfg["source_verification"] = {}
+    cfg["answer_revision"] = (
+        "Produce an evidence-first complete answer for every requested "
+        "part. Give concrete names and dates only when supported by the "
+        "actual READ public passages and cite the supporting original "
+        "source ID at the end of each material assertion. Use relevant "
+        "official evidence first and other trustworthy public WWW reports "
+        "when relevant. State a specific gap only if its facts are truly "
+        "unsupported. Previous failed drafts are not source evidence.")
     try:
         candidate, candidate_status = (synthesizer or reasoning.synthesize)(
             cfg, combined, web_status, scope, key, model, base,
@@ -126,14 +177,34 @@ def _recover_initial_evidence(cfg, answer, status, sources, public_query,
         cfg["source_verification"] = initial_state
         diagnostic["reason"] = "REGENERATION_UNAVAILABLE"
         return answer, status, sources
+    finally:
+        if previous_revision is None:
+            cfg.pop("answer_revision", None)
+        else:
+            cfg["answer_revision"] = previous_revision
     if candidate_status != "COMPLETE" or not isinstance(candidate, dict):
         cfg["source_verification"] = initial_state
         diagnostic["reason"] = "REGENERATION_INCOMPLETE"
         return answer, status, sources
-    diagnostic["reason"] = "REGENERATION_COMPLETED"
-    diagnostic["verified_after_retry"] = (
-        (cfg.get("source_verification") or {}).get("status")
-        in ("MODEL_REVIEW_NO_ISSUES", "PARTIAL_SOURCED_ANSWER"))
+    second_verification = cfg.get("source_verification") or {}
+    verified = second_verification.get("status") in (
+        "MODEL_REVIEW_NO_ISSUES", "PARTIAL_SOURCED_ANSWER")
+    earlier_missing = evidence.get("remaining_scope_count") or 0
+    remaining = second_verification.get("remaining_scope_parts") or []
+    improved_coverage = (
+        second_verification.get("ai5_scope_review") != "GAPS_FOUND"
+        or (earlier_missing > 0 and isinstance(remaining, list)
+            and 0 < len(remaining) < earlier_missing))
+    diagnostic["verified_after_retry"] = bool(verified)
+    if not verified or (incomplete_bounded and not improved_coverage):
+        # Never exchange a limited, honest answer for a still-unsupported
+        # response or another equally incomplete one merely to hide fallback.
+        cfg["source_verification"] = initial_state
+        diagnostic["reason"] = (
+            "REGENERATION_NOT_INDEPENDENTLY_VERIFIED" if not verified
+            else "NO_COVERAGE_IMPROVEMENT")
+        return answer, status, sources
+    diagnostic["reason"] = "VERIFIED_RECOVERY"
     return candidate, candidate_status, combined
 
 

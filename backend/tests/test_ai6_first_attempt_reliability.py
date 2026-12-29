@@ -172,3 +172,178 @@ def test_primary_law_specialist_is_not_modified_by_generic_retry():
         researcher=forbidden, synthesizer=forbidden)
     assert out is original
     assert len(sources) == 1
+
+
+
+def test_live_source_bounded_partial_triggers_first_turn_www_recovery():
+    """Replay the observed AI6 source_verification metadata, not just a toy status."""
+    cfg = {
+        "question": ("Does BAWASLU have election supervisory offices outside "
+                     "Indonesia? Which countries and cities have them, "
+                     "what are their responsibilities, and are these permanent offices?"),
+        "today": "2026-12-29",
+        "source_verification": {
+            "status": "SOURCE_BOUNDED_PARTIAL_UNAUDITED",
+            "reason": "UNSUPPORTED_CLAIMS",
+            "recovery_scope_review": "GAPS_FOUND",
+            "remaining_scope_count": 2,
+            "requested_part_evidence_count": 4,
+            "requested_part_missing_evidence_count": 0,
+            "initial_audit_status": "UNSUPPORTED_CLAIMS",
+            "post_correction_audit_status": "UNSUPPORTED_CLAIMS",
+        },
+    }
+    old = [row("WEB-1", "https://bawaslu.go.id/initial")]
+    seen = {}
+    def research(q, **kwargs):
+        seen["query"] = q
+        return {"status": "READ", "sources": [
+            row("WEB-1", "https://antaranews.com/news/appointment", kind="PUBLIC_REPORT"),
+            row("WEB-2", "https://bawaslu.go.id/new-appointment"),
+            row("WEB-3", "https://example.org/unread", status="SNIPPET_ONLY")]}
+    def synth(cfg, sources, *_args, history=()):
+        seen["source_urls"] = {s["url"] for s in sources}
+        seen["revision"] = cfg["answer_revision"]
+        cfg["source_verification"] = {
+            "status": "MODEL_REVIEW_NO_ISSUES",
+            "ai5_scope_review": "COVERED",
+            "independently_model_verified": True}
+        return answer("Named locations with valid citations."), "COMPLETE"
+    a, status, used = chat._recover_initial_evidence(
+        cfg, answer("Partial description."), "COMPLETE", old,
+        cfg["question"], "READ_SOURCES_AVAILABLE", {}, "key", "model",
+        "https://example.invalid", [], researcher=research, synthesizer=synth)
+    assert status == "COMPLETE"
+    assert a["body"] == "Named locations with valid citations."
+    assert len(used) == 3
+    assert "https://antaranews.com/news/appointment" in seen["source_urls"]
+    assert "https://bawaslu.go.id/new-appointment" in seen["source_urls"]
+    assert "https://example.org/unread" not in seen["source_urls"]
+    assert "countries" in seen["query"] and "locations" in seen["query"]
+    assert "wider public WWW" in seen["query"]
+    assert "Never require every" in seen["query"]
+    assert "Partial description" not in seen["query"]
+    assert cfg["first_attempt_recovery"]["attempted"] is True
+    assert cfg["first_attempt_recovery"]["verified_after_retry"] is True
+    assert cfg["first_attempt_recovery"]["reason"] == "VERIFIED_RECOVERY"
+    assert "answer_revision" not in cfg
+
+
+def test_when_no_additional_urls_scope_gaps_allow_one_existing_evidence_rewrite():
+    cfg = {"question": "Which locations operate temporarily?",
+           "today": "2026-12-29",
+           "source_verification": {
+               "status": "SOURCE_BOUNDED_PARTIAL_UNAUDITED",
+               "reason": "UNSUPPORTED_CLAIMS",
+               "recovery_scope_review": "GAPS_FOUND",
+               "remaining_scope_count": 2}}
+    old = [row("WEB-1", "https://example.org/already-read")]
+    called = []
+    def research(*args, **kwargs):
+        called.append("web")
+        return {"sources": [row("WEB-2", "https://example.org/already-read")]}
+    def synth(c, sources, *args, history=()):
+        called.append("second_synthesis")
+        c["source_verification"] = {
+            "status": "MODEL_REVIEW_NO_ISSUES",
+            "ai5_scope_review": "COVERED"}
+        return answer("Supported locations and status."), "COMPLETE"
+    result, _, used = chat._recover_initial_evidence(
+        cfg, answer("Partial"), "COMPLETE", old, cfg["question"], "READ",
+        {}, "key", "model", "base", [],
+        researcher=research, synthesizer=synth)
+    assert result["body"] == "Supported locations and status."
+    assert len(used) == 1
+    assert called == ["web", "second_synthesis"]
+    assert cfg["first_attempt_recovery"]["added_read_sources"] == 0
+
+
+def test_second_pass_unsupported_claims_cannot_replace_partial_original():
+    cfg = {"question": "How do public agencies document activities?",
+           "today": "2026-12-29",
+           "source_verification": {
+               "status": "SOURCE_BOUNDED_PARTIAL_UNAUDITED",
+               "reason": "UNSUPPORTED_CLAIMS",
+               "recovery_scope_review": "GAPS_FOUND",
+               "remaining_scope_count": 2}}
+    old = [row("WEB-1", "https://example.org/original")]
+    original = answer("Safely bounded but incomplete.")
+    def research(*args, **kwargs):
+        return {"sources": [row("WEB-2", "https://example.org/new")]}
+    def synth(c, sources, *args, history=()):
+        c["source_verification"] = {"status": "UNSUPPORTED_CLAIMS"}
+        return answer("A convincing but unsupported answer."), "COMPLETE"
+    result, status, src = chat._recover_initial_evidence(
+        cfg, original, "COMPLETE", old, cfg["question"], "READ", {},
+        "key", "model", "base", [], researcher=research, synthesizer=synth)
+    assert status == "COMPLETE"
+    assert result is original
+    assert src is old
+    assert cfg["source_verification"]["status"] == "SOURCE_BOUNDED_PARTIAL_UNAUDITED"
+    assert cfg["first_attempt_recovery"]["attempted"] is True
+    assert cfg["first_attempt_recovery"]["verified_after_retry"] is False
+
+
+def test_incomplete_no_reviewer_issues_does_not_trigger_unnecessary_search():
+    cfg = {"question": "What locations?", "today": "2026-12-29",
+           "source_verification": {
+               "status": "SOURCE_BOUNDED_PARTIAL_UNAUDITED",
+               "reason": "UNSUPPORTED_CLAIMS",
+               "recovery_scope_review": "COVERED",
+               "remaining_scope_count": 0}}
+    original = answer("A source-bounded response.")
+    def forbidden(*args, **kwargs):
+        raise AssertionError("No source gaps; no extra research")
+    result, _, _ = chat._recover_initial_evidence(
+        cfg, original, "COMPLETE",
+        [row("WEB-1", "https://example.org/one")],
+        cfg["question"], "READ", {}, "key", "model", "base", [],
+        researcher=forbidden, synthesizer=forbidden)
+    assert result is original
+    assert cfg["first_attempt_recovery"]["attempted"] is False
+
+
+def test_non_bawaslu_question_uses_general_public_sources_without_bawaslu_bias():
+    cfg = {"question": "How do coastal stations report rainfall?",
+           "today": "2026-12-29",
+           "source_verification": {
+               "status": "EVIDENCE_LIMITED", "reason": "UNSUPPORTED_CLAIMS"}}
+    original = answer("Insufficient evidence.")
+    old = [row("WEB-1", "https://example.org/initial")]
+    captured = []
+    def research(q, **kw):
+        captured.append(q)
+        return {"sources": [row("WEB-2", "https://example.org/new")]}
+    def synth(c, sources, *args, history=()):
+        c["source_verification"] = {"status": "MODEL_REVIEW_NO_ISSUES"}
+        return answer("Read evidence supports the summary."), "COMPLETE"
+    result, _, _ = chat._recover_initial_evidence(
+        cfg, original, "COMPLETE", old, cfg["question"], "READ",
+        {}, "key", "model", "base", [], researcher=research, synthesizer=synth)
+    assert result["body"].startswith("Read evidence")
+    assert "independently credible public WWW" in captured[0]
+    assert "Prioritize RELEVANT BAWASLU" not in captured[0]
+
+
+def test_retry_with_same_number_of_scope_gaps_keeps_original_answer():
+    cfg = {"question": "Which locations and duties?", "today": "2026-12-29",
+           "source_verification": {
+               "status": "SOURCE_BOUNDED_PARTIAL_UNAUDITED",
+               "reason": "UNSUPPORTED_CLAIMS",
+               "recovery_scope_review": "GAPS_FOUND",
+               "remaining_scope_count": 2}}
+    original = answer("Previously established source-bound facts.")
+    old = [row("WEB-1", "https://example.org/original")]
+    def research(*args, **kwargs):
+        return {"sources": [row("WEB-2", "https://example.org/extra")]}
+    def synth(c, sources, *args, history=()):
+        c["source_verification"] = {
+            "status": "MODEL_REVIEW_NO_ISSUES",
+            "ai5_scope_review": "GAPS_FOUND",
+            "remaining_scope_parts": ["locations", "duties"]}
+        return answer("Verified but equally incomplete."), "COMPLETE"
+    result, _, _ = chat._recover_initial_evidence(
+        cfg, original, "COMPLETE", old, cfg["question"], "READ",
+        {}, "key", "model", "base", [], researcher=research, synthesizer=synth)
+    assert result is original
+    assert cfg["first_attempt_recovery"]["reason"] == "NO_COVERAGE_IMPROVEMENT"

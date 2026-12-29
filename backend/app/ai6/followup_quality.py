@@ -136,9 +136,16 @@ def referent_names(antecedent, max_names=12):
                 or name.lower() in _NONCANDIDATE):
             continue
         # Generic sentence-style headings must not become candidate names.
-        if (match.re is _HEADING and not re.search(r":\s+|\s+[—–-]\s+", raw)
-                and len(name.split()) > 4):
-            continue
+        if match.re is _HEADING and not re.search(r":\s+|\s+[—–-]\s+", raw):
+            # Unqualified explanatory headings describe sections, not
+            # entities. They must not be compared as product/tool choices.
+            if (len(name.split()) > 4
+                    or re.match(
+                        r"^(?:how|why|what|when|where|which|main|"
+                        r"overall|general|summary|overview|limitations?|"
+                        r"challenges?|recommendations?|improvements?)\b",
+                        name, re.I)):
+                continue
         key = name.lower()
         if key not in seen:
             result.append(name)

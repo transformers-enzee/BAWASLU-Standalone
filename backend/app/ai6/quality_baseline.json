@@ -36,7 +36,7 @@
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "8ddb76db6c04e492159a35738dca45d369a26539",
     ".github/workflows/ai6-qa03-no-deploy.yml": "09a95098facc8aff8b988e6c58f6c72454741526",
     "backend/app/ai6/release_guard.py": "2894a1ebde81fbf7907026ff4189218b49b5c750",
-    "backend/app/ai6/followup_quality.py": "8ff3a77333ef6ae344b7e9c0a20c454591245076"
+    "backend/app/ai6/followup_quality.py": "a5157515d23117551e7fd1526424e18ddcc4e82e"
   },
   "configuration_contract": {
     "source_mode": "WEB_ONLY",
@@ -309,7 +309,7 @@
     "test_followup_exception": "Explicit previous-answer context for unrelated public topic requires absence of a specialist legal/BAWASLU scope shift; chained BAWASLU follow-ups preserve ancestral topic when previous turn is shorthand."
   },
   "phase46_qa_only": {
-    "status": "QA_ONLY_PENDING_FOCUSED_TESTS",
+    "status": "QA_ONLY_FOCUSED_RETEST",
     "source_base": "34f607fb08d84283725d8bfd5b843b06e894551b",
     "approved_release_unchanged": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:6cc7c218a31b70b6ffb1a49f3406b86829221a1c76f9244625e04500238eedf3",
     "observed_staging_issue": "Follow-up selection still fell back to evidence-limited answer after Phase4.5.",
@@ -330,6 +330,7 @@
       "Specialist QA04/QA04B paths, UI, saved chat isolation, and non-selection answers",
       "No GHCR publish and no Render deployment without separately requested approval"
     ],
-    "acceptance": "Run focused then full regression, confirm manual staging follow-up with source_verification details. No QA PASS claim until live retry confirms."
+    "acceptance": "Run focused then full regression, confirm manual staging follow-up with source_verification details. No QA PASS claim until live retry confirms.",
+    "targeted_test_correction": "Prevent generic narrative headings (e.g. how/why/main) from becoming selection candidates; no other module behavior changed."
   }
 }

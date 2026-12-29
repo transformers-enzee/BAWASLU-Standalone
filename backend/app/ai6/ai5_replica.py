@@ -15,7 +15,7 @@ import httpx
 from . import (
     ai5_brain_snapshot as frozen, legal, plenary_recovery, presentation,
     procedure, recovery, verification, qa04_full_process,
-    evidence_guidance, followup_quality, performance,
+    evidence_guidance, followup_quality,
 )
 from .language import preferred_language, strongly_mismatched
 
@@ -108,11 +108,8 @@ def _generate_request(context, key, model, base):
             {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
         ],
     }
-    timeout = performance.request_timeout(90, reserve=12)
-    if timeout < 3:
-        return None, "MODEL_TIMEOUT"
     try:
-        with httpx.Client(timeout=httpx.Timeout(timeout, connect=min(8, timeout))) as client:
+        with httpx.Client(timeout=httpx.Timeout(90, connect=8)) as client:
             reply = client.post(
                 base.rstrip("/") + "/responses", json=request,
                 headers={"Authorization": "Bearer " + key,
@@ -218,14 +215,6 @@ def _ai5_completeness_parity(answer, cfg, context, sources, web_status,
     if (not cfg.get("ai6_ai5_scope_review")
             or cfg.get("qa04_plenary_comparison")
             or qa04_full_process.wants_full_report_process(cfg["question"])):
-        return answer
-    # Completeness improvement is optional once the underlying claim-level
-    # answer was verified. Preserve that audited answer, not an unverified
-    # rewrite, if there is not enough time for another model + audit cycle.
-    if performance.active() and not performance.has_time(80):
-        details = cfg.setdefault("source_verification", {})
-        details["ai5_scope_review"] = "UNAVAILABLE"
-        details["ai5_scope_revision"] = "LATENCY_BUDGET_RETAINED_AUDITED_DRAFT"
         return answer
     # Topic-neutral completeness is required for every sourced question.
     # The former broad/dimension heuristic silently bypassed single-topic
@@ -355,11 +344,6 @@ def _recover_explanatory_answer(cfg, sources, context, web_status, language,
     This runs only after existing correction/rebuild attempts fail. It does
     not touch frozen AI5 prompts, retrieval, chat ownership or legal QA04.
     """
-    if performance.active() and not performance.has_time(55):
-        cfg["explanatory_recovery"] = {
-            "attempted": False, "generation_status": "SKIPPED_LATENCY_BUDGET",
-        }
-        return None
     plan = evidence_guidance.supported_part_packet(
         cfg["question"], sources,
         selection_followup=bool(cfg.get("ai6_selection_followup")))

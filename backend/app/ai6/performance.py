@@ -1,6 +1,6 @@
 """AI6-only request latency budget. Never changes AI5 or DANIA behavior.
 
-The budget limits optional model/recovery passes; expired audits fail CLOSED,
+The budget limits optional in-request recovery and audit waits; expired audits fail CLOSED,
 and no model answer is presented as verified without a completed source audit.
 """
 import os

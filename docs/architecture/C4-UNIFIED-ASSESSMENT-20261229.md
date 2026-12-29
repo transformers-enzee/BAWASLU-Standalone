@@ -260,3 +260,22 @@ pass shows the pipeline represents what an answer says, not how well a model rea
    and involvement layer has never been measured on real posts.
 6. The unified record is not persisted and no route serves it; wiring it into a stored
    assessment and an officer-facing view is a separate, approval-gated step.
+
+## 13. Addendum — real-post verification (2026-12-29)
+
+`C4-UNIFIED-REAL-POST-VERIFICATION-20261229.md` closes the fixture-only limitation for three
+real posts. Their complete paid provider answers were replayed through the real runner
+(`assessment_layer1_c4_20261225.run`) by `assessment_c4_replay_20261229`, producing
+`NEEDS_CONTEXT`, `NONE` and `POSSIBLE → V10` from real answers, plus an HR02 referral held for
+authorization and a P203 Phase 2 plan that is never executed. Status of the gaps above:
+
+* **Gap 3 is closed** — the framework text was supplied (`BAWASLU-AIA-FRAMEWORK-20261221`) and
+  the taxonomy in `assessment_review_c4_20261229` quotes it.
+* **Gap 5 is partly closed** — candidate *identity* is verified on real posts that name
+  registered candidates (V5-001/004/006/007 → MATCHED); candidate *involvement* still has no
+  real post to run on, because no recorded answer names a registered candidate. HR01 and HR03
+  are likewise exercised only by the synthetic matrix.
+* **Gaps 1, 2, 4 and 6 are unchanged.**
+* The candidate registry is now wired into the real runners (`registry_snapshot()` in
+  `ai_test_set_c4_20261225.run` and `scripts/c4_canary.py`), so a paid round records the
+  registry snapshot size instead of `NO_REGISTRY_SNAPSHOT`.

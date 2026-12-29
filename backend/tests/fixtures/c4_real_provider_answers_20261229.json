@@ -1,0 +1,521 @@
+{
+  "fixture_version": "C4_REAL_PROVIDER_ANSWERS_20261229_1",
+  "evidence_status": "RECORDED_PAID_PROVIDER_OUTPUT_NOT_GROUND_TRUTH",
+  "contract": "PHASE1_CONTEXT_20261225_C4",
+  "note": "The complete C4 wire answers a paid provider returned for three real V5 calibration posts, copied verbatim from the durable diagnostics store (/data/uploads/history/ai_assessment_diagnostics.jsonl) on 2026-12-29. The post text comes from the committed dataset (backend/app/ai_test_set_v5_dataset.json), so the post and the answer are the same pair the paid run used. These are model outputs, not human labels: they prove the pipeline runs end to end on real posts, they are not accuracy evidence and they are not frozen references. No provider request is made by any test that reads this file.",
+  "provenance": {
+    "source": "/data/uploads/history/ai_assessment_diagnostics.jsonl",
+    "exported_at": "2026-12-29",
+    "dataset_id": "BAWASLU_AI_TEST_SET_V5_C4_CANARY",
+    "run_contract": "LAYER1_20261225_COMPACT_5",
+    "run_prompt_versions": [
+      "LAYER1_PROMPT_20261225_9"
+    ],
+    "wire_contract": "PHASE1_CONTEXT_20261225_C4",
+    "paid_requests_made_for_this_fixture": 0
+  },
+  "registry": [
+    {
+      "id": "3",
+      "name": "Gibran Rakabuming Raka",
+      "aliases": [],
+      "province": "",
+      "regency_city": "",
+      "participations": [],
+      "channels": []
+    },
+    {
+      "id": "4",
+      "name": "Anies Baswedan",
+      "aliases": [],
+      "province": "",
+      "regency_city": "",
+      "participations": [],
+      "channels": []
+    },
+    {
+      "id": "6",
+      "name": "Prabowo Subianto",
+      "aliases": [
+        "Pak Wowo",
+        "Pak Bowo",
+        "Mas Bowo",
+        "Pak Prabowo"
+      ],
+      "province": "",
+      "regency_city": "",
+      "participations": [],
+      "channels": []
+    },
+    {
+      "id": "7",
+      "name": "Dedi Mulyadi",
+      "aliases": [
+        "KDM"
+      ],
+      "province": "",
+      "regency_city": "",
+      "participations": [],
+      "channels": []
+    },
+    {
+      "id": "8",
+      "name": "Purbaya Yudhi Sadewa",
+      "aliases": [
+        "Purbaya"
+      ],
+      "province": "",
+      "regency_city": "",
+      "participations": [],
+      "channels": []
+    },
+    {
+      "id": "9",
+      "name": "Jokowi",
+      "aliases": [
+        "Joko"
+      ],
+      "province": "",
+      "regency_city": "",
+      "participations": [],
+      "channels": []
+    }
+  ],
+  "posts": [
+    {
+      "key": "V5-043",
+      "stratum": "REGENCY_RESOLUTION",
+      "post_sha256": "bcc965a21ff77330a4e35e651859273003e860a1aef492f347647fc6fcbc7a6f",
+      "post_chars": 90,
+      "recorded_at": "2026-12-28T08:54:53.932640",
+      "run_id": "BAWASLU_AI_TEST_SET_V5_C4_CANARY/000004",
+      "dataset_id": "BAWASLU_AI_TEST_SET_V5_C4_CANARY",
+      "run_contract": "LAYER1_20261225_COMPACT_5",
+      "run_prompt_version": "LAYER1_PROMPT_20261225_9",
+      "schema_mode": "STRICT_JSON_SCHEMA",
+      "diagnostics": [],
+      "answer": {
+        "contract": "PHASE1_CONTEXT_20261225_C4",
+        "states": {
+          "ER01": "N",
+          "ER02": "N",
+          "ER03": "Y",
+          "ER04": "Y",
+          "ER05": "N",
+          "ER06": "N",
+          "BR01": "N",
+          "BR02": "N",
+          "BR03": "N",
+          "BR04": "N",
+          "BR05": "Y",
+          "BR06": "N",
+          "V01": "NNNN",
+          "V02": "NNNN",
+          "V03": "NNNN",
+          "V04": "NNNN",
+          "V05": "NNNN",
+          "V06": "NNNN",
+          "V07": "NNNN",
+          "V08": "NNNN",
+          "V09": "NNNN",
+          "V10": "NNNN",
+          "V11": "NNNN",
+          "V12": "NNNN",
+          "V13": "NNNN",
+          "V14": "NNNN",
+          "V15": "NNNN",
+          "V16": "NNNN",
+          "V17": "NNNN",
+          "V18": "NNNN",
+          "V19": "NNNN",
+          "V20": "NNNN",
+          "V21": "NNNN",
+          "V22": "NNNN",
+          "V23": "NNNN",
+          "V24": "NNNN"
+        },
+        "others": "NNN",
+        "support": [
+          {
+            "ref": "ER03",
+            "reason_en": "The post names electoral clientelism, which concerns electoral governance.",
+            "reason_id": "Postingan menyebut klientelisme elektoral, yang berkaitan dengan tata kelola pemilu.",
+            "quote": "Klientelisme Elektoral"
+          },
+          {
+            "ref": "ER04",
+            "reason_en": "The post explicitly discusses money politics, an electoral integrity issue.",
+            "reason_id": "Postingan secara eksplisit membahas politik uang, yang merupakan isu integritas pemilu.",
+            "quote": "Politik Uang"
+          },
+          {
+            "ref": "BR05",
+            "reason_en": "The post reports Bawaslu Kabupaten Semarang participating in an official activity.",
+            "reason_id": "Postingan melaporkan Bawaslu Kabupaten Semarang mengikuti kegiatan resmi.",
+            "quote": "Bawaslu Kabupaten Semarang Ikuti Pendalaman Materi Politik Uang dan Klientelisme Elektoral"
+          }
+        ],
+        "context": {
+          "locations": [
+            {
+              "mention": "Kabupaten Semarang",
+              "quote": "Bawaslu Kabupaten Semarang Ikuti Pendalaman Materi Politik Uang dan Klientelisme Elektoral",
+              "role": "INSTITUTIONAL_JURISDICTION",
+              "province": ""
+            }
+          ],
+          "activities": [
+            {
+              "mention": "Pendalaman Materi Politik Uang dan Klientelisme Elektoral",
+              "quote": "Bawaslu Kabupaten Semarang Ikuti Pendalaman Materi Politik Uang dan Klientelisme Elektoral",
+              "activity_type": "OFFICIAL_DUTY",
+              "activity_quote": "Pendalaman Materi Politik Uang dan Klientelisme Elektoral"
+            }
+          ],
+          "event_anchor": null,
+          "summary_en": "Bawaslu Kabupaten Semarang participated in a material-deepening activity on money politics and electoral clientelism.",
+          "summary_id": "Bawaslu Kabupaten Semarang mengikuti kegiatan pendalaman materi tentang politik uang dan klientelisme elektoral.",
+          "clues": [],
+          "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+          "anchor_note": "The post reports an official educational activity, not a qualifying substantive electoral event.",
+          "dates": []
+        }
+      }
+    },
+    {
+      "key": "V5-096",
+      "stratum": "MULTI_OR_AMBIGUOUS",
+      "post_sha256": "75f23dbb2a302feca7efb80ce5553cb03b4f2c62b6c297d546ce4e9c42317c6b",
+      "post_chars": 2000,
+      "recorded_at": "2026-12-28T08:55:15.844362",
+      "run_id": "BAWASLU_AI_TEST_SET_V5_C4_CANARY/000005",
+      "dataset_id": "BAWASLU_AI_TEST_SET_V5_C4_CANARY",
+      "run_contract": "LAYER1_20261225_COMPACT_5",
+      "run_prompt_version": "LAYER1_PROMPT_20261225_9",
+      "schema_mode": "STRICT_JSON_SCHEMA",
+      "diagnostics": [
+        {
+          "code": "C4_LOCATION_REJECTED",
+          "path": "locations",
+          "detail": "province must be empty or a verbatim part of its quote"
+        },
+        {
+          "code": "C4_GEO_ROLE_UNSUPPORTED",
+          "path": "locations",
+          "detail": "no PUBLISHER cue in the mention or in its own sentence",
+          "mention": "JAKARTA",
+          "check": "ROLE_UNSUPPORTED",
+          "role_raw": "PUBLISHER",
+          "role": "PUBLISHER"
+        }
+      ],
+      "answer": {
+        "contract": "PHASE1_CONTEXT_20261225_C4",
+        "states": {
+          "ER01": "Y",
+          "ER02": "Y",
+          "ER03": "Y",
+          "ER04": "Y",
+          "ER05": "N",
+          "ER06": "N",
+          "BR01": "N",
+          "BR02": "N",
+          "BR03": "N",
+          "BR04": "N",
+          "BR05": "N",
+          "BR06": "N",
+          "V01": "NNNN",
+          "V02": "NNNN",
+          "V03": "NNNN",
+          "V04": "NNNN",
+          "V05": "NNNN",
+          "V06": "NNNN",
+          "V07": "NNNN",
+          "V08": "NNNN",
+          "V09": "NNNN",
+          "V10": "YYYN",
+          "V11": "NNNN",
+          "V12": "NNNN",
+          "V13": "NNNN",
+          "V14": "NNNN",
+          "V15": "NNNN",
+          "V16": "NNNN",
+          "V17": "NNNN",
+          "V18": "NNNN",
+          "V19": "NNNN",
+          "V20": "NNNN",
+          "V21": "NNNN",
+          "V22": "NNNN",
+          "V23": "NNNN",
+          "V24": "NNNN"
+        },
+        "others": "NNN",
+        "support": [
+          {
+            "ref": "ER01",
+            "reason_en": "The post describes a bribery case involving a regional election dispute.",
+            "reason_id": "Pos tersebut menggambarkan kasus suap yang berkaitan dengan sengketa pemilihan kepala daerah.",
+            "quote": "ditangkap KPK dalam kasus suap sengketa Pilkada"
+          },
+          {
+            "ref": "ER02",
+            "reason_en": "The post directly refers to Pilkada and handling a regional election dispute.",
+            "reason_id": "Pos tersebut secara langsung menyebut Pilkada dan penanganan sengketa pemilihan kepala daerah.",
+            "quote": "Skandal suap penanganan sengketa pemilihan kepala daerah pada 2013"
+          },
+          {
+            "ref": "ER03",
+            "reason_en": "The post discusses an electoral dispute handled by the Constitutional Court.",
+            "reason_id": "Pos tersebut membahas sengketa pemilu yang ditangani Mahkamah Konstitusi.",
+            "quote": "kasus suap sengketa Pilkada"
+          },
+          {
+            "ref": "ER04",
+            "reason_en": "The post reports bribery connected to handling an electoral dispute and a resulting conviction.",
+            "reason_id": "Pos tersebut melaporkan suap yang berkaitan dengan penanganan sengketa pemilu dan hukuman yang dijatuhkan.",
+            "quote": "ia ditangkap KPK dalam kasus suap sengketa Pilkada dan akhirnya dijatuhi hukuman penjara seumur hidup"
+          },
+          {
+            "ref": "V10.VS01",
+            "reason_en": "The post describes a specific reported bribery act connected to the official handling of an electoral dispute.",
+            "reason_id": "Pos tersebut menggambarkan tindakan suap yang spesifik dan dilaporkan berkaitan dengan penanganan sengketa pemilu oleh pejabat.",
+            "quote": "Skandal suap penanganan sengketa pemilihan kepala daerah pada 2013"
+          },
+          {
+            "ref": "V10.VS02",
+            "reason_en": "The reported conduct concerns the handling of a regional election dispute.",
+            "reason_id": "Perbuatan yang dilaporkan berkaitan dengan penanganan sengketa pemilihan kepala daerah.",
+            "quote": "kasus suap sengketa Pilkada"
+          },
+          {
+            "ref": "V10.VS03",
+            "reason_en": "The post itself states that the official was arrested in the bribery case and later sentenced.",
+            "reason_id": "Pos itu sendiri menyatakan bahwa pejabat tersebut ditangkap dalam kasus suap dan kemudian dijatuhi hukuman.",
+            "quote": "ditangkap KPK dalam kasus suap sengketa Pilkada dan akhirnya dijatuhi hukuman penjara seumur hidup"
+          }
+        ],
+        "context": {
+          "locations": [
+            {
+              "mention": "Kalimantan Barat",
+              "quote": "keluarga sederhana di pedalaman Kalimantan Barat",
+              "role": "MENTION_ONLY",
+              "province": "Kalimantan Barat"
+            },
+            {
+              "mention": "JAKARTA",
+              "quote": "JAKARTA – Tidak semua perjalanan menuju puncak kekuasaan berakhir dengan kehormatan.",
+              "role": "PUBLISHER",
+              "province": ""
+            },
+            {
+              "mention": "Putussibau",
+              "quote": "Akil Mochtar lahir di Putussibau, Kalimantan Barat, pada 18 Oktober 1960.",
+              "role": "MENTION_ONLY",
+              "province": "Kalimantan Barat"
+            },
+            {
+              "mention": "Pontianak",
+              "quote": "Setelah menyelesaikan pendidikan menengah di Pontianak, Akil melanjutkan kuliah di Fakultas Hukum Universitas Panca Bhakti.",
+              "role": "MENTION_ONLY",
+              "province": "Kalimantan Barat"
+            }
+          ],
+          "activities": [],
+          "event_anchor": {
+            "value": "kasus suap sengketa Pilkada",
+            "quote": "ditangkap KPK dalam kasus suap sengketa Pilkada dan akhirnya dijatuhi hukuman penjara seumur hidup",
+            "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+            "reported_via": ""
+          },
+          "summary_en": "The post recounts Akil Mochtar's career and reports his arrest and life-imprisonment sentence in a bribery case involving a regional election dispute.",
+          "summary_id": "Pos tersebut menceritakan karier Akil Mochtar serta melaporkan penangkapan dan hukuman penjara seumur hidupnya dalam kasus suap yang melibatkan sengketa Pilkada.",
+          "clues": [
+            {
+              "kind": "RELEVANCE",
+              "quote": "sengketa pemilihan kepala daerah",
+              "question": "What makes the post electorally relevant?"
+            },
+            {
+              "kind": "EVIDENCE_VERIFICATION",
+              "quote": "akhirnya dijatuhi hukuman penjara seumur hidup",
+              "question": "Does the post report an institutional or judicial outcome?"
+            }
+          ],
+          "anchor_status": "ANCHORED",
+          "anchor_note": "The post reports a specific bribery case concerning a regional election dispute.",
+          "dates": [
+            {
+              "value": "2013",
+              "quote": "Skandal suap penanganan sengketa pemilihan kepala daerah pada 2013",
+              "kind": "INCIDENT_DATE"
+            },
+            {
+              "value": "18 Oktober 1960",
+              "quote": "Akil Mochtar lahir di Putussibau, Kalimantan Barat, pada 18 Oktober 1960.",
+              "kind": "OTHER_DATE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "V5-103",
+      "stratum": "ROLE_COVERAGE",
+      "post_sha256": "5915354cadcbaa8629a6095109cd5cdfdf7068be376dbc0d72da80e9df53a3f1",
+      "post_chars": 166,
+      "recorded_at": "2026-12-28T08:54:34.772919",
+      "run_id": "BAWASLU_AI_TEST_SET_V5_C4_CANARY/000003",
+      "dataset_id": "BAWASLU_AI_TEST_SET_V5_C4_CANARY",
+      "run_contract": "LAYER1_20261225_COMPACT_5",
+      "run_prompt_version": "LAYER1_PROMPT_20261225_9",
+      "schema_mode": "STRICT_JSON_SCHEMA",
+      "diagnostics": [
+        {
+          "code": "C4_ANCHOR_REJECTED",
+          "path": "event_anchor",
+          "detail": "deterministic anchor checks failed: CLASS_SUPPORTED_BY_EVIDENCE",
+          "checks": [
+            "CLASS_SUPPORTED_BY_EVIDENCE"
+          ],
+          "value": "Ratusan massa menyerbu kantor Bawaslu Kabupaten Bulukumba",
+          "anchor_class": "REPORTED_ALLEGED_CONDUCT"
+        },
+        {
+          "code": "C4_GEO_INSTITUTION_AS_INCIDENT",
+          "path": "locations",
+          "detail": "an institution ('bawaslu') is given as the incident place",
+          "mention": "kantor Bawaslu Kabupaten Bulukumba",
+          "check": "INSTITUTION_AS_INCIDENT",
+          "role_raw": "INCIDENT_LOCATION",
+          "role": "INCIDENT_LOCATION"
+        },
+        {
+          "code": "C4_GEO_ROLE_UNSUPPORTED",
+          "path": "locations",
+          "detail": "no INCIDENT_LOCATION cue in the mention or in its own sentence",
+          "mention": "kantor Bawaslu Kabupaten Bulukumba",
+          "check": "ROLE_UNSUPPORTED",
+          "role_raw": "INCIDENT_LOCATION",
+          "role": "INCIDENT_LOCATION"
+        }
+      ],
+      "answer": {
+        "contract": "PHASE1_CONTEXT_20261225_C4",
+        "states": {
+          "ER01": "N",
+          "ER02": "Y",
+          "ER03": "Y",
+          "ER04": "Y",
+          "ER05": "Y",
+          "ER06": "N",
+          "BR01": "N",
+          "BR02": "N",
+          "BR03": "N",
+          "BR04": "N",
+          "BR05": "N",
+          "BR06": "N",
+          "V01": "NNNN",
+          "V02": "NNNN",
+          "V03": "NNNN",
+          "V04": "NNNN",
+          "V05": "NNNN",
+          "V06": "NNNN",
+          "V07": "NNNN",
+          "V08": "NNNN",
+          "V09": "NNNN",
+          "V10": "NNNN",
+          "V11": "NNNN",
+          "V12": "NNNN",
+          "V13": "NNNN",
+          "V14": "NNNN",
+          "V15": "NNNN",
+          "V16": "NNNN",
+          "V17": "NNNN",
+          "V18": "NNNN",
+          "V19": "NNNN",
+          "V20": "NNNN",
+          "V21": "UYUN",
+          "V22": "NNNN",
+          "V23": "NNNN",
+          "V24": "NNNN"
+        },
+        "others": "NNN",
+        "support": [
+          {
+            "ref": "ER02",
+            "reason_en": "The post describes a protest connected to an alleged Pilkada violation.",
+            "reason_id": "Postingan menggambarkan protes yang terkait dengan dugaan pelanggaran Pilkada.",
+            "quote": "Mereka protes adanya dugaan pelanggaran Pilkada."
+          },
+          {
+            "ref": "ER03",
+            "reason_en": "The post refers to an alleged violation concerning the Pilkada.",
+            "reason_id": "Postingan merujuk pada dugaan pelanggaran terkait Pilkada.",
+            "quote": "dugaan pelanggaran Pilkada"
+          },
+          {
+            "ref": "ER04",
+            "reason_en": "The post reports an alleged Pilkada violation.",
+            "reason_id": "Postingan melaporkan dugaan pelanggaran Pilkada.",
+            "quote": "dugaan pelanggaran Pilkada"
+          },
+          {
+            "ref": "ER05",
+            "reason_en": "The protest expresses a public concern about an alleged Pilkada violation.",
+            "reason_id": "Protes tersebut menunjukkan kekhawatiran publik mengenai dugaan pelanggaran Pilkada.",
+            "quote": "Mereka protes adanya dugaan pelanggaran Pilkada."
+          },
+          {
+            "ref": "V21.VS01",
+            "reason_en": "The post says hundreds of people stormed a Bawaslu office, but it does not make clear whether this constituted coercion, intimidation or electoral violence.",
+            "reason_id": "Postingan menyebut ratusan orang menyerbu kantor Bawaslu, tetapi tidak jelas apakah tindakan tersebut merupakan pemaksaan, intimidasi, atau kekerasan elektoral.",
+            "quote": null
+          },
+          {
+            "ref": "V21.VS02",
+            "reason_en": "The reported conduct is connected to Bawaslu and an alleged Pilkada violation.",
+            "reason_id": "Perbuatan yang dilaporkan terkait dengan Bawaslu dan dugaan pelanggaran Pilkada.",
+            "quote": "kantor Bawaslu Kabupaten Bulukumba"
+          },
+          {
+            "ref": "V21.VS03",
+            "reason_en": "The wording supports the reported storming and protest, but does not expressly characterize them as coercion, intimidation or violence.",
+            "reason_id": "Pernyataan mendukung laporan tentang penyerbuan dan protes, tetapi tidak secara tegas menyebutnya sebagai pemaksaan, intimidasi, atau kekerasan.",
+            "quote": null
+          }
+        ],
+        "context": {
+          "locations": [
+            {
+              "mention": "kantor Bawaslu Kabupaten Bulukumba",
+              "quote": "Ratusan massa menyerbu kantor Bawaslu Kabupaten Bulukumba.",
+              "role": "INCIDENT_LOCATION",
+              "province": ""
+            }
+          ],
+          "activities": [
+            {
+              "mention": "protes adanya dugaan pelanggaran Pilkada",
+              "quote": "Mereka protes adanya dugaan pelanggaran Pilkada.",
+              "activity_type": "OTHER",
+              "activity_quote": "protes adanya dugaan pelanggaran Pilkada"
+            }
+          ],
+          "event_anchor": {
+            "value": "Ratusan massa menyerbu kantor Bawaslu Kabupaten Bulukumba",
+            "quote": "Ratusan massa menyerbu kantor Bawaslu Kabupaten Bulukumba.",
+            "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+            "reported_via": ""
+          },
+          "summary_en": "The post reports that hundreds of people stormed the Bawaslu office in Bulukumba Regency and protested an alleged Pilkada violation.",
+          "summary_id": "Postingan melaporkan bahwa ratusan massa menyerbu kantor Bawaslu Kabupaten Bulukumba dan memprotes dugaan pelanggaran Pilkada.",
+          "clues": [],
+          "anchor_status": "ANCHORED",
+          "anchor_note": "The post reports a specific alleged incident involving a Bawaslu office and a Pilkada-related protest.",
+          "dates": []
+        }
+      }
+    }
+  ]
+}

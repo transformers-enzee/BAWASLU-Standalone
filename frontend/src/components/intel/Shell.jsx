@@ -13,11 +13,16 @@ import DemoAccessNavigation from '@/demo/DemoAccessNavigation.jsx';
 const POLRI_DEMO=import.meta.env.VITE_POLRI_DEMO==='1';
 export default function Shell(){
  const [open,setOpen]=useState(false),[deniedView,setDeniedView]=useState(false),[user,setUser]=useState(null),[access,setAccess]=useState(null),[error,setError]=useState('');
- const [buildInfo,setBuildInfo]=useState({build_version:null,commit:''});
+ const [buildInfo,setBuildInfo]=useState({build_version:null,commit:'',release_label:''});
  const menuDialog=useRef(null), menuTrigger=useRef(null), mainContent=useRef(null);
  const uiBuildVersion=import.meta.env.VITE_BUILD_VERSION||'';
  const uiBuildCommit=import.meta.env.VITE_BUILD_COMMIT||'';
- const mismatchedBuild=Boolean((uiBuildVersion&&buildInfo.build_version&&uiBuildVersion!==buildInfo.build_version)||(uiBuildCommit&&buildInfo.commit&&uiBuildCommit!==buildInfo.commit));
+ const uiReleaseLabel=import.meta.env.VITE_RELEASE_LABEL||'';
+ // The branch release label and the commit it was built from, beside the numeric build
+ // version. The API supplies them at runtime; the bundle's own values are the fallback.
+ const releaseLabel=buildInfo.release_label||uiReleaseLabel;
+ const buildCommit=buildInfo.commit||uiBuildCommit;
+ const mismatchedBuild=Boolean((uiBuildVersion&&buildInfo.build_version&&uiBuildVersion!==buildInfo.build_version)||(uiBuildCommit&&buildInfo.commit&&uiBuildCommit!==buildInfo.commit)||(uiReleaseLabel&&buildInfo.release_label&&uiReleaseLabel!==buildInfo.release_label));
  const location=useLocation(),navigate=useNavigate(),{language,setLanguage,t}=useLanguage();
  const demo=Boolean(window.__BAWASLU_DEMO_REPLICA__);
  const liveDemo=Boolean(window.__BAWASLU_LIVE_DEMO__);
@@ -30,7 +35,7 @@ export default function Shell(){
  };
  const logout=()=>base44.auth.logout(true);
  useEffect(()=>{base44.auth.me().then(setUser).catch(()=>{});base44.functions.invoke('getMyEffectiveAccess',{}).then(r=>setAccess(r.data.access)).catch(e=>setError(e.response?.data?.error||'Unable to load BAWASLU access. Please reload.'))},[]);
- useEffect(()=>{const controller=new AbortController();fetch('/api/health',{signal:controller.signal,cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Build metadata unavailable');return r.json()}).then(info=>setBuildInfo({build_version:info.build_version||null,commit:info.commit||''})).catch(()=>{});return ()=>controller.abort()},[]);
+ useEffect(()=>{const controller=new AbortController();fetch('/api/health',{signal:controller.signal,cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Build metadata unavailable');return r.json()}).then(info=>setBuildInfo({build_version:info.build_version||null,commit:info.commit||'',release_label:info.release_label||''})).catch(()=>{});return ()=>controller.abort()},[]);
  useEffect(()=>{setOpen(false);setDeniedView(false)},[location.pathname,location.search]);
  useEffect(()=>{
   if(!open)return;
@@ -68,7 +73,7 @@ export default function Shell(){
    <div className="sr-only" data-build-version={buildInfo.build_version||'unavailable'} data-ui-build-version={uiBuildVersion||'unavailable'} data-ui-build-commit={uiBuildCommit||'unavailable'}>BAWASLU API build {buildInfo.build_version||'unavailable'}, browser UI build {uiBuildVersion||'unavailable'}</div>
    {mismatchedBuild&&<div role="alert" className="mx-5 mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"><span>The browser is showing an older interface (UI {uiBuildVersion}; server {buildInfo.build_version}). Reload to apply the latest dashboard and Watchlist fixes.</span><button type="button" className="rounded-md bg-amber-900 px-3 py-2 font-semibold text-white" onClick={()=>window.location.reload()}>Reload latest interface</button></div>}
    <main ref={mainContent} id="workspace-main-content" tabIndex={-1} className={deniedView?'min-h-screen flex items-center justify-center p-5 md:p-9':location.pathname==='/'?'max-w-[1600px] mx-auto p-4 md:px-6 md:py-4':commandCentreMosaic?'w-full p-0 lg:h-[calc(100dvh-72px)] lg:overflow-hidden':location.pathname==='/monitoring'?'max-w-[1530px] mx-auto p-3 md:px-5 md:py-3 mo-monitoring-main':'max-w-[1530px] mx-auto p-5 md:p-9'}><Outlet context={{access,setDeniedView}}/></main>
-   {!commandCentreMosaic&&<footer className="px-5 pb-2 text-[10px] text-slate-400 text-right" style={POLRI_DEMO&&demo?{display:"none"}:undefined} aria-label="Build version">UI {uiBuildVersion?'v'+uiBuildVersion:'unknown'} · API {buildInfo.build_version?'v'+buildInfo.build_version:'unavailable'}</footer>}{POLRI_DEMO&&demo&&<footer className="px-5 pb-2 text-[10px] text-slate-400 text-right" aria-label="Demo build">Smart Radar · Demo</footer>}
+   {!commandCentreMosaic&&<footer className="px-5 pb-2 text-[10px] text-slate-400 text-right" style={POLRI_DEMO&&demo?{display:"none"}:undefined} aria-label="Build version">UI {uiBuildVersion?'v'+uiBuildVersion:'unknown'} · API {buildInfo.build_version?'v'+buildInfo.build_version:'unavailable'}{releaseLabel?' · '+releaseLabel:''}{buildCommit?' · '+buildCommit:''}</footer>}{POLRI_DEMO&&demo&&<footer className="px-5 pb-2 text-[10px] text-slate-400 text-right" aria-label="Demo build">Smart Radar · Demo</footer>}
   </div>
  </div>{window.__BAWASLU_DEMO_REPLICA__&&!import.meta.env.VITE_DEMO_STANDALONE&&<DemoFeedbackWidget/>}{liveDemo&&location.pathname!=='/feedback'&&location.pathname!=='/feedback/'&&<StagingFeedbackWidget/>}</>;
 }

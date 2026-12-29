@@ -429,6 +429,7 @@ def _report(expected, out, actual):
 def _run(prepared, db):
     """Reserve, send the single request, then log the paid call durably."""
     from app import ai_test_set_v1 as testset
+    from app import assessment_candidate_involvement_20261229 as involvement
     from app import assessment_layer1_c4_20261225 as c4_layer
     run_id, version = _next_run_id()
     reserved = _reserve(db, prepared)
@@ -436,7 +437,8 @@ def _run(prepared, db):
     out = c4_layer.run(prepared["text"], send, max_attempts=1,
                        diagnostic_context={"run_id": run_id,
                                            "test_key": prepared["plan"]["test_key"],
-                                           "dataset_id": CANARY_DATASET})
+                                           "dataset_id": CANARY_DATASET},
+                       candidates=involvement.registry_snapshot(db))
     record = {"run_id": run_id, "schema_mode": out.get("schema_mode"),
               "provider_status": out.get("provider_status"),
               "contract": out.get("contract"), "prompt_version": out.get("prompt_version"),

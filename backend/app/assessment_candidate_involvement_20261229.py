@@ -39,6 +39,7 @@ current prompt does not request. That gap is recorded on every block as
 ``unregistered_person_extraction: NOT_IMPLEMENTED``, and a block built without a registry
 snapshot records ``registry_row_count: 0`` with its own status basis.
 """
+import json
 import re
 
 from .candidate_identity_v13 import CandidateResolver, normalize_name
@@ -369,3 +370,32 @@ def validate_candidate_block(block):
 def normalize(value):
     """The registry's own identity key, re-exported for callers that sort or dedupe."""
     return normalize_name(value)
+
+
+def registry_snapshot(db):
+    """Read-only snapshot of the officer-approved candidate registry for one C4 run.
+
+    ``WatchlistItem`` rows of ``type == 'Candidate'`` are the registry the resolver already
+    uses elsewhere; this only reads them, so a run records ``registry_row_count`` instead of
+    ``NO_REGISTRY_SNAPSHOT``. Ids are strings because the resolver keys on canonical string
+    ids, and aliases come from ``candidate_aliases_json``.
+
+    ``participations`` and ``channels`` stay empty: a verified contest ballot or a linked
+    account needs its own verified source record, and inventing one here would let the
+    resolver claim a match the registry has not approved. Nothing is created or written.
+    """
+    from .models import WatchlistItem
+
+    rows = []
+    for item in (db.query(WatchlistItem)
+                   .filter(WatchlistItem.type == "Candidate")
+                   .order_by(WatchlistItem.id).all()):
+        try:
+            aliases = json.loads(item.candidate_aliases_json or "[]")
+        except ValueError:
+            aliases = []
+        rows.append({"id": str(item.id), "name": item.name,
+                     "aliases": [alias for alias in aliases if isinstance(alias, str)],
+                     "province": item.province or "", "regency_city": item.regency_city or "",
+                     "participations": [], "channels": []})
+    return rows

@@ -46,6 +46,7 @@ from . import ai_provider_config
 from . import ai_test_set_v1 as testset
 from . import ai_test_set_v5_20261225 as v5
 from . import assessment_layer1_c4_20261225 as c4
+from .assessment_candidate_involvement_20261229 import registry_snapshot
 
 SWITCH = "BAWASLU_LAYER1_CONTEXT_CONTRACT"
 MODE = "C4"
@@ -261,6 +262,9 @@ def run(db, user, keys=None, send_factory=None, dataset=None, source="OFFLINE_FI
     model = ai_provider_config.model("OPENAI_MODEL")
     dataset_id = OFFLINE_DATASET_ID if source == "OFFLINE_FIXTURE" else DATASET_ID
     sender = None
+    # One read-only registry snapshot per round: the unified record identifies candidates
+    # from the officer-approved registry instead of reporting an empty block.
+    candidates = registry_snapshot(db)
     started = datetime.utcnow()
     results, comparisons, anchors = [], [], []
     calls = hits = 0
@@ -290,7 +294,8 @@ def run(db, user, keys=None, send_factory=None, dataset=None, source="OFFLINE_FI
             if sender is None:
                 sender = send_factory() if send_factory is not None else c4.layer_sender()
             began = monotonic()
-            out = c4.run(text, sender, max_attempts=max(1, int(max_attempts)))
+            out = c4.run(text, sender, max_attempts=max(1, int(max_attempts)),
+                         candidates=candidates)
             elapsed = round(monotonic() - began, 2)
             if source == "PROVIDER":
                 calls += 1

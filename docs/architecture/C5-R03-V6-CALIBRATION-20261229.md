@@ -163,9 +163,58 @@ The store lives under `uploads/history`, which `main.py`'s `_PublicUploads` refu
 path segment, so `/uploads/history/…` answers 404 — verified for both the review page and the
 package itself. Nothing in the repository carries post text.
 
-**Weak supporting evidence to review first.** Every case proposes only 2 of the 12 ER/BR
-criteria; the other 10 are shown as `NOT_STATED` for each case (50 of 60 criterion slots). Both
-candidate cases carry `LOW` confidence on relevance and on every criterion, and the
-province/regency attribution is `LOW` on the ambiguous-allegation and multi-geography cases.
-The `R03_CATEGORY` case is the strongest, at `HIGH` relevance confidence with a verbatim
-evidence excerpt.
+### 8.1 Every criterion is proposed, with its basis
+
+`backend/app/v6_criteria_20261229.py` proposes a state for all twelve ER/BR criteria of every
+case from the post's own words and the recorded pipeline reads, offline and without a provider
+request. No criterion reaches the reviewer as an empty slot, and every proposal names its basis:
+
+| Basis | Rule |
+| --- | --- |
+| `AUTHORED_PROPOSAL` | the calibration package's own authored value is kept, for `YES` or `NO` |
+| `DETERMINISTIC_TEXT_EVIDENCE` | a span matching the criterion's registry definition is in the post; the span travels with the proposal |
+| `PIPELINE_READ` | the recorded assessment already proposed an R03 category whose evidence span supports `ER04` |
+| `VERIFIED_ABSENCE` | the post names no election body of any kind, so `BR01`–`BR06` cannot apply |
+| `UNRESOLVED` | nothing in the post resolves the criterion; it stays `UNDETERMINED` |
+
+A criterion is never proposed `NO` merely because a cue is missing: absence of a cue is not
+evidence of absence of the subject. An electoral criterion is never proposed `NO` at all, and an
+institutional criterion is `NO` only with the absence rule stated in the proposal itself and
+flagged for the reviewer.
+
+On the current package: **36 of 60** criteria carry a supported proposed state — **12**
+affirmative spans and **24** verified absences — and **24** remain explicitly unresolved, each
+naming the evidence that would settle it. Both candidate cases and the multi-geography case are
+flagged `INSUFFICIENT_SOURCE_EVIDENCE` (fewer than three affirmative spans), and the
+`CANDIDATE_SUPPORTED` case is additionally flagged `NO_ELECTORAL_ANCHOR`.
+
+### 8.2 Fields that need a human decision come first
+
+Every field is scored for attention, and the page opens with a "Fields needing your judgment"
+index (14 high, 66 medium on the current package) linking straight to each one. Flagged as high:
+low-confidence candidate identity and involvement, ambiguous or low-confidence geographic
+attribution, several geographic roles in one post, every potential-violation category proposal,
+screening that needs context, and low-confidence overall relevance. Unresolved criteria are
+flagged medium with the reason, and each field still carries its own confirm / correct /
+unresolved controls and a place to record the excerpt that supports the correction.
+
+### 8.3 One consolidated export, validated before it is recorded
+
+The page exports a single decision file for all five cases, and refuses to export until every
+field of every case is decided (115 fields on the current package). The importer validates, in
+order: package identity (dataset, calibration version, package digest), the authoritative
+review-bundle digest, the registry and criteria versions, the reviewer name and the export
+timestamp, an exact match between decided and expected fields with no duplicate or unknown
+entry, and a corrected or unresolved field's own value or reason. Only then are the rows
+appended to `decisions.jsonl`, each as `RECORDED_ONLY_NOT_CONFIRMED`. Nothing in this path can
+freeze a reference or set `HUMAN_CONFIRMED`.
+
+### 8.4 Review versions and the superseded digest
+
+Regenerating the page changes its digest, so every generation appends to
+`review/v6-review/history.jsonl`: the new bundle becomes the authoritative review version and
+the previous one is recorded as superseded. Decisions exported against a superseded bundle are
+refused. The version-1 record was reconstructed from the preserved page after regeneration; its
+companion digest was not preserved, so it is recorded as a prefix with the gap stated rather
+than invented. The current authoritative version is `BAWASLU_V6_REVIEW_20261229_2`, companion
+sha256 `14474a10…9c34`.

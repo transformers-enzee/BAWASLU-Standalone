@@ -84,14 +84,29 @@ def main():
     finally:
         db.close()
     written = review.write_bundle(package, package_sha, provenance=provenance)
+    bundle = review.build_bundle(package, package_sha, provenance=provenance)
     print(json.dumps({
         "review_version": review.REVIEW_VERSION,
+        "criteria_version": bundle["criteria_version"],
         "package_sha256": package_sha,
         "package_status": package["status"],
-        "cases": [{"public_id": pid, "status": p["status"],
-                   "failed_checks": [c["check"] for c in p["checks"] if not c["passed"]],
-                   "collected_at": p.get("collected_at")} for pid, p in provenance.items()],
-        "written": written,
+        "review_bundle_sha256": written["history"]["companion_sha256"],
+        "supersedes": written["supersedes"],
+        "criteria": bundle["criteria_summary"],
+        "attention": {"high": sum(1 for row in bundle["attention"]
+                                  if row["attention"] == review.ATTENTION_HIGH),
+                      "medium": sum(1 for row in bundle["attention"]
+                                    if row["attention"] == review.ATTENTION_MEDIUM)},
+        "cases": [{"public_id": case["public_id"],
+                   "case_class": case["case_class"],
+                   "status": provenance[case["public_id"]]["status"],
+                   "failed_checks": [c["check"] for c in provenance[case["public_id"]]["checks"]
+                                     if not c["passed"]],
+                   "collected_at": provenance[case["public_id"]].get("collected_at"),
+                   "criteria": case["criteria_counts"],
+                   "flags": [flag["flag"] for flag in case["flags"]]}
+                  for case in bundle["cases"]],
+        "written": written["files"],
     }, indent=2))
 
 

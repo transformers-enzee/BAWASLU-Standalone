@@ -1,0 +1,1147 @@
+{
+  "contract": "C5_UNIFIED_ASSESSMENT_20261229_1",
+  "status": "DRAFT_OFFLINE_ONLY",
+  "active": false,
+  "c5_status": "ASSESSED_C5",
+  "source": {
+    "text": "Badan Pengawas Pemilu (Bawaslu) mengungkap, pihaknya tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka sebagai calon wakil presiden (cawapres) pada Pilpres 2024. Hal tersebut diungkap Ketua Bawaslu Rahmat Bagja saat ditanya Hakim Mahkamah Konstitusi (MK) Saldi Isra dalam sidang Nomor 01/PHPU.PRES-XXIV/2026, di Gedung MK, Jakarta, Rabu (23/9/2026) malam. sumber: IDN Times . . . ______________ #mk  #bawaslu  #kpu  #sidangmk  #gibran ",
+    "length": 498,
+    "sha256": "dd44a34a9d8594434ddb26c8502c2496972eed8ce8f7705f9c09eed199d7f85e",
+    "input_stream": "SOCIAL_LISTENING",
+    "instruction_injection": {
+      "suspected": false,
+      "cues": [],
+      "effect": "NONE - validated states, quotes and roles are unchanged",
+      "detector_version": "C4_OUTCOME_STATUS_20261229_1"
+    },
+    "source_attribution": "POST_TEXT"
+  },
+  "framework": {
+    "document": "BAWASLU AI Assessment Framework v1.0",
+    "document_id": "BAWASLU-AIA-FRAMEWORK-20261221",
+    "dated": "2026-12-21",
+    "status": "FINALIZED",
+    "availability": "supplied in the milestone brief; the PDF is not present in this repository, so the requirement text is quoted rather than re-read"
+  },
+  "outcome": {
+    "version": "C4_OUTCOME_STATUS_20261229_1",
+    "status": "SUPPORTED",
+    "leading_areas": [
+      "candidates",
+      "geography",
+      "relevance",
+      "screening"
+    ],
+    "counts": {
+      "SUPPORTED": 4,
+      "UNRESOLVED": 0,
+      "CONFLICTING": 0,
+      "NOT_APPLICABLE": 1,
+      "NOT_ASSESSED": 0,
+      "FAILED": 0
+    },
+    "areas": {
+      "relevance": {
+        "status": "SUPPORTED",
+        "basis": "at least one criterion is supported by a source excerpt"
+      },
+      "event": {
+        "status": "NOT_APPLICABLE",
+        "basis": "the post reports no qualifying event"
+      },
+      "geography": {
+        "status": "SUPPORTED",
+        "basis": "1 place(s) resolved to a province"
+      },
+      "candidates": {
+        "status": "SUPPORTED",
+        "basis": "every mention resolved to one registry identity"
+      },
+      "screening": {
+        "status": "SUPPORTED",
+        "basis": "V24 screened as possible with a source excerpt"
+      }
+    },
+    "rule": "most serious area outcome wins: FAILED > CONFLICTING > UNRESOLVED > SUPPORTED > NOT_APPLICABLE > NOT_ASSESSED",
+    "legal_status": "NOT_ASSESSED",
+    "note": "the outcome names how settled the assessment is; it is not a finding"
+  },
+  "relevance": {
+    "version": "C4_EVIDENCE_KIND_20261229_2",
+    "label": "RELEVANT",
+    "er": "YES",
+    "br": "YES",
+    "categories": [
+      "ELECTORAL_OPERATIONS",
+      "BAWASLU_REPUTATION"
+    ],
+    "pending": [],
+    "criteria": {
+      "ER01": {
+        "state": "YES",
+        "evidence_kind": "EXPLICIT",
+        "reason_en": "Authored fixture reason.",
+        "quote": "calon wakil presiden (cawapres) pada Pilpres 2024"
+      },
+      "ER02": {
+        "state": "NO",
+        "evidence_kind": "ABSENT",
+        "reason_en": "No indication in the post text.",
+        "quote": null
+      },
+      "ER03": {
+        "state": "YES",
+        "evidence_kind": "EXPLICIT",
+        "reason_en": "Authored fixture reason.",
+        "quote": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan"
+      },
+      "ER04": {
+        "state": "NO",
+        "evidence_kind": "ABSENT",
+        "reason_en": "No indication in the post text.",
+        "quote": null
+      },
+      "ER05": {
+        "state": "NO",
+        "evidence_kind": "ABSENT",
+        "reason_en": "No indication in the post text.",
+        "quote": null
+      },
+      "ER06": {
+        "state": "NO",
+        "evidence_kind": "ABSENT",
+        "reason_en": "No indication in the post text.",
+        "quote": null
+      },
+      "BR01": {
+        "state": "YES",
+        "evidence_kind": "EXPLICIT",
+        "reason_en": "Authored fixture reason.",
+        "quote": "Badan Pengawas Pemilu (Bawaslu) mengungkap"
+      },
+      "BR02": {
+        "state": "YES",
+        "evidence_kind": "EXPLICIT",
+        "reason_en": "Authored fixture reason.",
+        "quote": "diungkap Ketua Bawaslu Rahmat Bagja"
+      },
+      "BR03": {
+        "state": "NO",
+        "evidence_kind": "ABSENT",
+        "reason_en": "No indication in the post text.",
+        "quote": null
+      },
+      "BR04": {
+        "state": "NO",
+        "evidence_kind": "ABSENT",
+        "reason_en": "No indication in the post text.",
+        "quote": null
+      },
+      "BR05": {
+        "state": "NO",
+        "evidence_kind": "ABSENT",
+        "reason_en": "No indication in the post text.",
+        "quote": null
+      },
+      "BR06": {
+        "state": "NO",
+        "evidence_kind": "ABSENT",
+        "reason_en": "No indication in the post text.",
+        "quote": null
+      }
+    },
+    "evidence_kind_counts": {
+      "EXPLICIT": 4,
+      "ALLEGATION": 0,
+      "OPINION": 0,
+      "BACKGROUND": 0,
+      "INSUFFICIENT": 0,
+      "ABSENT": 8
+    },
+    "rule": "twelve criteria combine as OR: any YES is RELEVANT, all NO is IRRELEVANT, otherwise UNDETERMINED"
+  },
+  "event": {
+    "anchor": null,
+    "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
+    "anchor_note": "the post reports an institutional statement made at a hearing; the source names no substantive electoral event",
+    "anchor_checks_version": "C4_ANCHOR_CHECKS_20261228_4",
+    "claim_status": {
+      "status": "NO_EVENT_REPORTED",
+      "anchor_class": null,
+      "basis": "no qualifying event anchor survived validation",
+      "independently_verified": false
+    },
+    "dates": [
+      {
+        "value": "Rabu (23/9/2026)",
+        "quote": "Rabu (23/9/2026) malam",
+        "kind": "HEARING_DATE",
+        "iso": "2026-09-23",
+        "precision": "DAY",
+        "weekday": "WEDNESDAY",
+        "weekday_consistent": true
+      }
+    ],
+    "incident_dates": [],
+    "activities": [],
+    "rejected_unsupported": []
+  },
+  "geography": {
+    "resolver_version": "BAWASLU_GEO_RESOLVER_20261225_1",
+    "alias_version": "BAWASLU_GEO_ALIASES_20261225_1",
+    "post_provinces": [
+      {
+        "province_code": "31",
+        "province": "DKI Jakarta",
+        "province_name_id": "DKI Jakarta",
+        "basis": "EXPLICIT",
+        "evidence": [
+          {
+            "mention": "Jakarta",
+            "quote": "Jakarta",
+            "source": "POST"
+          }
+        ]
+      }
+    ],
+    "provinces": [
+      {
+        "province_code": "31",
+        "province": "DKI Jakarta",
+        "province_name_id": "DKI Jakarta",
+        "basis": "EXPLICIT",
+        "evidence": [
+          {
+            "mention": "Gedung MK, Jakarta",
+            "quote": "di Gedung MK, Jakarta, Rabu (23/9/2026) malam",
+            "source": "ROW_LEVEL"
+          }
+        ],
+        "roles": [
+          "INSTITUTIONAL_JURISDICTION"
+        ]
+      }
+    ],
+    "locations": [
+      {
+        "mention": "Gedung MK, Jakarta",
+        "quote": "di Gedung MK, Jakarta, Rabu (23/9/2026) malam",
+        "role": "INSTITUTIONAL_JURISDICTION",
+        "province": "DKI Jakarta",
+        "role_raw": "INSTITUTIONAL_JURISDICTION",
+        "resolved_mention": "Jakarta",
+        "province_code": "31",
+        "province_name_id": "DKI Jakarta",
+        "regency_city_code": "",
+        "regency_city": "",
+        "basis": "REGISTRY_DERIVED",
+        "derived_from": "ROW_LEVEL",
+        "ambiguity": null,
+        "evidence_source": "MENTION",
+        "candidates": []
+      }
+    ],
+    "event_provinces": [],
+    "affected_provinces": [],
+    "activity_provinces": [],
+    "jurisdiction_provinces": [
+      "31"
+    ],
+    "unknown_locations": [],
+    "multi_province": false
+  },
+  "candidates": {
+    "contract": "BAWASLU_CANDIDATE_INVOLVEMENT_C4_20261229_2",
+    "version": "C4_CANDIDATE_INVOLVEMENT_20261229_2",
+    "input_stream": "SOCIAL_LISTENING",
+    "status": "MATCHED",
+    "status_basis": "every mention resolved to one registry identity",
+    "registry_row_count": 6,
+    "registry_provenance": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
+    "candidates": [
+      {
+        "candidate_id": "3",
+        "canonical_name": "Gibran Rakabuming Raka",
+        "identity_status": "MATCHED",
+        "possible_candidate_ids": [],
+        "registry_region": {},
+        "provenance": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
+        "matches": [
+          {
+            "mention": "Gibran Rakabuming Raka",
+            "method": "REGISTRY_ALIAS",
+            "source": "TEXT",
+            "quote": "Gibran Rakabuming Raka"
+          }
+        ],
+        "matching_methods": [
+          "REGISTRY_ALIAS"
+        ],
+        "identity_evidence": [
+          "Gibran Rakabuming Raka"
+        ],
+        "mentions": [
+          "Gibran Rakabuming Raka"
+        ],
+        "roles": [
+          {
+            "role": "MENTIONED",
+            "quote": "Badan Pengawas Pemilu (Bawaslu) mengungkap, pihaknya tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka sebagai calon wakil presiden (cawapres) pada Pilpres 2024.",
+            "basis": "registry name appears in the post",
+            "derived_by": "C4_CANDIDATE_INVOLVEMENT_20261229_2"
+          }
+        ],
+        "primary_role": "MENTIONED",
+        "relationships": [
+          {
+            "status": "SOURCE_TEXT_MATCH",
+            "type": "MENTIONED"
+          }
+        ]
+      }
+    ],
+    "canonical_candidate_ids": [
+      "3"
+    ],
+    "candidate_count": 1,
+    "mentions": [
+      "Gibran Rakabuming Raka"
+    ],
+    "ambiguous": false,
+    "requires_identity_review": false,
+    "rejected_reference_count": 0,
+    "unregistered_person_extraction": "NOT_IMPLEMENTED",
+    "roles_are_model_asserted": false,
+    "involvement_legally_verified": false,
+    "publication_authorized": false
+  },
+  "actors": {
+    "contract": "BAWASLU_C5_ACTORS_20261229_1",
+    "version": "C5_ACTOR_RESOLUTION_20261229_1",
+    "input_stream": "SOCIAL_LISTENING",
+    "status": "MIXED",
+    "status_basis": "the mentions resolved to different identity states",
+    "registry_row_count": 6,
+    "registry_provenance": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
+    "actor_extraction": "MODEL_C5_ACTOR_BLOCK",
+    "actors": [
+      {
+        "mention": "Gibran Rakabuming Raka",
+        "canonical_name": "Gibran Rakabuming Raka",
+        "candidate_id": "3",
+        "identity_status": "MATCHED",
+        "identity_decision": "RESOLVED_TO_REGISTRY_IDENTITY",
+        "possible_candidate_ids": [],
+        "matching_methods": [
+          "REGISTRY_ALIAS"
+        ],
+        "identity_resolved_by": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
+        "quote": "syarat pendidikan Gibran Rakabuming Raka sebagai calon wakil presiden (cawapres)",
+        "identity_hint": "",
+        "identity_hint_supported": false,
+        "source_attribution": "POST_TEXT",
+        "model_relationship": "MENTIONED",
+        "roles": [
+          {
+            "role": "MENTIONED",
+            "basis": "the post names the person",
+            "asserted_by": "C5_MODEL_ACTOR_BLOCK",
+            "validated_by": "C5_ACTOR_RESOLUTION_20261229_1"
+          }
+        ],
+        "primary_role": "MENTIONED",
+        "event": {
+          "ref": "",
+          "id": null,
+          "status": "NO_EVENT_REFERENCE",
+          "basis": "the actor is not tied to any reported event"
+        },
+        "confidence": "HIGH",
+        "unresolved_reason": null
+      },
+      {
+        "mention": "Rahmat Bagja",
+        "canonical_name": null,
+        "candidate_id": null,
+        "identity_status": "UNREGISTERED",
+        "identity_decision": "PRESERVED_UNREGISTERED",
+        "possible_candidate_ids": [],
+        "matching_methods": [
+          "NO_REGISTRY_MATCH"
+        ],
+        "identity_resolved_by": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
+        "quote": "diungkap Ketua Bawaslu Rahmat Bagja",
+        "identity_hint": "Ketua Bawaslu",
+        "identity_hint_supported": true,
+        "source_attribution": "POST_TEXT",
+        "model_relationship": "MENTIONED",
+        "roles": [
+          {
+            "role": "MENTIONED",
+            "basis": "the post names the person",
+            "asserted_by": "C5_MODEL_ACTOR_BLOCK",
+            "validated_by": "C5_ACTOR_RESOLUTION_20261229_1"
+          }
+        ],
+        "primary_role": "MENTIONED",
+        "event": {
+          "ref": "",
+          "id": null,
+          "status": "NO_EVENT_REFERENCE",
+          "basis": "the actor is not tied to any reported event"
+        },
+        "confidence": "HIGH",
+        "unresolved_reason": "identity is UNREGISTERED and only an authorized officer can resolve it"
+      },
+      {
+        "mention": "Saldi Isra",
+        "canonical_name": null,
+        "candidate_id": null,
+        "identity_status": "UNREGISTERED",
+        "identity_decision": "PRESERVED_UNREGISTERED",
+        "possible_candidate_ids": [],
+        "matching_methods": [
+          "NO_REGISTRY_MATCH"
+        ],
+        "identity_resolved_by": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
+        "quote": "Hakim Mahkamah Konstitusi (MK) Saldi Isra",
+        "identity_hint": "Hakim Mahkamah Konstitusi (MK)",
+        "identity_hint_supported": true,
+        "source_attribution": "POST_TEXT",
+        "model_relationship": "MENTIONED",
+        "roles": [
+          {
+            "role": "MENTIONED",
+            "basis": "the post names the person",
+            "asserted_by": "C5_MODEL_ACTOR_BLOCK",
+            "validated_by": "C5_ACTOR_RESOLUTION_20261229_1"
+          }
+        ],
+        "primary_role": "MENTIONED",
+        "event": {
+          "ref": "",
+          "id": null,
+          "status": "NO_EVENT_REFERENCE",
+          "basis": "the actor is not tied to any reported event"
+        },
+        "confidence": "HIGH",
+        "unresolved_reason": "identity is UNREGISTERED and only an authorized officer can resolve it"
+      }
+    ],
+    "candidate_decisions": [
+      {
+        "mention": "Gibran Rakabuming Raka",
+        "canonical_name": "Gibran Rakabuming Raka",
+        "decision": "RESOLVED_TO_REGISTRY_IDENTITY",
+        "identity_status": "MATCHED",
+        "candidate_id": "3",
+        "possible_candidate_ids": [],
+        "method": "REGISTRY_ALIAS",
+        "decided_by": "C5_ACTOR_RESOLUTION_20261229_1"
+      },
+      {
+        "mention": "Rahmat Bagja",
+        "canonical_name": null,
+        "decision": "PRESERVED_UNREGISTERED",
+        "identity_status": "UNREGISTERED",
+        "candidate_id": null,
+        "possible_candidate_ids": [],
+        "method": "NO_REGISTRY_MATCH",
+        "decided_by": "C5_ACTOR_RESOLUTION_20261229_1"
+      },
+      {
+        "mention": "Saldi Isra",
+        "canonical_name": null,
+        "decision": "PRESERVED_UNREGISTERED",
+        "identity_status": "UNREGISTERED",
+        "candidate_id": null,
+        "possible_candidate_ids": [],
+        "method": "NO_REGISTRY_MATCH",
+        "decided_by": "C5_ACTOR_RESOLUTION_20261229_1"
+      }
+    ],
+    "events": [],
+    "unresolved": [
+      {
+        "mention": "Rahmat Bagja",
+        "identity_status": "UNREGISTERED",
+        "reason": "identity is UNREGISTERED and only an authorized officer can resolve it"
+      },
+      {
+        "mention": "Saldi Isra",
+        "identity_status": "UNREGISTERED",
+        "reason": "identity is UNREGISTERED and only an authorized officer can resolve it"
+      }
+    ],
+    "counts": {
+      "actors": 3,
+      "resolved": 1,
+      "unresolved": 2,
+      "events": 0
+    },
+    "canonical_candidate_ids": [
+      "3"
+    ],
+    "roles_are_model_asserted": true,
+    "roles_validated_by_backend": true,
+    "affiliation_inferred": false,
+    "guilt_or_legal_finding_asserted": false,
+    "involvement_legally_verified": false,
+    "publication_authorized": false
+  },
+  "involvement": {
+    "events": [],
+    "without_event": [
+      {
+        "mention": "Gibran Rakabuming Raka",
+        "canonical_name": "Gibran Rakabuming Raka",
+        "primary_role": "MENTIONED",
+        "event_status": "NO_EVENT_REFERENCE"
+      },
+      {
+        "mention": "Rahmat Bagja",
+        "canonical_name": null,
+        "primary_role": "MENTIONED",
+        "event_status": "NO_EVENT_REFERENCE"
+      },
+      {
+        "mention": "Saldi Isra",
+        "canonical_name": null,
+        "primary_role": "MENTIONED",
+        "event_status": "NO_EVENT_REFERENCE"
+      }
+    ],
+    "counts": {
+      "events": 0,
+      "without_event": 3
+    },
+    "rule": "an actor is tied to the one event its reference names, or to none"
+  },
+  "screening": {
+    "derivation_version": "C4_SCREENING_DERIVATION_20261229_2",
+    "base_derivation_version": "C4_SCREENING_DERIVATION_20261228_1",
+    "needs_context_types": [],
+    "status": "POSSIBLE",
+    "reason": "the answer screened V24 as possible",
+    "possible_types": [
+      "V24"
+    ],
+    "undetermined": [],
+    "relevance_read": "RELEVANT",
+    "types": {
+      "V01": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V02": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V03": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V04": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V05": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V06": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V07": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V08": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V09": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V10": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V11": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V12": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V13": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V14": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V15": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V16": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V17": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V18": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V19": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V20": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V21": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V22": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V23": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V24": {
+        "status": "POSSIBLE",
+        "label": "Election Organizer Misconduct",
+        "definition": "Specific reported misconduct by an election organizer in official duties",
+        "exclusion": "Institutional criticism or official status alone",
+        "evidence": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka",
+        "claim_status": "REPORTED_EVENT",
+        "uncertainty": []
+      },
+      "V99": {
+        "status": "NOT_APPLICABLE"
+      }
+    },
+    "counts": {
+      "POSSIBLE": 1,
+      "NEEDS_CONTEXT": 0,
+      "UNDETERMINED": 0,
+      "NO_INDICATION": 0,
+      "NOT_APPLICABLE": 24
+    },
+    "claim_status_counts": {
+      "REPORTED_ALLEGATION": 0,
+      "REPORTED_FINDING": 0,
+      "REPORTED_EVENT": 1,
+      "UNSPECIFIED": 0
+    },
+    "no_category_reason": null,
+    "screening_questions": {
+      "VS01": "Does the post describe a specific act, with an actor and something done?",
+      "VS02": "Is that act within electoral or Bawaslu supervision scope?",
+      "VS03": "Does the post's own wording support it, without inference?",
+      "VS04": "Does the post itself show this type's excluded situation?"
+    },
+    "taxonomy": {
+      "named_types": 24,
+      "catch_all": "V99",
+      "registry_status": "DRAFT_NOT_APPROVED"
+    },
+    "legal_status": "NOT_ASSESSED",
+    "legal_classification": "NOT_APPLICABLE",
+    "violation_established": false
+  },
+  "screening_merged": {
+    "derivation_version": "C4_SCREENING_DERIVATION_20261229_2",
+    "base_derivation_version": "C4_SCREENING_DERIVATION_20261228_1",
+    "needs_context_types": [],
+    "status": "POSSIBLE",
+    "reason": "the answer screened V24 as possible",
+    "possible_types": [
+      "V24"
+    ],
+    "undetermined": [],
+    "relevance_read": "RELEVANT",
+    "types": {
+      "V01": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V02": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V03": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V04": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V05": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V06": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V07": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V08": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V09": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V10": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V11": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V12": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V13": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V14": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V15": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V16": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V17": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V18": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V19": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V20": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V21": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V22": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V23": {
+        "status": "NOT_APPLICABLE"
+      },
+      "V24": {
+        "status": "POSSIBLE",
+        "label": "Election Organizer Misconduct",
+        "definition": "Specific reported misconduct by an election organizer in official duties",
+        "exclusion": "Institutional criticism or official status alone",
+        "evidence": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka",
+        "claim_status": "REPORTED_EVENT",
+        "uncertainty": []
+      },
+      "V99": {
+        "status": "NOT_APPLICABLE"
+      }
+    },
+    "counts": {
+      "POSSIBLE": 1,
+      "NEEDS_CONTEXT": 0,
+      "UNDETERMINED": 0,
+      "NO_INDICATION": 0,
+      "NOT_APPLICABLE": 24
+    },
+    "claim_status_counts": {
+      "REPORTED_ALLEGATION": 0,
+      "REPORTED_FINDING": 0,
+      "REPORTED_EVENT": 1,
+      "UNSPECIFIED": 0
+    },
+    "no_category_reason": null,
+    "screening_questions": {
+      "VS01": "Does the post describe a specific act, with an actor and something done?",
+      "VS02": "Is that act within electoral or Bawaslu supervision scope?",
+      "VS03": "Does the post's own wording support it, without inference?",
+      "VS04": "Does the post itself show this type's excluded situation?"
+    },
+    "taxonomy": {
+      "named_types": 24,
+      "catch_all": "V99",
+      "registry_status": "DRAFT_NOT_APPROVED"
+    },
+    "legal_status": "NOT_ASSESSED",
+    "legal_classification": "NOT_APPLICABLE",
+    "violation_established": false,
+    "merged_from": [
+      "C4_SCREENING_FOLD",
+      "C5_CLAIM_BLOCK"
+    ]
+  },
+  "violation_claims": {
+    "contract": "BAWASLU_C5_CLAIM_INTERPRETATION_20261229_1",
+    "version": "C5_CLAIM_INTERPRETATION_20261229_1",
+    "status": "POSSIBLE",
+    "possible_types": [
+      "V24"
+    ],
+    "needs_context_types": [],
+    "none_types": [],
+    "proposals": [
+      {
+        "code": "V24",
+        "label": "Election Organizer Misconduct",
+        "definition": "Specific reported misconduct by an election organizer in official duties",
+        "exclusion": "Institutional criticism or official status alone",
+        "registry_status": "DRAFT_NOT_APPROVED",
+        "claim_nature": "ALLEGATION",
+        "status": "POSSIBLE",
+        "reason": "the excerpt carries an alleged act the post reports",
+        "quote": "pihaknya tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka",
+        "reported_act": "KPU tidak memberi Bawaslu akses memverifikasi syarat pendidikan cawapres",
+        "actors": [],
+        "event_ref": "",
+        "support": {
+          "checks": {
+            "excerpt_verbatim": true,
+            "act_readable_in_excerpt": false,
+            "act_names_conduct": true,
+            "act_has_detail": true,
+            "excerpt_has_substance": true,
+            "generic_allegation": false
+          },
+          "failures": [],
+          "adequate": true
+        },
+        "independent": true,
+        "duplicate_of": null,
+        "uncertainty": [],
+        "confirmed_finding": false,
+        "legal_status": "NOT_ASSESSED"
+      }
+    ],
+    "rejected": [],
+    "counts": {
+      "POSSIBLE": 1,
+      "NEEDS_CONTEXT": 0,
+      "NONE": 0,
+      "NOT_ASSESSED_PENDING_AUTHORIZATION": 0,
+      "NOT_ASSESSED": 0
+    },
+    "independent_categories": [
+      "V24"
+    ],
+    "natures": {
+      "ALLEGATION": 1,
+      "OFFICIAL_FINDING": 0,
+      "GENERAL_DISCUSSION": 0,
+      "TRAINING_OR_EDUCATION": 0,
+      "HYPOTHETICAL": 0,
+      "UNCLEAR": 0
+    },
+    "scope_conflict": false,
+    "agreement_with_c4": {
+      "c4_possible": [
+        "V24"
+      ],
+      "c5_possible": [
+        "V24"
+      ],
+      "only_c4": [],
+      "only_c5": [],
+      "verdict": "FULL",
+      "rule": "a disagreement is recorded, never reconciled by deleting either read"
+    },
+    "restricted_classification": {
+      "mode": "EVALUATION",
+      "authorization_required": "BAWASLU_AIA_RESTRICTED_ELECTORAL_CLASSIFICATION_AUTHORIZATION",
+      "authorization_established": false,
+      "applied": true,
+      "registry_status": "DRAFT_NOT_APPROVED",
+      "note": "every R03 type is DRAFT_NOT_APPROVED; a proposal is a screening aid, never a legal classification"
+    },
+    "taxonomy": {
+      "named_types": 24,
+      "catch_all": "V99"
+    },
+    "legal_status": "NOT_ASSESSED",
+    "violation_established": false,
+    "autonomous_enforcement": false
+  },
+  "claim_status": {
+    "status": "NO_EVENT_REPORTED",
+    "anchor_class": null,
+    "basis": "no qualifying event anchor survived validation",
+    "independently_verified": false
+  },
+  "dates": {
+    "all": [
+      {
+        "value": "Rabu (23/9/2026)",
+        "quote": "Rabu (23/9/2026) malam",
+        "kind": "HEARING_DATE",
+        "iso": "2026-09-23",
+        "precision": "DAY",
+        "weekday": "WEDNESDAY",
+        "weekday_consistent": true
+      }
+    ],
+    "incident": [],
+    "temporal_precision": [
+      "DAY"
+    ],
+    "note": "a weekday alone is never expanded into a calendar date"
+  },
+  "evidence": {
+    "count": 11,
+    "refs": [
+      {
+        "field": "relevance.criteria.ER01",
+        "kind": "EXPLICIT",
+        "quote": "calon wakil presiden (cawapres) pada Pilpres 2024"
+      },
+      {
+        "field": "relevance.criteria.ER03",
+        "kind": "EXPLICIT",
+        "quote": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan"
+      },
+      {
+        "field": "relevance.criteria.BR01",
+        "kind": "EXPLICIT",
+        "quote": "Badan Pengawas Pemilu (Bawaslu) mengungkap"
+      },
+      {
+        "field": "relevance.criteria.BR02",
+        "kind": "EXPLICIT",
+        "quote": "diungkap Ketua Bawaslu Rahmat Bagja"
+      },
+      {
+        "field": "screening.types.V24",
+        "kind": "SCREENING_EXCERPT",
+        "quote": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka"
+      },
+      {
+        "field": "actors.Gibran Rakabuming Raka",
+        "kind": "ACTOR_MENTION",
+        "quote": "syarat pendidikan Gibran Rakabuming Raka sebagai calon wakil presiden (cawapres)",
+        "identity_status": "MATCHED",
+        "roles": [
+          "MENTIONED"
+        ]
+      },
+      {
+        "field": "actors.Rahmat Bagja",
+        "kind": "ACTOR_MENTION",
+        "quote": "diungkap Ketua Bawaslu Rahmat Bagja",
+        "identity_status": "UNREGISTERED",
+        "roles": [
+          "MENTIONED"
+        ]
+      },
+      {
+        "field": "actors.Saldi Isra",
+        "kind": "ACTOR_MENTION",
+        "quote": "Hakim Mahkamah Konstitusi (MK) Saldi Isra",
+        "identity_status": "UNREGISTERED",
+        "roles": [
+          "MENTIONED"
+        ]
+      },
+      {
+        "field": "violation_claims.V24",
+        "kind": "TYPE_CLAIM",
+        "quote": "pihaknya tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka",
+        "claim_nature": "ALLEGATION",
+        "status": "POSSIBLE"
+      },
+      {
+        "field": "geography.INSTITUTIONAL_JURISDICTION",
+        "kind": "LOCATION",
+        "quote": "di Gedung MK, Jakarta, Rabu (23/9/2026) malam"
+      },
+      {
+        "field": "event.dates.HEARING_DATE",
+        "kind": "DATE",
+        "quote": "Rabu (23/9/2026) malam"
+      }
+    ],
+    "rule": "every excerpt is a verbatim slice of the post the pipeline validated"
+  },
+  "unknowns": [
+    {
+      "field": "candidates.unregistered_person_extraction",
+      "detail": "unregistered persons are not extracted deterministically",
+      "excerpt": null,
+      "essentiality": "NONCRITICAL",
+      "why": "a pipeline limit, not a fact missing from the post"
+    }
+  ],
+  "critical_missing": [],
+  "review": {
+    "version": "C4_REVIEW_RECOMMENDATION_20261229_2",
+    "taxonomy_source": "BAWASLU-AIA-FRAMEWORK-20261221",
+    "framework": {
+      "document": "BAWASLU AI Assessment Framework v1.0",
+      "document_id": "BAWASLU-AIA-FRAMEWORK-20261221",
+      "dated": "2026-12-21",
+      "status": "FINALIZED",
+      "availability": "supplied in the milestone brief; the PDF is not present in this repository, so the requirement text is quoted rather than re-read"
+    },
+    "reasons": [],
+    "pending_authorization": [
+      {
+        "code": "HR02",
+        "label": "POTENTIAL_VIOLATION_REVIEW",
+        "status": "PENDING_AUTHORIZATION",
+        "approval_required": "BAWASLU_AIA_POTENTIAL_VIOLATION_REVIEW_AUTHORIZATION",
+        "definition": "Potential violations may require authorized human review. Automated referrals must remain disabled unless the applicable approval has been established.",
+        "fields": [
+          "screening.possible_types"
+        ],
+        "possible_types": [
+          "V24"
+        ],
+        "excerpts": [
+          "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka"
+        ],
+        "reason": "a potential violation is shortlisted, but no potential-violation review authorization has been established, so automated referral stays disabled"
+      }
+    ],
+    "review_required": false,
+    "automatic_referral": false,
+    "internal_recommendation_only": true,
+    "review_task_created": false,
+    "human_review_module_touched": false,
+    "authorized_matter": null,
+    "essential_missing": [],
+    "noncritical_missing_count": 1,
+    "rule": "HR01 for a material conflict or unsupported record; HR02 only when a potential-violation review authorization is established; HR03 only for an essential gap inside that authorized matter"
+  },
+  "phase2": {
+    "version": "C4_PHASE2_PLAN_20261229_1",
+    "framework": "BAWASLU-AIA-FRAMEWORK-20261221",
+    "mode": "TARGETED_FIELD_LEVEL_CONTINUATION",
+    "status": "ELIGIBLE",
+    "triggers": [
+      {
+        "code": "P201",
+        "name": "Relevance Resolution",
+        "status": "SKIPPED",
+        "reason_code": "NO_UNDECIDED_CRITERION",
+        "reason": "every criterion is decided",
+        "fields": [],
+        "material": false,
+        "additional_evidence": false,
+        "registry_lookup_sufficient": false,
+        "within_authorized_scope": true,
+        "provider_calls_required": false,
+        "execution_allowed": false
+      },
+      {
+        "code": "P202",
+        "name": "Contextual Resolution",
+        "status": "SKIPPED",
+        "reason_code": "NO_CONTEXT_GAP",
+        "reason": "no contextual field is unresolved",
+        "fields": [],
+        "material": false,
+        "additional_evidence": false,
+        "registry_lookup_sufficient": false,
+        "within_authorized_scope": true,
+        "provider_calls_required": false,
+        "execution_allowed": false
+      },
+      {
+        "code": "P203",
+        "name": "Detailed Violation Assessment",
+        "status": "ELIGIBLE",
+        "reason_code": "SHORTLISTED_TYPE_DETAILED_REVIEW",
+        "reason": "V24 screened as possible with a source excerpt; the R03 registry carries the detailed criteria",
+        "fields": [
+          "screening.types.V24"
+        ],
+        "material": true,
+        "additional_evidence": true,
+        "registry_lookup_sufficient": true,
+        "within_authorized_scope": true,
+        "provider_calls_required": true,
+        "execution_allowed": false,
+        "targeted_types": [
+          "V24"
+        ],
+        "deferred_types": [],
+        "execution_authorization_required": "BAWASLU_AIA_PHASE2_DETAILED_VIOLATION_SCOPE_APPROVAL",
+        "execution_authorized": false
+      },
+      {
+        "code": "P204",
+        "name": "Evidence & Reference Verification",
+        "status": "SKIPPED",
+        "reason_code": "NO_EVIDENCE_GAP",
+        "reason": "no claim rests on unverified or conflicting evidence",
+        "fields": [],
+        "material": false,
+        "additional_evidence": false,
+        "registry_lookup_sufficient": false,
+        "within_authorized_scope": true,
+        "provider_calls_required": false,
+        "execution_allowed": false
+      }
+    ],
+    "eligible": [
+      "P203"
+    ],
+    "deferred": [],
+    "skipped": [
+      "P201",
+      "P202",
+      "P204"
+    ],
+    "target_fields": [
+      "screening.types.V24"
+    ],
+    "execution_allowed": false,
+    "provider_calls_executed": 0,
+    "phase1_repeat": false,
+    "second_ai_verifier": false,
+    "authorized_scope": {
+      "basis": "electoral relevance",
+      "in_scope": true,
+      "legal_conclusion_requested": false,
+      "paid_provider_request_authorized": false
+    },
+    "rule": "a missing fact with no additional evidence stays unresolved; a targeted continuation never repeats Phase 1 and never asks for a legal conclusion",
+    "executable_triggers": [],
+    "scope_authorization": {
+      "approval_required": "BAWASLU_AIA_PHASE2_DETAILED_VIOLATION_SCOPE_APPROVAL",
+      "established": false,
+      "matter_id": null,
+      "applies_to": [
+        "P203"
+      ],
+      "note": "P203 never becomes executable without the detailed-violation scope approval; no trigger executes anything in this pipeline"
+    }
+  },
+  "versions": {
+    "unified": "C5_UNIFIED_ASSESSMENT_20261229_1",
+    "c5_contract": "C5_CONTRACT_20261229_2",
+    "c5_wire": "PHASE1_CONTEXT_20261229_C5",
+    "c5_prompt": "LAYER1_PROMPT_20261229_11",
+    "c5_adapter": "C5_TO_C4_ADAPTER_20261229_2",
+    "actor_resolution": "C5_ACTOR_RESOLUTION_20261229_1",
+    "claim_interpretation": "C5_CLAIM_INTERPRETATION_20261229_1",
+    "c4_wire": "PHASE1_CONTEXT_20261225_C4",
+    "c4_unified": "C4_UNIFIED_ASSESSMENT_20261229_2",
+    "c4_context": "C4_GEO_CHECKS_20261228_3",
+    "relevance_evidence": "C4_EVIDENCE_KIND_20261229_2",
+    "screening_derivation": "C4_SCREENING_DERIVATION_20261229_2",
+    "candidate_involvement": "C4_CANDIDATE_INVOLVEMENT_20261229_2",
+    "outcome": "C4_OUTCOME_STATUS_20261229_1",
+    "review_recommendation": "C4_REVIEW_RECOMMENDATION_20261229_2",
+    "phase2_plan": "C4_PHASE2_PLAN_20261229_1",
+    "framework": "BAWASLU-AIA-FRAMEWORK-20261221",
+    "registry_version": "",
+    "registry_digest": ""
+  },
+  "legal_status": "NOT_ASSESSED",
+  "violation_established": false,
+  "publication_allowed": false,
+  "human_verification_required": true,
+  "diagnostics": [
+    {
+      "code": "C5_IDENTITY_HINT_UNSUPPORTED",
+      "path": "actors",
+      "detail": "the stated role/office is not in the excerpt and was dropped",
+      "value": "Gibran Rakabuming Raka"
+    }
+  ]
+}

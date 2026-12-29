@@ -139,3 +139,33 @@ All five case classes are filled; none is missing or substituted. Every case car
 * **The generic guard is structural, not semantic.** Verb morphology plus a documented
   supplement catches allegation abstractions, but an unusual construction could still be read
   wrongly in either direction; the effect is measured only by an authorized evaluation.
+
+## 8. Developer review workflow
+
+`backend/app/v6_review_20261229.py` renders the five cases as one self-contained review page
+(no network, no external assets, no application route) into
+`review/v6-review/v6-calibration-review.html`, with a machine-readable companion beside it and
+an append-only `decisions.jsonl` audit log. It is built by
+`scripts/v6_review_export.py` and decisions are imported by `scripts/v6_review_import.py`.
+
+Each field carries three reviewer actions — confirm, correct, unresolved — and every case shows
+its sampling provenance re-derived from the database and the store rather than from the
+package's own claims: source row present, stored text identical to the package, fingerprint
+recorded, fingerprint and result id absent from V4/V5 and the public datasets, no near
+duplicate, no prior C4/C5 assessment, and collection before 29 December 2026.
+
+The page states in its own banner that every value is an AI-assisted proposal. Importing
+decisions appends them with the reviewer, timestamp and package digest and records
+`RECORDED_ONLY_NOT_CONFIRMED`; the package keeps `PROPOSED_AI_ASSISTED` /
+`PENDING_DEVELOPER_CONFIRMATION` and no code path in this module can set `HUMAN_CONFIRMED`.
+
+The store lives under `uploads/history`, which `main.py`'s `_PublicUploads` refuses at the first
+path segment, so `/uploads/history/…` answers 404 — verified for both the review page and the
+package itself. Nothing in the repository carries post text.
+
+**Weak supporting evidence to review first.** Every case proposes only 2 of the 12 ER/BR
+criteria; the other 10 are shown as `NOT_STATED` for each case (50 of 60 criterion slots). Both
+candidate cases carry `LOW` confidence on relevance and on every criterion, and the
+province/regency attribution is `LOW` on the ambiguous-allegation and multi-geography cases.
+The `R03_CATEGORY` case is the strongest, at `HIGH` relevance confidence with a verbatim
+evidence excerpt.

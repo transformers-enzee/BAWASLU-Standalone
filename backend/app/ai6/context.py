@@ -217,6 +217,8 @@ def _matching_general_antecedent(question, prior):
         # Generic "these technologies" without the stronger reference still
         # requires the established Bawaslu scope, preventing topic bleed.
         if (t is latest and ANSWER_REFERENCE.search(question)
+                and not PREVIOUS_LEGAL_TOPIC.search(question)
+                and not _BAWASLU_TOPIC.search(question)
                 and _has_read_public_evidence(latest)):
             return latest
         if not (GENERAL_REFERENCE.search(previous)
@@ -342,8 +344,11 @@ def research_query(question, prior):
     if general is not None:
         # Preserve explicit public references across general research topics;
         # do not force a Bawaslu search term into an unrelated topic.
-        earlier = str(general.get("question") or "")
-        if _BAWASLU_TOPIC.search(earlier):
+        has_bawaslu_root = any(
+            isinstance(t, dict) and _BAWASLU_TOPIC.search(
+                str(t.get("question") or ""))
+            for t in prior[-4:])
+        if has_bawaslu_root:
             focused = question.strip() + PUBLIC_FOCUS + _bounded_topic_hint(prior)
         else:
             focused = question.strip()

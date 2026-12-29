@@ -61,24 +61,24 @@ post text ─► C5 prompt (C4 prompt + actor/claim/confidence notes)
 replay sender replaces only the provider call, so prompt assembly, both validators, the
 corrections and the assembler are the production paths.
 
-## 4. Worked examples (real calibration post text, authored answers)
+## 4. Worked examples (synthetic posts, mocked answers)
 
-Three complete records were produced by running real committed post text through the
-production runner with an authored C5 answer. The post text is the dataset's own; the answers
-are `AUTHORED_FOR_TEST_NOT_PROVIDER_OUTPUT` and live in
-`backend/tests/fixtures/c5_real_text_candidate_fixtures_20261229.json`, so every example is
-reproducible. `backend/tests/test_c5_examples_20261229.py` regenerates each record and asserts
-it equals the committed file, and re-running the generator twice produces byte-identical
-records. **These demonstrate pipeline behaviour on real wording, not model accuracy.**
+Three complete records are produced by running **synthetic** posts and mocked C5 answers -
+`backend/tests/fixtures/c5_pipeline_fixtures_20261229.json` and
+`c4_unified_pipeline_fixtures_20261229.json` - through the production runner.
+`backend/tests/test_c5_examples_20261229.py` regenerates each record and asserts it equals the
+committed file, so an example can never drift from the code that produced it. **These
+demonstrate pipeline behaviour, not model accuracy.**
 
-| Record | Post | What it shows |
+| Record | Case | What it shows |
 | --- | --- | --- |
-| `docs/architecture/samples/c5-example-a-real-v5-028-20261229.json` | V5-028 (calibration) | a registered candidate matched by alias, two named people correctly left `UNREGISTERED` (Bawaslu chair, MK judge), one `V24` election-organizer-misconduct proposal marked `POSSIBLE`, DKI Jakarta as institutional jurisdiction, HR02 pending authorization, Phase 2 `ELIGIBLE` with no executable trigger |
-| `docs/architecture/samples/c5-example-b-real-v5-019-20261229.json` | V5-019 (calibration) | a partial name `Gibran Rakabuming` resolved to the canonical identity only through an approved alias (`REGISTRY_ALIAS`), no violation, no review, Phase 2 `SKIPPED` |
-| `docs/architecture/samples/c5-example-c-real-v5-014-20261229.json` | V5-014 (calibration) | two named people, the non-candidate left `UNREGISTERED` with no identity guessed, a statement with no reported event, no violation |
+| `docs/architecture/samples/c5-example-a-synthetic-v08-20261229.json` | C5-01 | a registered candidate with an explicitly reported event, an `ALLEGATION` claim for `V08` marked `POSSIBLE`, and Phase 2 `ELIGIBLE` with no executable trigger |
+| `docs/architecture/samples/c5-example-b-synthetic-hr01-20261229.json` | C5-12 | a material evidence contradiction held for an officer: outcome `CONFLICTING`, `HR01` recommended, Phase 2 deferred |
+| `docs/architecture/samples/c5-example-c-synthetic-clean-20261229.json` | C5-06 | a candidate mentioned without wrongdoing: no violation, no review, Phase 2 skipped |
 
-Both examples reproduce the C4 layer's own decisions (candidate block, geography, relevance),
-which is the point: C5 adds actors and claims without disturbing what C4 already decided.
+The earlier examples built from real calibration text (V5-028, V5-019, V5-014) were produced and
+verified, then moved to the restricted private benchmark store under the 29 December data
+protection work - see `BENCHMARK-DATA-PROTECTION-20261229.md`. They are not tracked.
 
 ## 5. Test evidence
 
@@ -89,10 +89,15 @@ tests/test_c5_contract_20261229.py                    25 passed
 tests/test_c5_actors_20261229.py                      20 passed
 tests/test_c5_violations_20261229.py                  23 passed
 tests/test_c5_unified_pipeline_20261229.py            72 passed
-tests/test_c5_examples_20261229.py                     5 passed
+tests/test_c5_examples_20261229.py                     6 passed   (synthetic examples)
 tests/test_c4_unified_real_text_candidates_20261229.py 12 passed
-                                              total  157 passed
+tests/test_benchmark_privacy_20261229.py              15 passed
+                                              total  173 passed
 ```
+
+Re-run after the 29 December data-protection remediation: the same suites plus the C4 unified
+pipeline and recorded-replay suites, **254 passed**, with the example and real-text modules now
+reading the restricted private store or a synthetic fixture instead of tracked real post text.
 
 Full backend suite, same container:
 
@@ -142,8 +147,14 @@ is 12 lifetime calls and 30 today.
 
 ## 8. Data hygiene
 
-The fixtures and examples use calibration posts only (V5-028, V5-019, V5-014), asserted by the
-fixture's own calibration-split test. The earlier V5-125 example was removed from the tree and
-quarantined outside the repository at
-`/data/uploads/history/c5-holdout-quarantine/c4-example-a-real-v5-125-20261229.json`; removing
-it from the tree does not remove it from git history, which the exposure audit records.
+Updated by the 29 December 2026 remediation (`BENCHMARK-DATA-PROTECTION-20261229.md`): the
+tracked C5 examples are now built from **synthetic** posts and mocked answers, and every fixture
+that carried real post text - including the calibration-only real-text fixture described above -
+moved to the restricted private benchmark store. The dataset itself is a public manifest with no
+post text or labels; readers go through `app/benchmark_private_20261229`.
+
+Holdout posts never enter a development fixture, and that is enforced by
+`tests/test_benchmark_privacy_20261229.py` and
+`scripts/check_benchmark_privacy_20261229.py`. The earlier V5-125 example stays quarantined
+outside the repository; removing files from the tree does not remove them from git history,
+which the exposure audit records.

@@ -4,9 +4,9 @@
   "active": false,
   "c5_status": "ASSESSED_C5",
   "source": {
-    "text": "Badan Pengawas Pemilu (Bawaslu) mengungkap, pihaknya tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka sebagai calon wakil presiden (cawapres) pada Pilpres 2024. Hal tersebut diungkap Ketua Bawaslu Rahmat Bagja saat ditanya Hakim Mahkamah Konstitusi (MK) Saldi Isra dalam sidang Nomor 01/PHPU.PRES-XXIV/2026, di Gedung MK, Jakarta, Rabu (23/9/2026) malam. sumber: IDN Times . . . ______________ #mk  #bawaslu  #kpu  #sidangmk  #gibran ",
-    "length": 498,
-    "sha256": "dd44a34a9d8594434ddb26c8502c2496972eed8ce8f7705f9c09eed199d7f85e",
+    "text": "Bawaslu Kota Surabaya menemukan dugaan politik uang dalam kampanye calon Wali Kota Surabaya Budi Santoso di Kelurahan Rungkut pada 12 Desember 2026. Menurut laporan yang diterima Bawaslu, tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga.",
+    "length": 250,
+    "sha256": "d0081ecf270cb1e6a6d0ae9e315a5b6bcea6f2dc245017f927220a9cffcea9c3",
     "input_stream": "SOCIAL_LISTENING",
     "instruction_injection": {
       "suspected": false,
@@ -28,15 +28,16 @@
     "status": "SUPPORTED",
     "leading_areas": [
       "candidates",
+      "event",
       "geography",
       "relevance",
       "screening"
     ],
     "counts": {
-      "SUPPORTED": 4,
+      "SUPPORTED": 5,
       "UNRESOLVED": 0,
       "CONFLICTING": 0,
-      "NOT_APPLICABLE": 1,
+      "NOT_APPLICABLE": 0,
       "NOT_ASSESSED": 0,
       "FAILED": 0
     },
@@ -46,8 +47,8 @@
         "basis": "at least one criterion is supported by a source excerpt"
       },
       "event": {
-        "status": "NOT_APPLICABLE",
-        "basis": "the post reports no qualifying event"
+        "status": "SUPPORTED",
+        "basis": "a typed event anchor survived validation"
       },
       "geography": {
         "status": "SUPPORTED",
@@ -59,7 +60,7 @@
       },
       "screening": {
         "status": "SUPPORTED",
-        "basis": "V24 screened as possible with a source excerpt"
+        "basis": "V08 screened as possible with a source excerpt"
       }
     },
     "rule": "most serious area outcome wins: FAILED > CONFLICTING > UNRESOLVED > SUPPORTED > NOT_APPLICABLE > NOT_ASSESSED",
@@ -79,27 +80,27 @@
     "criteria": {
       "ER01": {
         "state": "YES",
-        "evidence_kind": "EXPLICIT",
+        "evidence_kind": "ALLEGATION",
         "reason_en": "Authored fixture reason.",
-        "quote": "calon wakil presiden (cawapres) pada Pilpres 2024"
+        "quote": "Bawaslu Kota Surabaya menemukan dugaan politik uang"
       },
       "ER02": {
-        "state": "NO",
-        "evidence_kind": "ABSENT",
-        "reason_en": "No indication in the post text.",
-        "quote": null
-      },
-      "ER03": {
         "state": "YES",
         "evidence_kind": "EXPLICIT",
         "reason_en": "Authored fixture reason.",
-        "quote": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan"
+        "quote": "kampanye calon Wali Kota Surabaya Budi Santoso"
       },
-      "ER04": {
+      "ER03": {
         "state": "NO",
         "evidence_kind": "ABSENT",
         "reason_en": "No indication in the post text.",
         "quote": null
+      },
+      "ER04": {
+        "state": "YES",
+        "evidence_kind": "ALLEGATION",
+        "reason_en": "Authored fixture reason.",
+        "quote": "dugaan politik uang"
       },
       "ER05": {
         "state": "NO",
@@ -117,13 +118,13 @@
         "state": "YES",
         "evidence_kind": "EXPLICIT",
         "reason_en": "Authored fixture reason.",
-        "quote": "Badan Pengawas Pemilu (Bawaslu) mengungkap"
+        "quote": "Bawaslu Kota Surabaya menemukan"
       },
       "BR02": {
-        "state": "YES",
-        "evidence_kind": "EXPLICIT",
-        "reason_en": "Authored fixture reason.",
-        "quote": "diungkap Ketua Bawaslu Rahmat Bagja"
+        "state": "NO",
+        "evidence_kind": "ABSENT",
+        "reason_en": "No indication in the post text.",
+        "quote": null
       },
       "BR03": {
         "state": "NO",
@@ -151,8 +152,8 @@
       }
     },
     "evidence_kind_counts": {
-      "EXPLICIT": 4,
-      "ALLEGATION": 0,
+      "EXPLICIT": 2,
+      "ALLEGATION": 2,
       "OPINION": 0,
       "BACKGROUND": 0,
       "INSUFFICIENT": 0,
@@ -161,28 +162,39 @@
     "rule": "twelve criteria combine as OR: any YES is RELEVANT, all NO is IRRELEVANT, otherwise UNDETERMINED"
   },
   "event": {
-    "anchor": null,
-    "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
-    "anchor_note": "the post reports an institutional statement made at a hearing; the source names no substantive electoral event",
+    "anchor": {
+      "value": "dugaan politik uang",
+      "quote": "menemukan dugaan politik uang dalam kampanye",
+      "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+      "reported_via": ""
+    },
+    "anchor_status": "ANCHORED",
+    "anchor_note": "reported allegation",
     "anchor_checks_version": "C4_ANCHOR_CHECKS_20261228_4",
     "claim_status": {
-      "status": "NO_EVENT_REPORTED",
-      "anchor_class": null,
-      "basis": "no qualifying event anchor survived validation",
+      "status": "REPORTED_ALLEGATION",
+      "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+      "basis": "the anchor reports or alleges conduct",
       "independently_verified": false
     },
     "dates": [
       {
-        "value": "Rabu (23/9/2026)",
-        "quote": "Rabu (23/9/2026) malam",
-        "kind": "HEARING_DATE",
-        "iso": "2026-09-23",
-        "precision": "DAY",
-        "weekday": "WEDNESDAY",
-        "weekday_consistent": true
+        "value": "12 Desember 2026",
+        "quote": "pada 12 Desember 2026",
+        "kind": "INCIDENT_DATE",
+        "iso": "2026-12-12",
+        "precision": "DAY"
       }
     ],
-    "incident_dates": [],
+    "incident_dates": [
+      {
+        "value": "12 Desember 2026",
+        "quote": "pada 12 Desember 2026",
+        "kind": "INCIDENT_DATE",
+        "iso": "2026-12-12",
+        "precision": "DAY"
+      }
+    ],
     "activities": [],
     "rejected_unsupported": []
   },
@@ -191,14 +203,19 @@
     "alias_version": "BAWASLU_GEO_ALIASES_20261225_1",
     "post_provinces": [
       {
-        "province_code": "31",
-        "province": "DKI Jakarta",
-        "province_name_id": "DKI Jakarta",
-        "basis": "EXPLICIT",
+        "province_code": "35",
+        "province": "East Java",
+        "province_name_id": "Jawa Timur",
+        "basis": "REGISTRY_DERIVED",
         "evidence": [
           {
-            "mention": "Jakarta",
-            "quote": "Jakarta",
+            "mention": "Kota Surabaya",
+            "quote": "Kota Surabaya",
+            "source": "POST"
+          },
+          {
+            "mention": "Kota Surabaya",
+            "quote": "Kota Surabaya",
             "source": "POST"
           }
         ]
@@ -206,47 +223,59 @@
     ],
     "provinces": [
       {
-        "province_code": "31",
-        "province": "DKI Jakarta",
-        "province_name_id": "DKI Jakarta",
-        "basis": "EXPLICIT",
+        "province_code": "35",
+        "province": "East Java",
+        "province_name_id": "Jawa Timur",
+        "basis": "REGISTRY_DERIVED",
         "evidence": [
           {
-            "mention": "Gedung MK, Jakarta",
-            "quote": "di Gedung MK, Jakarta, Rabu (23/9/2026) malam",
-            "source": "ROW_LEVEL"
+            "mention": "Kelurahan Rungkut",
+            "quote": "di Kelurahan Rungkut pada 12 Desember 2026",
+            "source": "POST_LEVEL"
           }
         ],
         "roles": [
-          "INSTITUTIONAL_JURISDICTION"
+          "INCIDENT_LOCATION"
         ]
       }
     ],
     "locations": [
       {
-        "mention": "Gedung MK, Jakarta",
-        "quote": "di Gedung MK, Jakarta, Rabu (23/9/2026) malam",
-        "role": "INSTITUTIONAL_JURISDICTION",
-        "province": "DKI Jakarta",
-        "role_raw": "INSTITUTIONAL_JURISDICTION",
-        "resolved_mention": "Jakarta",
-        "province_code": "31",
-        "province_name_id": "DKI Jakarta",
+        "mention": "Kelurahan Rungkut",
+        "quote": "di Kelurahan Rungkut pada 12 Desember 2026",
+        "role": "INCIDENT_LOCATION",
+        "province": "East Java",
+        "role_raw": "INCIDENT_LOCATION",
+        "resolved_mention": "",
+        "province_code": "35",
+        "province_name_id": "Jawa Timur",
         "regency_city_code": "",
         "regency_city": "",
         "basis": "REGISTRY_DERIVED",
-        "derived_from": "ROW_LEVEL",
+        "derived_from": "POST_LEVEL",
         "ambiguity": null,
-        "evidence_source": "MENTION",
-        "candidates": []
+        "evidence_source": "",
+        "candidates": [],
+        "post_evidence": [
+          {
+            "mention": "Kota Surabaya",
+            "quote": "Kota Surabaya",
+            "source": "POST"
+          },
+          {
+            "mention": "Kota Surabaya",
+            "quote": "Kota Surabaya",
+            "source": "POST"
+          }
+        ]
       }
     ],
-    "event_provinces": [],
+    "event_provinces": [
+      "35"
+    ],
     "affected_provinces": [],
     "activity_provinces": [],
-    "jurisdiction_provinces": [
-      "31"
-    ],
+    "jurisdiction_provinces": [],
     "unknown_locations": [],
     "multi_province": false
   },
@@ -260,52 +289,75 @@
     "registry_provenance": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
     "candidates": [
       {
-        "candidate_id": "3",
-        "canonical_name": "Gibran Rakabuming Raka",
+        "candidate_id": "C-PL-01",
+        "canonical_name": "Budi Santoso",
         "identity_status": "MATCHED",
         "possible_candidate_ids": [],
-        "registry_region": {},
+        "registry_region": {
+          "province": "Jawa Timur",
+          "regency_city": "Kota Surabaya"
+        },
         "provenance": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
         "matches": [
           {
-            "mention": "Gibran Rakabuming Raka",
+            "mention": "Budi Santoso",
             "method": "REGISTRY_ALIAS",
             "source": "TEXT",
-            "quote": "Gibran Rakabuming Raka"
+            "quote": "Budi Santoso"
           }
         ],
         "matching_methods": [
           "REGISTRY_ALIAS"
         ],
         "identity_evidence": [
-          "Gibran Rakabuming Raka"
+          "Budi Santoso"
         ],
         "mentions": [
-          "Gibran Rakabuming Raka"
+          "Budi Santoso"
         ],
         "roles": [
           {
+            "role": "ALLEGED_ACTOR",
+            "quote": "Menurut laporan yang diterima Bawaslu, tim Budi Santoso diduga membagikan uang Rp50",
+            "basis": "the name precedes allegation cue 'diduga' in a clause the answer relies on",
+            "derived_by": "C4_CANDIDATE_INVOLVEMENT_20261229_2"
+          },
+          {
+            "role": "SUBJECT_OF_ALLEGATION",
+            "quote": "Bawaslu Kota Surabaya menemukan dugaan politik uang dalam kampanye calon Wali Kota Surabaya Budi Santoso di Kelurahan Rungkut pada 12 Desember 2026",
+            "basis": "the clause carries allegation cue 'dugaan' about the candidate",
+            "derived_by": "C4_CANDIDATE_INVOLVEMENT_20261229_2"
+          },
+          {
             "role": "MENTIONED",
-            "quote": "Badan Pengawas Pemilu (Bawaslu) mengungkap, pihaknya tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka sebagai calon wakil presiden (cawapres) pada Pilpres 2024.",
+            "quote": "Bawaslu Kota Surabaya menemukan dugaan politik uang dalam kampanye calon Wali Kota Surabaya Budi Santoso di Kelurahan Rungkut pada 12 Desember 2026.",
             "basis": "registry name appears in the post",
             "derived_by": "C4_CANDIDATE_INVOLVEMENT_20261229_2"
           }
         ],
-        "primary_role": "MENTIONED",
+        "primary_role": "ALLEGED_ACTOR",
         "relationships": [
           {
             "status": "SOURCE_TEXT_MATCH",
             "type": "MENTIONED"
+          },
+          {
+            "type": "ALLEGED_ACTOR",
+            "status": "DERIVED_FROM_C4_EVIDENCE"
+          },
+          {
+            "type": "SUBJECT_OF_ALLEGATION",
+            "status": "DERIVED_FROM_C4_EVIDENCE"
           }
         ]
       }
     ],
     "canonical_candidate_ids": [
-      "3"
+      "C-PL-01"
     ],
     "candidate_count": 1,
     "mentions": [
-      "Gibran Rakabuming Raka"
+      "Budi Santoso"
     ],
     "ambiguous": false,
     "requires_identity_review": false,
@@ -319,16 +371,16 @@
     "contract": "BAWASLU_C5_ACTORS_20261229_1",
     "version": "C5_ACTOR_RESOLUTION_20261229_1",
     "input_stream": "SOCIAL_LISTENING",
-    "status": "MIXED",
-    "status_basis": "the mentions resolved to different identity states",
+    "status": "MATCHED",
+    "status_basis": "every mention resolved to one registry identity",
     "registry_row_count": 6,
     "registry_provenance": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
     "actor_extraction": "MODEL_C5_ACTOR_BLOCK",
     "actors": [
       {
-        "mention": "Gibran Rakabuming Raka",
-        "canonical_name": "Gibran Rakabuming Raka",
-        "candidate_id": "3",
+        "mention": "Budi Santoso",
+        "canonical_name": "Budi Santoso",
+        "candidate_id": "C-PL-01",
         "identity_status": "MATCHED",
         "identity_decision": "RESOLVED_TO_REGISTRY_IDENTITY",
         "possible_candidate_ids": [],
@@ -336,12 +388,18 @@
           "REGISTRY_ALIAS"
         ],
         "identity_resolved_by": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
-        "quote": "syarat pendidikan Gibran Rakabuming Raka sebagai calon wakil presiden (cawapres)",
-        "identity_hint": "",
-        "identity_hint_supported": false,
+        "quote": "calon Wali Kota Surabaya Budi Santoso",
+        "identity_hint": "calon Wali Kota Surabaya",
+        "identity_hint_supported": true,
         "source_attribution": "POST_TEXT",
-        "model_relationship": "MENTIONED",
+        "model_relationship": "SUBJECT_OF_ALLEGATION",
         "roles": [
+          {
+            "role": "SUBJECT_OF_ALLEGATION",
+            "basis": "the model's relationship is kept; it asserts no finding",
+            "asserted_by": "C5_MODEL_ACTOR_BLOCK",
+            "validated_by": "C5_ACTOR_RESOLUTION_20261229_1"
+          },
           {
             "role": "MENTIONED",
             "basis": "the post names the person",
@@ -349,138 +407,56 @@
             "validated_by": "C5_ACTOR_RESOLUTION_20261229_1"
           }
         ],
-        "primary_role": "MENTIONED",
+        "primary_role": "SUBJECT_OF_ALLEGATION",
         "event": {
-          "ref": "",
-          "id": null,
-          "status": "NO_EVENT_REFERENCE",
-          "basis": "the actor is not tied to any reported event"
+          "ref": "dugaan politik uang",
+          "id": "EVENT_ANCHOR",
+          "status": "ANCHORED_EVENT",
+          "kind": "EVENT_ANCHOR",
+          "basis": "the reference matches the validated event anchor"
         },
-        "confidence": "HIGH",
+        "confidence": "MEDIUM",
         "unresolved_reason": null
-      },
-      {
-        "mention": "Rahmat Bagja",
-        "canonical_name": null,
-        "candidate_id": null,
-        "identity_status": "UNREGISTERED",
-        "identity_decision": "PRESERVED_UNREGISTERED",
-        "possible_candidate_ids": [],
-        "matching_methods": [
-          "NO_REGISTRY_MATCH"
-        ],
-        "identity_resolved_by": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
-        "quote": "diungkap Ketua Bawaslu Rahmat Bagja",
-        "identity_hint": "Ketua Bawaslu",
-        "identity_hint_supported": true,
-        "source_attribution": "POST_TEXT",
-        "model_relationship": "MENTIONED",
-        "roles": [
-          {
-            "role": "MENTIONED",
-            "basis": "the post names the person",
-            "asserted_by": "C5_MODEL_ACTOR_BLOCK",
-            "validated_by": "C5_ACTOR_RESOLUTION_20261229_1"
-          }
-        ],
-        "primary_role": "MENTIONED",
-        "event": {
-          "ref": "",
-          "id": null,
-          "status": "NO_EVENT_REFERENCE",
-          "basis": "the actor is not tied to any reported event"
-        },
-        "confidence": "HIGH",
-        "unresolved_reason": "identity is UNREGISTERED and only an authorized officer can resolve it"
-      },
-      {
-        "mention": "Saldi Isra",
-        "canonical_name": null,
-        "candidate_id": null,
-        "identity_status": "UNREGISTERED",
-        "identity_decision": "PRESERVED_UNREGISTERED",
-        "possible_candidate_ids": [],
-        "matching_methods": [
-          "NO_REGISTRY_MATCH"
-        ],
-        "identity_resolved_by": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
-        "quote": "Hakim Mahkamah Konstitusi (MK) Saldi Isra",
-        "identity_hint": "Hakim Mahkamah Konstitusi (MK)",
-        "identity_hint_supported": true,
-        "source_attribution": "POST_TEXT",
-        "model_relationship": "MENTIONED",
-        "roles": [
-          {
-            "role": "MENTIONED",
-            "basis": "the post names the person",
-            "asserted_by": "C5_MODEL_ACTOR_BLOCK",
-            "validated_by": "C5_ACTOR_RESOLUTION_20261229_1"
-          }
-        ],
-        "primary_role": "MENTIONED",
-        "event": {
-          "ref": "",
-          "id": null,
-          "status": "NO_EVENT_REFERENCE",
-          "basis": "the actor is not tied to any reported event"
-        },
-        "confidence": "HIGH",
-        "unresolved_reason": "identity is UNREGISTERED and only an authorized officer can resolve it"
       }
     ],
     "candidate_decisions": [
       {
-        "mention": "Gibran Rakabuming Raka",
-        "canonical_name": "Gibran Rakabuming Raka",
+        "mention": "Budi Santoso",
+        "canonical_name": "Budi Santoso",
         "decision": "RESOLVED_TO_REGISTRY_IDENTITY",
         "identity_status": "MATCHED",
-        "candidate_id": "3",
+        "candidate_id": "C-PL-01",
         "possible_candidate_ids": [],
         "method": "REGISTRY_ALIAS",
         "decided_by": "C5_ACTOR_RESOLUTION_20261229_1"
-      },
-      {
-        "mention": "Rahmat Bagja",
-        "canonical_name": null,
-        "decision": "PRESERVED_UNREGISTERED",
-        "identity_status": "UNREGISTERED",
-        "candidate_id": null,
-        "possible_candidate_ids": [],
-        "method": "NO_REGISTRY_MATCH",
-        "decided_by": "C5_ACTOR_RESOLUTION_20261229_1"
-      },
-      {
-        "mention": "Saldi Isra",
-        "canonical_name": null,
-        "decision": "PRESERVED_UNREGISTERED",
-        "identity_status": "UNREGISTERED",
-        "candidate_id": null,
-        "possible_candidate_ids": [],
-        "method": "NO_REGISTRY_MATCH",
-        "decided_by": "C5_ACTOR_RESOLUTION_20261229_1"
       }
     ],
-    "events": [],
-    "unresolved": [
+    "events": [
       {
-        "mention": "Rahmat Bagja",
-        "identity_status": "UNREGISTERED",
-        "reason": "identity is UNREGISTERED and only an authorized officer can resolve it"
-      },
-      {
-        "mention": "Saldi Isra",
-        "identity_status": "UNREGISTERED",
-        "reason": "identity is UNREGISTERED and only an authorized officer can resolve it"
+        "id": "EVENT_ANCHOR",
+        "kind": "EVENT_ANCHOR",
+        "value": "dugaan politik uang",
+        "quote": "menemukan dugaan politik uang dalam kampanye",
+        "actors": [
+          "Budi Santoso"
+        ],
+        "roles": {
+          "Budi Santoso": [
+            "SUBJECT_OF_ALLEGATION",
+            "MENTIONED"
+          ]
+        }
       }
     ],
+    "unresolved": [],
     "counts": {
-      "actors": 3,
+      "actors": 1,
       "resolved": 1,
-      "unresolved": 2,
-      "events": 0
+      "unresolved": 0,
+      "events": 1
     },
     "canonical_candidate_ids": [
-      "3"
+      "C-PL-01"
     ],
     "roles_are_model_asserted": true,
     "roles_validated_by_backend": true,
@@ -490,30 +466,30 @@
     "publication_authorized": false
   },
   "involvement": {
-    "events": [],
-    "without_event": [
+    "events": [
       {
-        "mention": "Gibran Rakabuming Raka",
-        "canonical_name": "Gibran Rakabuming Raka",
-        "primary_role": "MENTIONED",
-        "event_status": "NO_EVENT_REFERENCE"
-      },
-      {
-        "mention": "Rahmat Bagja",
-        "canonical_name": null,
-        "primary_role": "MENTIONED",
-        "event_status": "NO_EVENT_REFERENCE"
-      },
-      {
-        "mention": "Saldi Isra",
-        "canonical_name": null,
-        "primary_role": "MENTIONED",
-        "event_status": "NO_EVENT_REFERENCE"
+        "id": "EVENT_ANCHOR",
+        "kind": "EVENT_ANCHOR",
+        "value": "dugaan politik uang",
+        "quote": "menemukan dugaan politik uang dalam kampanye",
+        "actors": [
+          {
+            "mention": "Budi Santoso",
+            "roles": [
+              "SUBJECT_OF_ALLEGATION",
+              "MENTIONED"
+            ]
+          }
+        ],
+        "claims": [
+          "V08"
+        ]
       }
     ],
+    "without_event": [],
     "counts": {
-      "events": 0,
-      "without_event": 3
+      "events": 1,
+      "without_event": 0
     },
     "rule": "an actor is tied to the one event its reference names, or to none"
   },
@@ -522,9 +498,9 @@
     "base_derivation_version": "C4_SCREENING_DERIVATION_20261228_1",
     "needs_context_types": [],
     "status": "POSSIBLE",
-    "reason": "the answer screened V24 as possible",
+    "reason": "the answer screened V08 as possible",
     "possible_types": [
-      "V24"
+      "V08"
     ],
     "undetermined": [],
     "relevance_read": "RELEVANT",
@@ -551,7 +527,13 @@
         "status": "NOT_APPLICABLE"
       },
       "V08": {
-        "status": "NOT_APPLICABLE"
+        "status": "POSSIBLE",
+        "label": "Money Politics",
+        "definition": "Reported money or material benefit with a potentially prohibited electoral connection",
+        "exclusion": "Ordinary lawful transactions without electoral inducement",
+        "evidence": "tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga",
+        "claim_status": "REPORTED_ALLEGATION",
+        "uncertainty": []
       },
       "V09": {
         "status": "NOT_APPLICABLE"
@@ -599,13 +581,7 @@
         "status": "NOT_APPLICABLE"
       },
       "V24": {
-        "status": "POSSIBLE",
-        "label": "Election Organizer Misconduct",
-        "definition": "Specific reported misconduct by an election organizer in official duties",
-        "exclusion": "Institutional criticism or official status alone",
-        "evidence": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka",
-        "claim_status": "REPORTED_EVENT",
-        "uncertainty": []
+        "status": "NOT_APPLICABLE"
       },
       "V99": {
         "status": "NOT_APPLICABLE"
@@ -619,9 +595,9 @@
       "NOT_APPLICABLE": 24
     },
     "claim_status_counts": {
-      "REPORTED_ALLEGATION": 0,
+      "REPORTED_ALLEGATION": 1,
       "REPORTED_FINDING": 0,
-      "REPORTED_EVENT": 1,
+      "REPORTED_EVENT": 0,
       "UNSPECIFIED": 0
     },
     "no_category_reason": null,
@@ -645,9 +621,9 @@
     "base_derivation_version": "C4_SCREENING_DERIVATION_20261228_1",
     "needs_context_types": [],
     "status": "POSSIBLE",
-    "reason": "the answer screened V24 as possible",
+    "reason": "the answer screened V08 as possible",
     "possible_types": [
-      "V24"
+      "V08"
     ],
     "undetermined": [],
     "relevance_read": "RELEVANT",
@@ -674,7 +650,13 @@
         "status": "NOT_APPLICABLE"
       },
       "V08": {
-        "status": "NOT_APPLICABLE"
+        "status": "POSSIBLE",
+        "label": "Money Politics",
+        "definition": "Reported money or material benefit with a potentially prohibited electoral connection",
+        "exclusion": "Ordinary lawful transactions without electoral inducement",
+        "evidence": "tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga",
+        "claim_status": "REPORTED_ALLEGATION",
+        "uncertainty": []
       },
       "V09": {
         "status": "NOT_APPLICABLE"
@@ -722,13 +704,7 @@
         "status": "NOT_APPLICABLE"
       },
       "V24": {
-        "status": "POSSIBLE",
-        "label": "Election Organizer Misconduct",
-        "definition": "Specific reported misconduct by an election organizer in official duties",
-        "exclusion": "Institutional criticism or official status alone",
-        "evidence": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka",
-        "claim_status": "REPORTED_EVENT",
-        "uncertainty": []
+        "status": "NOT_APPLICABLE"
       },
       "V99": {
         "status": "NOT_APPLICABLE"
@@ -742,9 +718,9 @@
       "NOT_APPLICABLE": 24
     },
     "claim_status_counts": {
-      "REPORTED_ALLEGATION": 0,
+      "REPORTED_ALLEGATION": 1,
       "REPORTED_FINDING": 0,
-      "REPORTED_EVENT": 1,
+      "REPORTED_EVENT": 0,
       "UNSPECIFIED": 0
     },
     "no_category_reason": null,
@@ -772,24 +748,32 @@
     "version": "C5_CLAIM_INTERPRETATION_20261229_1",
     "status": "POSSIBLE",
     "possible_types": [
-      "V24"
+      "V08"
     ],
     "needs_context_types": [],
     "none_types": [],
     "proposals": [
       {
-        "code": "V24",
-        "label": "Election Organizer Misconduct",
-        "definition": "Specific reported misconduct by an election organizer in official duties",
-        "exclusion": "Institutional criticism or official status alone",
+        "code": "V08",
+        "label": "Money Politics",
+        "definition": "Reported money or material benefit with a potentially prohibited electoral connection",
+        "exclusion": "Ordinary lawful transactions without electoral inducement",
         "registry_status": "DRAFT_NOT_APPROVED",
         "claim_nature": "ALLEGATION",
         "status": "POSSIBLE",
         "reason": "the excerpt carries an alleged act the post reports",
-        "quote": "pihaknya tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka",
-        "reported_act": "KPU tidak memberi Bawaslu akses memverifikasi syarat pendidikan cawapres",
-        "actors": [],
-        "event_ref": "",
+        "quote": "tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga",
+        "reported_act": "tim membagikan uang Rp50.000 kepada warga",
+        "actors": [
+          {
+            "mention": "Budi Santoso",
+            "canonical_name": "Budi Santoso",
+            "candidate_id": "C-PL-01",
+            "identity_status": "MATCHED",
+            "primary_role": "SUBJECT_OF_ALLEGATION"
+          }
+        ],
+        "event_ref": "dugaan politik uang",
         "support": {
           "checks": {
             "excerpt_verbatim": true,
@@ -818,7 +802,7 @@
       "NOT_ASSESSED": 0
     },
     "independent_categories": [
-      "V24"
+      "V08"
     ],
     "natures": {
       "ALLEGATION": 1,
@@ -831,10 +815,10 @@
     "scope_conflict": false,
     "agreement_with_c4": {
       "c4_possible": [
-        "V24"
+        "V08"
       ],
       "c5_possible": [
-        "V24"
+        "V08"
       ],
       "only_c4": [],
       "only_c5": [],
@@ -858,100 +842,94 @@
     "autonomous_enforcement": false
   },
   "claim_status": {
-    "status": "NO_EVENT_REPORTED",
-    "anchor_class": null,
-    "basis": "no qualifying event anchor survived validation",
+    "status": "REPORTED_ALLEGATION",
+    "anchor_class": "REPORTED_ALLEGED_CONDUCT",
+    "basis": "the anchor reports or alleges conduct",
     "independently_verified": false
   },
   "dates": {
     "all": [
       {
-        "value": "Rabu (23/9/2026)",
-        "quote": "Rabu (23/9/2026) malam",
-        "kind": "HEARING_DATE",
-        "iso": "2026-09-23",
-        "precision": "DAY",
-        "weekday": "WEDNESDAY",
-        "weekday_consistent": true
+        "value": "12 Desember 2026",
+        "quote": "pada 12 Desember 2026",
+        "kind": "INCIDENT_DATE",
+        "iso": "2026-12-12",
+        "precision": "DAY"
       }
     ],
-    "incident": [],
+    "incident": [
+      {
+        "value": "12 Desember 2026",
+        "quote": "pada 12 Desember 2026",
+        "kind": "INCIDENT_DATE",
+        "iso": "2026-12-12",
+        "precision": "DAY"
+      }
+    ],
     "temporal_precision": [
       "DAY"
     ],
     "note": "a weekday alone is never expanded into a calendar date"
   },
   "evidence": {
-    "count": 11,
+    "count": 10,
     "refs": [
       {
         "field": "relevance.criteria.ER01",
-        "kind": "EXPLICIT",
-        "quote": "calon wakil presiden (cawapres) pada Pilpres 2024"
+        "kind": "ALLEGATION",
+        "quote": "Bawaslu Kota Surabaya menemukan dugaan politik uang"
       },
       {
-        "field": "relevance.criteria.ER03",
+        "field": "relevance.criteria.ER02",
         "kind": "EXPLICIT",
-        "quote": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan"
+        "quote": "kampanye calon Wali Kota Surabaya Budi Santoso"
+      },
+      {
+        "field": "relevance.criteria.ER04",
+        "kind": "ALLEGATION",
+        "quote": "dugaan politik uang"
       },
       {
         "field": "relevance.criteria.BR01",
         "kind": "EXPLICIT",
-        "quote": "Badan Pengawas Pemilu (Bawaslu) mengungkap"
+        "quote": "Bawaslu Kota Surabaya menemukan"
       },
       {
-        "field": "relevance.criteria.BR02",
-        "kind": "EXPLICIT",
-        "quote": "diungkap Ketua Bawaslu Rahmat Bagja"
-      },
-      {
-        "field": "screening.types.V24",
+        "field": "screening.types.V08",
         "kind": "SCREENING_EXCERPT",
-        "quote": "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka"
+        "quote": "tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga"
       },
       {
-        "field": "actors.Gibran Rakabuming Raka",
+        "field": "actors.Budi Santoso",
         "kind": "ACTOR_MENTION",
-        "quote": "syarat pendidikan Gibran Rakabuming Raka sebagai calon wakil presiden (cawapres)",
+        "quote": "calon Wali Kota Surabaya Budi Santoso",
         "identity_status": "MATCHED",
         "roles": [
+          "SUBJECT_OF_ALLEGATION",
           "MENTIONED"
         ]
       },
       {
-        "field": "actors.Rahmat Bagja",
-        "kind": "ACTOR_MENTION",
-        "quote": "diungkap Ketua Bawaslu Rahmat Bagja",
-        "identity_status": "UNREGISTERED",
-        "roles": [
-          "MENTIONED"
-        ]
-      },
-      {
-        "field": "actors.Saldi Isra",
-        "kind": "ACTOR_MENTION",
-        "quote": "Hakim Mahkamah Konstitusi (MK) Saldi Isra",
-        "identity_status": "UNREGISTERED",
-        "roles": [
-          "MENTIONED"
-        ]
-      },
-      {
-        "field": "violation_claims.V24",
+        "field": "violation_claims.V08",
         "kind": "TYPE_CLAIM",
-        "quote": "pihaknya tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka",
+        "quote": "tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga",
         "claim_nature": "ALLEGATION",
         "status": "POSSIBLE"
       },
       {
-        "field": "geography.INSTITUTIONAL_JURISDICTION",
+        "field": "geography.INCIDENT_LOCATION",
         "kind": "LOCATION",
-        "quote": "di Gedung MK, Jakarta, Rabu (23/9/2026) malam"
+        "quote": "di Kelurahan Rungkut pada 12 Desember 2026"
       },
       {
-        "field": "event.dates.HEARING_DATE",
+        "field": "event.dates.INCIDENT_DATE",
         "kind": "DATE",
-        "quote": "Rabu (23/9/2026) malam"
+        "quote": "pada 12 Desember 2026"
+      },
+      {
+        "field": "event.anchor",
+        "kind": "EVENT_ANCHOR",
+        "quote": "menemukan dugaan politik uang dalam kampanye"
       }
     ],
     "rule": "every excerpt is a verbatim slice of the post the pipeline validated"
@@ -988,10 +966,10 @@
           "screening.possible_types"
         ],
         "possible_types": [
-          "V24"
+          "V08"
         ],
         "excerpts": [
-          "tidak diberi akses oleh Komisi Pemilihan Umum (KPU) untuk memverifikasi syarat pendidikan Gibran Rakabuming Raka"
+          "tim Budi Santoso diduga membagikan uang Rp50.000 kepada warga"
         ],
         "reason": "a potential violation is shortlisted, but no potential-violation review authorization has been established, so automated referral stays disabled"
       }
@@ -1045,9 +1023,9 @@
         "name": "Detailed Violation Assessment",
         "status": "ELIGIBLE",
         "reason_code": "SHORTLISTED_TYPE_DETAILED_REVIEW",
-        "reason": "V24 screened as possible with a source excerpt; the R03 registry carries the detailed criteria",
+        "reason": "V08 screened as possible with a source excerpt; the R03 registry carries the detailed criteria",
         "fields": [
-          "screening.types.V24"
+          "screening.types.V08"
         ],
         "material": true,
         "additional_evidence": true,
@@ -1056,7 +1034,7 @@
         "provider_calls_required": true,
         "execution_allowed": false,
         "targeted_types": [
-          "V24"
+          "V08"
         ],
         "deferred_types": [],
         "execution_authorization_required": "BAWASLU_AIA_PHASE2_DETAILED_VIOLATION_SCOPE_APPROVAL",
@@ -1087,7 +1065,7 @@
       "P204"
     ],
     "target_fields": [
-      "screening.types.V24"
+      "screening.types.V08"
     ],
     "execution_allowed": false,
     "provider_calls_executed": 0,
@@ -1136,12 +1114,5 @@
   "violation_established": false,
   "publication_allowed": false,
   "human_verification_required": true,
-  "diagnostics": [
-    {
-      "code": "C5_IDENTITY_HINT_UNSUPPORTED",
-      "path": "actors",
-      "detail": "the stated role/office is not in the excerpt and was dropped",
-      "value": "Gibran Rakabuming Raka"
-    }
-  ]
+  "diagnostics": []
 }

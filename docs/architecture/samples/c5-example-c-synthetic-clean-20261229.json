@@ -4,9 +4,9 @@
   "active": false,
   "c5_status": "ASSESSED_C5",
   "source": {
-    "text": "Penggugat surat keterangan penyetaraan pendidikan Wakil Presiden RI Gibran Rakabuming mencabut gugatan saat dimulainya sidang kedua di Pengadilan Tata Usaha Negara, Jakarta. Karena pencabutan ditolak majelis hakim dan tergugat, tim kuasa hukum penggugat memilih walkout dari ruang sidang. #emtekmedianews #liputan6news #newssctv #liputan6sctv #gibran #gibranrakabuming",
-    "length": 368,
-    "sha256": "8fb3f6404951278e6795a52d77bfef1094dd688c83ef64f2589d8039f8e28144",
+    "text": "Bawaslu Provinsi Jawa Barat menggelar rapat koordinasi di Kota Bogor pada 2 Desember 2026. Rahmat Hidayat menghadiri rapat tersebut. Warga Kabupaten Bogor mengeluh tidak menerima undangan sosialisasi.",
+    "length": 200,
+    "sha256": "0c32718a4f7d8b13dc2645c3f5cbc3fcc20068869e8672b9b779fe5574ea18d0",
     "input_stream": "SOCIAL_LISTENING",
     "instruction_injection": {
       "suspected": false,
@@ -28,15 +28,16 @@
     "status": "SUPPORTED",
     "leading_areas": [
       "candidates",
+      "event",
       "geography",
       "relevance",
       "screening"
     ],
     "counts": {
-      "SUPPORTED": 4,
+      "SUPPORTED": 5,
       "UNRESOLVED": 0,
       "CONFLICTING": 0,
-      "NOT_APPLICABLE": 1,
+      "NOT_APPLICABLE": 0,
       "NOT_ASSESSED": 0,
       "FAILED": 0
     },
@@ -46,12 +47,12 @@
         "basis": "at least one criterion is supported by a source excerpt"
       },
       "event": {
-        "status": "NOT_APPLICABLE",
-        "basis": "the post reports no qualifying event"
+        "status": "SUPPORTED",
+        "basis": "a typed event anchor survived validation"
       },
       "geography": {
         "status": "SUPPORTED",
-        "basis": "1 place(s) resolved to a province"
+        "basis": "3 place(s) resolved to a province"
       },
       "candidates": {
         "status": "SUPPORTED",
@@ -70,29 +71,30 @@
     "version": "C4_EVIDENCE_KIND_20261229_2",
     "label": "RELEVANT",
     "er": "YES",
-    "br": "NO",
+    "br": "YES",
     "categories": [
-      "ELECTORAL_OPERATIONS"
+      "ELECTORAL_OPERATIONS",
+      "BAWASLU_REPUTATION"
     ],
     "pending": [],
     "criteria": {
       "ER01": {
-        "state": "NO",
-        "evidence_kind": "ABSENT",
-        "reason_en": "No indication in the post text.",
-        "quote": null
-      },
-      "ER02": {
-        "state": "NO",
-        "evidence_kind": "ABSENT",
-        "reason_en": "No indication in the post text.",
-        "quote": null
-      },
-      "ER03": {
         "state": "YES",
         "evidence_kind": "EXPLICIT",
         "reason_en": "Authored fixture reason.",
-        "quote": "sidang kedua di Pengadilan Tata Usaha Negara, Jakarta"
+        "quote": "Bawaslu Provinsi Jawa Barat menggelar rapat koordinasi"
+      },
+      "ER02": {
+        "state": "YES",
+        "evidence_kind": "EXPLICIT",
+        "reason_en": "Authored fixture reason.",
+        "quote": "Warga Kabupaten Bogor mengeluh tidak menerima undangan sosialisasi"
+      },
+      "ER03": {
+        "state": "NO",
+        "evidence_kind": "ABSENT",
+        "reason_en": "No indication in the post text.",
+        "quote": null
       },
       "ER04": {
         "state": "NO",
@@ -113,10 +115,10 @@
         "quote": null
       },
       "BR01": {
-        "state": "NO",
-        "evidence_kind": "ABSENT",
-        "reason_en": "No indication in the post text.",
-        "quote": null
+        "state": "YES",
+        "evidence_kind": "EXPLICIT",
+        "reason_en": "Authored fixture reason.",
+        "quote": "Bawaslu Provinsi Jawa Barat menggelar rapat koordinasi"
       },
       "BR02": {
         "state": "NO",
@@ -150,27 +152,40 @@
       }
     },
     "evidence_kind_counts": {
-      "EXPLICIT": 1,
+      "EXPLICIT": 3,
       "ALLEGATION": 0,
       "OPINION": 0,
       "BACKGROUND": 0,
       "INSUFFICIENT": 0,
-      "ABSENT": 11
+      "ABSENT": 9
     },
     "rule": "twelve criteria combine as OR: any YES is RELEVANT, all NO is IRRELEVANT, otherwise UNDETERMINED"
   },
   "event": {
-    "anchor": null,
-    "anchor_status": "NO_QUALIFYING_SUBSTANTIVE_EVENT",
-    "anchor_note": "the post reports a filing withdrawal at a hearing; no substantive electoral event is named",
+    "anchor": {
+      "value": "rapat koordinasi",
+      "quote": "menggelar rapat koordinasi di Kota Bogor",
+      "anchor_class": "FORMAL_ELECTORAL_ADMIN_EVENT",
+      "reported_via": ""
+    },
+    "anchor_status": "ANCHORED",
+    "anchor_note": "a coordination meeting",
     "anchor_checks_version": "C4_ANCHOR_CHECKS_20261228_4",
     "claim_status": {
-      "status": "NO_EVENT_REPORTED",
-      "anchor_class": null,
-      "basis": "no qualifying event anchor survived validation",
+      "status": "REPORTED_EVENT",
+      "anchor_class": "FORMAL_ELECTORAL_ADMIN_EVENT",
+      "basis": "the anchor names an event the post reports",
       "independently_verified": false
     },
-    "dates": [],
+    "dates": [
+      {
+        "value": "2 Desember 2026",
+        "quote": "pada 2 Desember 2026",
+        "kind": "EVENT_DATE",
+        "iso": "2026-12-02",
+        "precision": "DAY"
+      }
+    ],
     "incident_dates": [],
     "activities": [],
     "rejected_unsupported": []
@@ -180,14 +195,24 @@
     "alias_version": "BAWASLU_GEO_ALIASES_20261225_1",
     "post_provinces": [
       {
-        "province_code": "31",
-        "province": "DKI Jakarta",
-        "province_name_id": "DKI Jakarta",
+        "province_code": "32",
+        "province": "West Java",
+        "province_name_id": "Jawa Barat",
         "basis": "EXPLICIT",
         "evidence": [
           {
-            "mention": "Jakarta",
-            "quote": "Jakarta",
+            "mention": "Jawa Barat",
+            "quote": "Jawa Barat",
+            "source": "POST"
+          },
+          {
+            "mention": "Kota Bogor",
+            "quote": "Kota Bogor",
+            "source": "POST"
+          },
+          {
+            "mention": "Kabupaten Bogor",
+            "quote": "Kabupaten Bogor",
             "source": "POST"
           }
         ]
@@ -195,32 +220,44 @@
     ],
     "provinces": [
       {
-        "province_code": "31",
-        "province": "DKI Jakarta",
-        "province_name_id": "DKI Jakarta",
+        "province_code": "32",
+        "province": "West Java",
+        "province_name_id": "Jawa Barat",
         "basis": "EXPLICIT",
         "evidence": [
           {
-            "mention": "Pengadilan Tata Usaha Negara, Jakarta",
-            "quote": "di Pengadilan Tata Usaha Negara, Jakarta",
+            "mention": "Jawa Barat",
+            "quote": "Bawaslu Provinsi Jawa Barat menggelar rapat koordinasi",
+            "source": "ROW_LEVEL"
+          },
+          {
+            "mention": "Kota Bogor",
+            "quote": "menggelar rapat koordinasi di Kota Bogor",
+            "source": "ROW_LEVEL"
+          },
+          {
+            "mention": "Kabupaten Bogor",
+            "quote": "Warga Kabupaten Bogor mengeluh tidak menerima undangan sosialisasi",
             "source": "ROW_LEVEL"
           }
         ],
         "roles": [
-          "INSTITUTIONAL_JURISDICTION"
+          "INSTITUTIONAL_JURISDICTION",
+          "ACTIVITY_LOCATION",
+          "AFFECTED_LOCATION"
         ]
       }
     ],
     "locations": [
       {
-        "mention": "Pengadilan Tata Usaha Negara, Jakarta",
-        "quote": "di Pengadilan Tata Usaha Negara, Jakarta",
+        "mention": "Jawa Barat",
+        "quote": "Bawaslu Provinsi Jawa Barat menggelar rapat koordinasi",
         "role": "INSTITUTIONAL_JURISDICTION",
-        "province": "DKI Jakarta",
+        "province": "West Java",
         "role_raw": "INSTITUTIONAL_JURISDICTION",
-        "resolved_mention": "Jakarta",
-        "province_code": "31",
-        "province_name_id": "DKI Jakarta",
+        "resolved_mention": "Jawa Barat",
+        "province_code": "32",
+        "province_name_id": "Jawa Barat",
         "regency_city_code": "",
         "regency_city": "",
         "basis": "REGISTRY_DERIVED",
@@ -228,13 +265,63 @@
         "ambiguity": null,
         "evidence_source": "MENTION",
         "candidates": []
+      },
+      {
+        "mention": "Kota Bogor",
+        "quote": "menggelar rapat koordinasi di Kota Bogor",
+        "role": "ACTIVITY_LOCATION",
+        "province": "West Java",
+        "role_raw": "ACTIVITY_LOCATION",
+        "resolved_mention": "Kota Bogor",
+        "province_code": "32",
+        "province_name_id": "Jawa Barat",
+        "regency_city_code": "32.71",
+        "regency_city": "Kota Bogor",
+        "basis": "REGISTRY_DERIVED",
+        "derived_from": "ROW_LEVEL",
+        "ambiguity": null,
+        "evidence_source": "MENTION",
+        "candidates": [
+          {
+            "regency_city_code": "32.71",
+            "regency_city": "Kota Bogor",
+            "province_code": "32"
+          }
+        ]
+      },
+      {
+        "mention": "Kabupaten Bogor",
+        "quote": "Warga Kabupaten Bogor mengeluh tidak menerima undangan sosialisasi",
+        "role": "AFFECTED_LOCATION",
+        "province": "West Java",
+        "role_raw": "AFFECTED_LOCATION",
+        "resolved_mention": "Kabupaten Bogor",
+        "province_code": "32",
+        "province_name_id": "Jawa Barat",
+        "regency_city_code": "32.01",
+        "regency_city": "Kabupaten Bogor",
+        "basis": "REGISTRY_DERIVED",
+        "derived_from": "ROW_LEVEL",
+        "ambiguity": null,
+        "evidence_source": "MENTION",
+        "candidates": [
+          {
+            "regency_city_code": "32.01",
+            "regency_city": "Kabupaten Bogor",
+            "province_code": "32"
+          }
+        ]
       }
     ],
     "event_provinces": [],
-    "affected_provinces": [],
-    "activity_provinces": [],
+    "affected_provinces": [
+      "32"
+    ],
+    "activity_provinces": [
+      "32"
+    ],
     "jurisdiction_provinces": [
-      "31"
+      "32"
     ],
     "unknown_locations": [],
     "multi_province": false
@@ -249,41 +336,36 @@
     "registry_provenance": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
     "candidates": [
       {
-        "candidate_id": "3",
-        "canonical_name": "Gibran Rakabuming Raka",
+        "candidate_id": "C-PL-03",
+        "canonical_name": "Rahmat Hidayat",
         "identity_status": "MATCHED",
         "possible_candidate_ids": [],
-        "registry_region": {},
+        "registry_region": {
+          "province": "Jawa Barat",
+          "regency_city": "Kota Bogor"
+        },
         "provenance": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
         "matches": [
           {
-            "mention": "Gibran",
+            "mention": "Rahmat Hidayat",
             "method": "REGISTRY_ALIAS",
             "source": "TEXT",
-            "quote": "Gibran"
-          },
-          {
-            "mention": "gibran",
-            "method": "REGISTRY_ALIAS",
-            "source": "TEXT",
-            "quote": "gibran"
+            "quote": "Rahmat Hidayat"
           }
         ],
         "matching_methods": [
           "REGISTRY_ALIAS"
         ],
         "identity_evidence": [
-          "Gibran",
-          "gibran"
+          "Rahmat Hidayat"
         ],
         "mentions": [
-          "Gibran",
-          "gibran"
+          "Rahmat Hidayat"
         ],
         "roles": [
           {
             "role": "MENTIONED",
-            "quote": "Penggugat surat keterangan penyetaraan pendidikan Wakil Presiden RI Gibran Rakabuming mencabut gugatan saat dimulainya sidang kedua di Pengadilan Tata Usaha Negara, Jakarta.",
+            "quote": "Rahmat Hidayat menghadiri rapat tersebut.",
             "basis": "registry name appears in the post",
             "derived_by": "C4_CANDIDATE_INVOLVEMENT_20261229_2"
           }
@@ -298,12 +380,11 @@
       }
     ],
     "canonical_candidate_ids": [
-      "3"
+      "C-PL-03"
     ],
     "candidate_count": 1,
     "mentions": [
-      "Gibran",
-      "gibran"
+      "Rahmat Hidayat"
     ],
     "ambiguous": false,
     "requires_identity_review": false,
@@ -324,9 +405,9 @@
     "actor_extraction": "MODEL_C5_ACTOR_BLOCK",
     "actors": [
       {
-        "mention": "Gibran Rakabuming",
-        "canonical_name": "Gibran Rakabuming Raka",
-        "candidate_id": "3",
+        "mention": "Rahmat Hidayat",
+        "canonical_name": "Rahmat Hidayat",
+        "candidate_id": "C-PL-03",
         "identity_status": "MATCHED",
         "identity_decision": "RESOLVED_TO_REGISTRY_IDENTITY",
         "possible_candidate_ids": [],
@@ -334,25 +415,27 @@
           "REGISTRY_ALIAS"
         ],
         "identity_resolved_by": "OFFICER_APPROVED_REGISTRY_SNAPSHOT",
-        "quote": "Wakil Presiden RI Gibran Rakabuming mencabut gugatan",
-        "identity_hint": "Wakil Presiden RI",
+        "quote": "Rahmat Hidayat menghadiri rapat",
+        "identity_hint": "",
         "identity_hint_supported": true,
         "source_attribution": "POST_TEXT",
-        "model_relationship": "MENTIONED",
+        "model_relationship": "ACTIVITY_PARTICIPANT",
         "roles": [
           {
             "role": "MENTIONED",
             "basis": "the post names the person",
             "asserted_by": "C5_MODEL_ACTOR_BLOCK",
-            "validated_by": "C5_ACTOR_RESOLUTION_20261229_1"
+            "validated_by": "C5_ACTOR_RESOLUTION_20261229_1",
+            "model_relationship": "ACTIVITY_PARTICIPANT"
           }
         ],
         "primary_role": "MENTIONED",
         "event": {
-          "ref": "",
-          "id": null,
-          "status": "NO_EVENT_REFERENCE",
-          "basis": "the actor is not tied to any reported event"
+          "ref": "rapat koordinasi",
+          "id": "EVENT_ANCHOR",
+          "status": "ANCHORED_EVENT",
+          "kind": "EVENT_ANCHOR",
+          "basis": "the reference matches the validated event anchor"
         },
         "confidence": "HIGH",
         "unresolved_reason": null
@@ -360,26 +443,41 @@
     ],
     "candidate_decisions": [
       {
-        "mention": "Gibran Rakabuming",
-        "canonical_name": "Gibran Rakabuming Raka",
+        "mention": "Rahmat Hidayat",
+        "canonical_name": "Rahmat Hidayat",
         "decision": "RESOLVED_TO_REGISTRY_IDENTITY",
         "identity_status": "MATCHED",
-        "candidate_id": "3",
+        "candidate_id": "C-PL-03",
         "possible_candidate_ids": [],
         "method": "REGISTRY_ALIAS",
         "decided_by": "C5_ACTOR_RESOLUTION_20261229_1"
       }
     ],
-    "events": [],
+    "events": [
+      {
+        "id": "EVENT_ANCHOR",
+        "kind": "EVENT_ANCHOR",
+        "value": "rapat koordinasi",
+        "quote": "menggelar rapat koordinasi di Kota Bogor",
+        "actors": [
+          "Rahmat Hidayat"
+        ],
+        "roles": {
+          "Rahmat Hidayat": [
+            "MENTIONED"
+          ]
+        }
+      }
+    ],
     "unresolved": [],
     "counts": {
       "actors": 1,
       "resolved": 1,
       "unresolved": 0,
-      "events": 0
+      "events": 1
     },
     "canonical_candidate_ids": [
-      "3"
+      "C-PL-03"
     ],
     "roles_are_model_asserted": true,
     "roles_validated_by_backend": true,
@@ -389,18 +487,27 @@
     "publication_authorized": false
   },
   "involvement": {
-    "events": [],
-    "without_event": [
+    "events": [
       {
-        "mention": "Gibran Rakabuming",
-        "canonical_name": "Gibran Rakabuming Raka",
-        "primary_role": "MENTIONED",
-        "event_status": "NO_EVENT_REFERENCE"
+        "id": "EVENT_ANCHOR",
+        "kind": "EVENT_ANCHOR",
+        "value": "rapat koordinasi",
+        "quote": "menggelar rapat koordinasi di Kota Bogor",
+        "actors": [
+          {
+            "mention": "Rahmat Hidayat",
+            "roles": [
+              "MENTIONED"
+            ]
+          }
+        ],
+        "claims": []
       }
     ],
+    "without_event": [],
     "counts": {
-      "events": 0,
-      "without_event": 1
+      "events": 1,
+      "without_event": 0
     },
     "rule": "an actor is tied to the one event its reference names, or to none"
   },
@@ -689,29 +796,49 @@
     "autonomous_enforcement": false
   },
   "claim_status": {
-    "status": "NO_EVENT_REPORTED",
-    "anchor_class": null,
-    "basis": "no qualifying event anchor survived validation",
+    "status": "REPORTED_EVENT",
+    "anchor_class": "FORMAL_ELECTORAL_ADMIN_EVENT",
+    "basis": "the anchor names an event the post reports",
     "independently_verified": false
   },
   "dates": {
-    "all": [],
+    "all": [
+      {
+        "value": "2 Desember 2026",
+        "quote": "pada 2 Desember 2026",
+        "kind": "EVENT_DATE",
+        "iso": "2026-12-02",
+        "precision": "DAY"
+      }
+    ],
     "incident": [],
-    "temporal_precision": [],
+    "temporal_precision": [
+      "DAY"
+    ],
     "note": "a weekday alone is never expanded into a calendar date"
   },
   "evidence": {
-    "count": 3,
+    "count": 9,
     "refs": [
       {
-        "field": "relevance.criteria.ER03",
+        "field": "relevance.criteria.ER01",
         "kind": "EXPLICIT",
-        "quote": "sidang kedua di Pengadilan Tata Usaha Negara, Jakarta"
+        "quote": "Bawaslu Provinsi Jawa Barat menggelar rapat koordinasi"
       },
       {
-        "field": "actors.Gibran Rakabuming",
+        "field": "relevance.criteria.ER02",
+        "kind": "EXPLICIT",
+        "quote": "Warga Kabupaten Bogor mengeluh tidak menerima undangan sosialisasi"
+      },
+      {
+        "field": "relevance.criteria.BR01",
+        "kind": "EXPLICIT",
+        "quote": "Bawaslu Provinsi Jawa Barat menggelar rapat koordinasi"
+      },
+      {
+        "field": "actors.Rahmat Hidayat",
         "kind": "ACTOR_MENTION",
-        "quote": "Wakil Presiden RI Gibran Rakabuming mencabut gugatan",
+        "quote": "Rahmat Hidayat menghadiri rapat",
         "identity_status": "MATCHED",
         "roles": [
           "MENTIONED"
@@ -720,12 +847,39 @@
       {
         "field": "geography.INSTITUTIONAL_JURISDICTION",
         "kind": "LOCATION",
-        "quote": "di Pengadilan Tata Usaha Negara, Jakarta"
+        "quote": "Bawaslu Provinsi Jawa Barat menggelar rapat koordinasi"
+      },
+      {
+        "field": "geography.ACTIVITY_LOCATION",
+        "kind": "LOCATION",
+        "quote": "menggelar rapat koordinasi di Kota Bogor"
+      },
+      {
+        "field": "geography.AFFECTED_LOCATION",
+        "kind": "LOCATION",
+        "quote": "Warga Kabupaten Bogor mengeluh tidak menerima undangan sosialisasi"
+      },
+      {
+        "field": "event.dates.EVENT_DATE",
+        "kind": "DATE",
+        "quote": "pada 2 Desember 2026"
+      },
+      {
+        "field": "event.anchor",
+        "kind": "EVENT_ANCHOR",
+        "quote": "menggelar rapat koordinasi di Kota Bogor"
       }
     ],
     "rule": "every excerpt is a verbatim slice of the post the pipeline validated"
   },
   "unknowns": [
+    {
+      "field": "event.dates",
+      "detail": "no incident date",
+      "excerpt": null,
+      "essentiality": "NONCRITICAL",
+      "why": "a shortlisted type needs a date for the incident"
+    },
     {
       "field": "candidates.unregistered_person_extraction",
       "detail": "unregistered persons are not extracted deterministically",
@@ -754,7 +908,7 @@
     "human_review_module_touched": false,
     "authorized_matter": null,
     "essential_missing": [],
-    "noncritical_missing_count": 1,
+    "noncritical_missing_count": 2,
     "rule": "HR01 for a material conflict or unsupported record; HR02 only when a potential-violation review authorization is established; HR03 only for an essential gap inside that authorized matter"
   },
   "phase2": {
@@ -878,5 +1032,23 @@
   "violation_established": false,
   "publication_allowed": false,
   "human_verification_required": true,
-  "diagnostics": []
+  "diagnostics": [
+    {
+      "code": "C4_GEO_ROLE_UNSUPPORTED",
+      "path": "locations",
+      "detail": "no AFFECTED_LOCATION cue in the mention or in its own sentence",
+      "mention": "Kabupaten Bogor",
+      "check": "ROLE_UNSUPPORTED",
+      "role_raw": "AFFECTED_LOCATION",
+      "role": "AFFECTED_LOCATION"
+    },
+    {
+      "code": "C5_PARTICIPANT_NOT_IN_ACTIVITY",
+      "path": "actors",
+      "detail": "the tied event is not a reported activity naming the person; participation is not established",
+      "value": "Rahmat Hidayat",
+      "original_state": "ACTIVITY_PARTICIPANT",
+      "final_state": "MENTIONED"
+    }
+  ]
 }

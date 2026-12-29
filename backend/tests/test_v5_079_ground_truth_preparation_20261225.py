@@ -16,15 +16,27 @@ import pytest
 from app import ai_test_set_c4_20261225 as route
 from app import ai_test_set_v5_20261225 as v5
 from app import ai_test_set_v5_review_20261225 as review
+from app import benchmark_private_20261229 as benchmark
 
 BACKEND = Path(__file__).resolve().parents[1]
+# The tracked V5 file is a public manifest: keys, strata and fingerprints only. It stays the
+# record a review round must never write to.
 DATASET_PATH = BACKEND / "app" / "ai_test_set_v5_dataset.json"
-V5_079_ANSWER = BACKEND / "tests" / "fixtures" / "v5_079_c4_offline_answer_20261225.json"
 KEY = "V5-079"
+# The post text, the labels and the recorded V5-079 answer live in the restricted private
+# benchmark store, and there is no public copy to fall back to, so a checkout without the
+# store skips the module.
+try:
+    DATASET = benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5")
+    V5_079_ANSWER = benchmark.artifact_json(
+        "fixtures/v5_079_c4_offline_answer_20261225.json")
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 
 
 def dataset():
-    return json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+    """A fresh copy of the hydrated dataset, so a test may edit it without touching others."""
+    return copy.deepcopy(DATASET)
 
 
 def post_of(document, key=KEY):
@@ -277,7 +289,7 @@ def test_the_canary_still_refuses_the_unfrozen_committed_post(capsys):
 # --- 4. the canary report's nine views ---------------------------------------------------
 
 def _answer():
-    body = copy.deepcopy(json.loads(V5_079_ANSWER.read_text(encoding="utf-8"))["answer"])
+    body = copy.deepcopy(V5_079_ANSWER["answer"])
     from app.assessment_layer1_compact_20261223 import CRITERIA, NAMED
     states = {code: "N" for code in CRITERIA}
     states.update({code: "NNNN" for code in NAMED})

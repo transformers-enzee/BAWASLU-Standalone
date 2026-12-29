@@ -40,12 +40,20 @@ DEFAULT_DIR = "/data/uploads/v5-review/c4-calibration-20261228"
 BASELINE_NAME = "c4_baseline_20261228.json"
 PACKAGE_JSON = "c4_proposed_references_20261228.json"
 PACKAGE_MD = "C4-CALIBRATION-REVIEW-20261228.md"
-V5_079_GROUND_TRUTH = BACKEND.parent / "docs" / "review" / "ground_truth" / (
-    "V5-079_durable_ground_truth.json")
-
-
 def _load_dataset(path=None):
-    return json.loads(Path(path or DATASET_PATH).read_text(encoding="utf-8"))
+    """A caller's own dataset file, or the restricted private benchmark store."""
+    if path is not None:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    from app import benchmark_private_20261229 as store
+
+    return store.load_dataset("BAWASLU_AI_TEST_SET_V5")
+
+
+def _v5_079_ground_truth():
+    """The frozen canary record, read from the restricted private benchmark store."""
+    from app import benchmark_private_20261229 as store
+
+    return store.artifact_json("review/ground_truth/V5-079_durable_ground_truth.json")
 
 
 def _write_json(path, payload):
@@ -85,9 +93,12 @@ def _paid_usage():
 
 
 def _v5_079_fingerprint():
-    if not V5_079_GROUND_TRUTH.exists():
+    from app.benchmark_private_20261229 import PrivateBenchmarkUnavailable
+
+    try:
+        record = _v5_079_ground_truth()
+    except PrivateBenchmarkUnavailable:
         return {"found": False}
-    record = json.loads(V5_079_GROUND_TRUTH.read_text(encoding="utf-8"))
     frozen = record.get("frozen_record") or {}
     block = frozen.get("ground_truth") or {}
     return {"found": True, "artifact_version": record.get("artifact_version"),

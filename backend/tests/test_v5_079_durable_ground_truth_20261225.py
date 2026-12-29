@@ -1,8 +1,10 @@
 """Offline checks for the durable V5-079 ground truth. No provider, database or network IO.
 
-The durable record is the committed copy of one confirmed calibration post. These tests read
-it, prove it still describes the post it claims, and prove a restore rebuilds exactly one
-frozen post without touching the 150-post dataset or regenerating a label.
+The durable record is the preserved copy of one confirmed calibration post. It carries the post
+text and its confirmed labels, so it lives in the restricted private benchmark store, outside
+the repository. These tests read it through the store, prove it still describes the post it
+claims, and prove a restore rebuilds exactly one frozen post without touching the 150-post
+dataset or regenerating a label.
 """
 import hashlib
 import importlib.util
@@ -12,10 +14,14 @@ from pathlib import Path
 import pytest
 
 from app import ai_test_set_v5_20261225 as v5
+from app import benchmark_private_20261229 as benchmark
 
 BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
-ARTIFACT = REPO / "docs" / "review" / "ground_truth" / "V5-079_durable_ground_truth.json"
+# The durable record's path inside the private store; it is never a served upload tree.
+ARTIFACT = "review/ground_truth/V5-079_durable_ground_truth.json"
+# The tracked dataset file is a public manifest, and restore() only needs its keys, its
+# fingerprints and its specification version - never a post or a label.
 DATASET_PATH = BACKEND / "app" / "ai_test_set_v5_dataset.json"
 SCRIPT = BACKEND / "scripts" / "restore_v5_ground_truth.py"
 
@@ -28,7 +34,8 @@ def restore_module():
 
 
 def artifact():
-    return json.loads(ARTIFACT.read_text(encoding="utf-8"))
+    """The durable record, from the private store. Raises the store's own controlled error."""
+    return benchmark.artifact_json(ARTIFACT)
 
 
 def dataset():
@@ -101,7 +108,15 @@ def test_the_c4_request_carries_no_expected_labels():
     assert reviewer and reviewer not in blob
 
 
-def test_the_durable_artifact_is_not_in_a_served_upload_tree():
-    assert "uploads" not in ARTIFACT.parts
+def test_the_durable_artifact_is_not_in_a_served_upload_tree(monkeypatch):
+    """The record carries a post and its labels, so no public route may ever reach it."""
+    assert "uploads" not in Path(ARTIFACT).parts
+    # It is not tracked in the repository any more, only preserved in the private store.
+    assert not (REPO / "docs" / ARTIFACT).exists()
+    # It lives in the private store, which sits under an uploads tree the app refuses to serve.
+    monkeypatch.delenv(benchmark.ENV_DIR, raising=False)
+    store = benchmark.directory()
+    assert store.parts[:3] == ("/", "data", "uploads")
+    assert store.relative_to(Path("/data/uploads")).parts[0] == "history"
     source = (BACKEND / "app" / "main.py").read_text(encoding="utf-8")
     assert "PRIVATE_UPLOAD_TREES=('history','v5-review')" in source

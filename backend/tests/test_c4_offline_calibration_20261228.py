@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from app import assessment_context_c4_20261225 as c4
+from app import benchmark_private_20261229 as benchmark
 from app import event_anchor_taxonomy_20261225 as taxonomy
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -33,10 +34,16 @@ FIXTURES = BACKEND / "tests" / "fixtures"
 GEOGRAPHY = FIXTURES / "c4_geography_fixtures_20261228.json"
 ANCHORS = FIXTURES / "c4_anchor_class_fixtures_20261228.json"
 DATES = FIXTURES / "c4_date_fixtures_20261228.json"
-# Outside the repository: the frozen V5-079 reference lives in the private uploads tree, so
-# a checkout without it skips the two reachability checks instead of failing.
-FROZEN_V5_079 = Path("/data/uploads/v5-review/v5_frozen_V5-079.json")
-V5_DATASET = BACKEND / "app" / "ai_test_set_v5_dataset.json"
+# The tracked V5 file is a public manifest: keys, strata and fingerprints only. The post the
+# two reachability checks read and the frozen V5-079 reference live in the restricted private
+# benchmark store, and there is no public copy to fall back to, so a checkout without the
+# store skips the module.
+try:
+    V5_DATASET = benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5")
+    FROZEN_V5_079 = benchmark.artifact_json(
+        "review/ground_truth/V5-079_durable_ground_truth.json")
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 
 
 def load(path):
@@ -302,10 +309,8 @@ def test_an_incident_date_is_kept_when_the_post_really_dates_the_incident():
 # --- the frozen reference itself ---------------------------------------------------------
 
 def frozen_reference():
-    if not FROZEN_V5_079.exists():
-        pytest.skip("private frozen V5-079 reference is not present in this checkout")
-    frozen = load(FROZEN_V5_079)
-    return next(t for t in frozen["tests"] if t["key"] == "V5-079")["expected"]
+    """The frozen V5-079 reference answer, read from the private store's durable record."""
+    return FROZEN_V5_079["frozen_record"]["expected"]
 
 
 def test_the_reference_date_forms_are_representable_in_c4_and_still_not_in_c3():
@@ -316,7 +321,7 @@ def test_the_reference_date_forms_are_representable_in_c4_and_still_not_in_c3():
     reads them, so the reference's representation is reachable by a schema-valid answer.
     """
     expected = frozen_reference()
-    post = next(t for t in load(V5_DATASET)["tests"]
+    post = next(t for t in V5_DATASET["tests"]
                 if t["key"] == "V5-079")["snapshot"]["text_content"]
     for row in expected["dates"]:
         assert c4.parse_source_date(row["value"], post) is None, row["value"]
@@ -333,7 +338,7 @@ def test_the_reference_anchor_is_accepted_when_quoted_from_the_adjudication_sent
     2026-12-28 with the C4 date correction (the test above).
     """
     expected = frozen_reference()
-    post = next(t for t in load(V5_DATASET)["tests"]
+    post = next(t for t in V5_DATASET["tests"]
                 if t["key"] == "V5-079")["snapshot"]["text_content"]
     value = expected["event_anchor_value"]
     assert value in post

@@ -18,6 +18,7 @@ from app import ai_test_set_v1 as testset
 from app import assessment_context_c3_20261225 as c3
 from app import assessment_layer1_20261209 as layer1
 from app import assessment_layer1_c3_20261225 as c3l
+from app import benchmark_private_20261229 as benchmark
 from app import geography_resolution_20261225 as geo
 from app.assessment_layer1_compact_20261223 import CRITERIA, NAMED, validate_strict_schema
 from app.assessment_registry_cache_20261207 import DraftRegistryCache
@@ -26,12 +27,18 @@ from app.models import AITestSetRun
 
 BACKEND = Path(__file__).resolve().parents[1]
 FIXTURE = BACKEND / "tests" / "fixtures" / "v4_01_c3_answer_20261225.json"
-V4_DATASET = BACKEND / "app" / "ai_test_set_v4_dataset.json"
+# The tracked V4 file is a public manifest: keys, groups and fingerprints only. The V4-01 post
+# text and its proposal live in the restricted private benchmark store, and there is no public
+# copy to fall back to, so a checkout without the store skips the module.
+try:
+    V4_DATASET = benchmark.load_dataset("BAWASLU_AI_TEST_SET_V4")
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 
 
 def v4_01_source():
-    dataset = json.loads(V4_DATASET.read_text(encoding="utf-8"))
-    return next(t for t in dataset["tests"] if t["key"] == "V4-01")["snapshot"]["text_content"]
+    return next(t for t in V4_DATASET["tests"]
+                if t["key"] == "V4-01")["snapshot"]["text_content"]
 
 
 def v4_01_answer():
@@ -221,8 +228,7 @@ def test_unsupported_fields_are_dropped_with_their_reason():
 # --- reporting, cache isolation and persistence --------------------------------------
 
 def test_the_c3_result_reports_through_the_existing_comparison():
-    dataset = json.loads(V4_DATASET.read_text(encoding="utf-8"))
-    case = next(t for t in dataset["tests"] if t["key"] == "V4-01")
+    case = next(t for t in V4_DATASET["tests"] if t["key"] == "V4-01")
     out = c3l.run(v4_01_source(), fake_send(v4_01_answer()), max_attempts=1)
     comparison = testset.compare(case, case["proposed_expected"], out["result"])
     status = {row["dimension"]: row["status"] for row in comparison["dimensions"]}

@@ -34,7 +34,9 @@ BACKEND = Path(__file__).resolve().parents[1]
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
-DEFAULT_OUTPUT = BACKEND / "app" / "ai_test_set_v5_dataset.json"
+# The built dataset carries post text and agent proposals, so it is written to the restricted
+# private benchmark store, never into the repository.
+DEFAULT_OUTPUT = Path("/data/uploads/history/benchmark-private/datasets/ai_test_set_v5_dataset.json")
 MIN_POST_CHARS = 80
 NO_GEOGRAPHY_STRATUM = "NO_GEOGRAPHY_OR_OUT_OF_SCOPE"
 # The placeless stratum holds both cases the specification names: an electoral post with no
@@ -258,7 +260,13 @@ def build(seed=5, similarity=0.90, output=DEFAULT_OUTPUT, limit_pool=None):
                                              for name in v5.strata(spec)},
                              "shortages": shortages},
                "tests": tests}
-    Path(output).write_text(json.dumps(dataset, ensure_ascii=False, indent=1), encoding="utf-8")
+    output = Path(output)
+    repo = BACKEND.resolve()
+    if repo in output.resolve().parents:
+        raise SystemExit("Refusing to write a dataset with post text into the repository: %s"
+                         % output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(dataset, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"output": str(output), "posts": len(tests), "shortages": shortages,
             "selection": dataset["selection"],
             "problems": v5.validate_dataset(dataset, spec, seen_fingerprints),

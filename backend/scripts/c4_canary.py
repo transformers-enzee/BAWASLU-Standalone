@@ -73,7 +73,12 @@ EXPECTED = {"contract": "LAYER1_20261225_COMPACT_5",
 
 
 def _load(path=None):
-    return json.loads(Path(path or DATASET_PATH).read_text(encoding="utf-8"))
+    """The V5 dataset: a caller's own file, or the restricted private benchmark store."""
+    if path is not None:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    from app import benchmark_private_20261229 as store
+
+    return store.load_dataset(DATASET)
 
 
 def _ground_truth(dataset, key=None):

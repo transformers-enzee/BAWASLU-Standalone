@@ -9,9 +9,10 @@ context block is written by hand. A pass says the checks report what they are me
 and that no role, bucket or province is changed by them - nothing about how well a model reads
 a post.
 
-The V5-079 control is separate and skipped when the frozen reference is not mounted: it asserts
-that the recorded canary's own geographic role is *reported* as inconsistent and left exactly as
-the model gave it. The old prediction is therefore still wrong; it is only visible now.
+The V5-079 control is separate and reads the post from the restricted private benchmark store,
+skipping only when that store is unavailable: it asserts that the recorded canary's own
+geographic role is *reported* as inconsistent and left exactly as the model gave it. The old
+prediction is therefore still wrong; it is only visible now.
 """
 import json
 from pathlib import Path
@@ -22,13 +23,11 @@ from app import ai_test_set_c4_20261225 as testset
 from app import assessment_context_c3_20261225 as c3
 from app import assessment_context_c4_20261225 as c4
 from app import assessment_layer1_c4_20261225 as c4l
+from app import benchmark_private_20261229 as benchmark
 
 BACKEND = Path(__file__).resolve().parents[1]
 FIXTURES = BACKEND / "tests" / "fixtures"
 ROLES = FIXTURES / "c4_geography_role_fixtures_20261228.json"
-# Outside the repository: the frozen V5-079 reference lives in the private uploads tree, so a
-# checkout without it skips the two frozen checks instead of failing.
-FROZEN_V5_079 = Path("/data/uploads/v5-review/v5_frozen_V5-079.json")
 
 SUMMARY = {"summary_en": "Synthetic fixture summary.",
            "summary_id": "Ringkasan fixture sintetis."}
@@ -258,11 +257,11 @@ def test_an_irrelevant_post_keeps_no_geographic_finding():
 # --- the frozen V5-079 control ----------------------------------------------------------
 
 def frozen_post():
-    if not FROZEN_V5_079.exists():
-        pytest.skip("frozen V5-079 reference is not mounted")
-    document = load(FROZEN_V5_079)
-    row = next(item for item in document["tests"] if item.get("key") == "V5-079")
-    return row["snapshot"]["text_content"]
+    """The V5-079 post from the restricted private benchmark store, or a skip without it."""
+    try:
+        return benchmark.texts("BAWASLU_AI_TEST_SET_V5")["V5-079"]
+    except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+        pytest.skip("private benchmark store unavailable: %s" % exc)
 
 
 def test_the_recorded_v5_079_role_is_reported_and_left_as_the_model_gave_it():

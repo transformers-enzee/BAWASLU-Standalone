@@ -17,13 +17,18 @@ from pathlib import Path
 
 import pytest
 
+from app import benchmark_private_20261229 as benchmark
 from app import c4_comparison_20261228 as comparison
 
 BACKEND = Path(__file__).resolve().parents[1]
-REPO = BACKEND.parent
 CANARY = BACKEND / "scripts" / "c4_canary.py"
+# The tracked V5 file is a public manifest, and this module only needs the split and the
+# identifiers from it - never a post or a label - so it keeps reading the tracked file.
 DATASET = BACKEND / "app" / "ai_test_set_v5_dataset.json"
-DURABLE = REPO / "docs" / "review" / "ground_truth" / "V5-079_durable_ground_truth.json"
+# The durable V5-079 record left the repository: it is read from the private benchmark store
+# through the reference below. A checkout without the store raises the store's own controlled
+# PrivateBenchmarkUnavailable from the one test that needs it, never a silent empty record.
+DURABLE = "review/ground_truth/V5-079_durable_ground_truth.json"
 PRESERVED = Path("/data/uploads/v5-review/c4_canary_V5-079_20261228.json")
 
 # The frozen V5-079 reference's own shape: no province left unknown, three fields undetermined.
@@ -39,7 +44,7 @@ def canary():
 
 
 def frozen():
-    return json.loads(DURABLE.read_text(encoding="utf-8"))["frozen_record"]
+    return benchmark.artifact_json(DURABLE)["frozen_record"]
 
 
 # --- the two representations --------------------------------------------------------------

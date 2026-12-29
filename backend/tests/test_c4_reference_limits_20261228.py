@@ -13,16 +13,19 @@ DI Yogyakarta, and reads the hashtag itself as no place at all. The reference ke
 name; these tests record what each form resolves to, which is what makes a miss on that field
 readable as a hashtag-splitting difference instead of a geography error.
 """
-import json
-from pathlib import Path
-
 import pytest
 
 from app import assessment_context_c4_20261225 as c4
+from app import benchmark_private_20261229 as benchmark
 from app.geography_resolution_20261225 import post_provinces, resolve_place
 
-BACKEND = Path(__file__).resolve().parents[1]
-DATASET = json.loads((BACKEND / "app" / "ai_test_set_v5_dataset.json").read_text(encoding="utf-8"))
+# The tracked V5 file is a public manifest: keys, strata and fingerprints only. The post text
+# this file reads lives in the restricted private benchmark store, and there is no public copy
+# to fall back to, so a checkout without the store skips the module.
+try:
+    DATASET = benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5")
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 BY_KEY = {str(test["key"]): test for test in DATASET["tests"]}
 
 SUMMARY = {"summary_en": "Fixture summary.", "summary_id": "Ringkasan fixture."}

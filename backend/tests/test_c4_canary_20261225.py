@@ -11,10 +11,17 @@ from pathlib import Path
 import pytest
 
 from app import ai_test_set_v5_20261225 as v5
+from app import benchmark_private_20261229 as benchmark
 
 BACKEND = Path(__file__).resolve().parents[1]
 SCRIPT = BACKEND / "scripts" / "c4_canary.py"
-DATASET = json.loads((BACKEND / "app" / "ai_test_set_v5_dataset.json").read_text(encoding="utf-8"))
+# The tracked V5 file is a public manifest: keys, strata and fingerprints only. The canary
+# reads a post, so the dataset comes from the restricted private benchmark store and a
+# checkout without it skips the module.
+try:
+    DATASET = benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5")
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 
 
 def canary():

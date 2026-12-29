@@ -1,5 +1,11 @@
 # V5 holdout and ground-truth exposure audit (29 December 2026)
 
+> **Superseded, and remediated.** This is the pre-remediation audit: it describes the tree as it
+> was before the owner-approved cleanup. The sanitization, the private-store verification, the
+> remaining Git-history exposure and the prevention controls are recorded in
+> `BENCHMARK-DATA-PROTECTION-20261229.md`. Read that document for the current state; the findings
+> below are kept as the audit trail.
+
 Read-only audit of what the public repository ships that should not be public for a blind
 evaluation. Nothing was deleted, moved or rewritten by this audit: removal is a data decision
 that needs the repository owner, and the plan below says what each option costs.

@@ -16,13 +16,13 @@ import pytest
 
 from app import assessment_context_c3_20261225 as c3
 from app import assessment_layer1_c3_20261225 as c3l
+from app import benchmark_private_20261229 as benchmark
 from app import event_anchor_taxonomy_20261225 as taxonomy
 from app.assessment_layer1_compact_20261223 import CRITERIA, NAMED
 
 BACKEND = Path(__file__).resolve().parents[1]
 FIXTURES = BACKEND / "tests" / "fixtures" / "event_anchor_regression_20261225.json"
 V4_01_ANSWER = BACKEND / "tests" / "fixtures" / "v4_01_c3_answer_20261225.json"
-V4_DATASET = BACKEND / "app" / "ai_test_set_v4_dataset.json"
 
 
 def load():
@@ -34,8 +34,15 @@ BY_KEY = {case["key"]: case for case in CASES}
 
 
 def v4_01_post():
-    dataset = json.loads(V4_DATASET.read_text(encoding="utf-8"))
-    return next(t for t in dataset["tests"] if t["key"] == "V4-01")["snapshot"]["text_content"]
+    """The V4-01 post, from the restricted private benchmark store, or a skip without it.
+
+    The tracked V4 file is a public manifest with no post text, and there is no public copy to
+    fall back to; only the tests that read a real post depend on the store.
+    """
+    try:
+        return benchmark.texts("BAWASLU_AI_TEST_SET_V4")["V4-01"]
+    except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+        pytest.skip("private benchmark store unavailable: %s" % exc)
 
 
 def answer(context, post):

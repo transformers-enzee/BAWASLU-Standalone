@@ -15,11 +15,19 @@ import pytest
 from app import ai_test_set_v5_20261225 as v5
 from app import assessment_diagnostics_20261223 as diagnostics
 from app import assessment_layer1_c4_20261225 as layer
+from app import benchmark_private_20261229 as benchmark
 from app import c4_calibration_20261228 as calibration
 
 BACKEND = Path(__file__).resolve().parents[1]
-DATASET = json.loads((BACKEND / "app" / "ai_test_set_v5_dataset.json").read_text(encoding="utf-8"))
-V5_079 = BACKEND.parent / "docs" / "review" / "ground_truth" / "V5-079_durable_ground_truth.json"
+# The tracked V5 file is a public manifest: keys, strata and fingerprints only. The leakage and
+# selection checks read a post, and the frozen V5-079 record left the repository, so both come
+# from the restricted private benchmark store. Without it the module skips: there is no public
+# copy of a post or a label to fall back to.
+try:
+    DATASET = benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5")
+    V5_079 = benchmark.artifact_json("review/ground_truth/V5-079_durable_ground_truth.json")
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 
 # A synthetic post and a complete proposed reference for the validator only. It is never a
 # calibration label: no dataset key, no snapshot and no ground truth.
@@ -118,7 +126,7 @@ def test_every_coverage_axis_is_claimed_by_a_selected_post():
 
 
 def test_the_frozen_v5_079_reference_is_untouched():
-    record = json.loads(V5_079.read_text(encoding="utf-8"))
+    record = V5_079
     assert record["post_key"] == "V5-079"
     assert record["content_fingerprint"] == (
         "1adcf378c1bb338605d21d6b797f2e7dd048bf0169fbb5960d26fe4ec1d00595")

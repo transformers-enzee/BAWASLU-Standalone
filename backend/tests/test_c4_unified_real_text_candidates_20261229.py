@@ -22,18 +22,25 @@ import pytest
 
 from app import assessment_c4_replay_20261229 as replay
 from app import assessment_context_c4_20261225 as c4
+from app import benchmark_private_20261229 as benchmark
 from app import assessment_layer1_c4_20261225 as layer
 from app import assessment_unified_c4_20261229 as unified
 from app.assessment_methodology_20261207 import BR, ER
 from app.assessment_phase1_contract_20261207 import NAMED, SCREEN_QUESTIONS
 
 BACKEND = Path(__file__).resolve().parents[1]
-FIXTURE_PATH = BACKEND / "tests" / "fixtures" / "c4_real_text_candidate_fixtures_20261229.json"
-FIXTURE = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+# The fixture pairs real calibration post text with an authored answer, so it lives in the
+# restricted private benchmark store. Without that store this module skips: there is no public
+# copy to fall back to.
+try:
+    FIXTURE = benchmark.artifact_json(
+        "fixtures/c4_real_text_candidate_fixtures_20261229.json")
+    TEXTS = replay.dataset_texts()
+    RECORDED = replay.load()
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 CASES = FIXTURE["cases"]
 BY_KEY = {case["key"]: case for case in CASES}
-TEXTS = replay.dataset_texts()
-RECORDED = replay.load()
 BASE_REGISTRY = RECORDED["registry"]
 AUTHORIZATION = {"matter_id": "MATTER-OFFLINE-REALTEXT-1", "kind": "POTENTIAL_VIOLATION",
                  "approved_by": "OFFLINE_TEST_AUTHORIZATION"}

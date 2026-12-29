@@ -2,8 +2,11 @@
 
 The 150-post dataset stays exactly as committed: the review round works on a deterministic
 calibration subset and the remaining posts are held back untouched for the independent final
-evaluation.
+evaluation. The tracked V5 file is a public manifest, so the posts a review round reads come
+from the restricted private benchmark store; without that store the module skips, because
+there is no public copy of a post to fall back to.
 """
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -11,16 +14,25 @@ from pathlib import Path
 import pytest
 
 from app import ai_test_set_v5_20261225 as v5
+from app import benchmark_private_20261229 as benchmark
 
 BACKEND = Path(__file__).resolve().parents[1]
+# The tracked manifest stays the record of what the repository publishes; nothing may write it.
 DATASET = BACKEND / "app" / "ai_test_set_v5_dataset.json"
+
+try:
+    COMMITTED = benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5")
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 
 
 def load():
-    return json.loads(DATASET.read_text(encoding="utf-8"))
+    """A fresh copy of the hydrated dataset, so a test may edit it without touching others."""
+    return copy.deepcopy(COMMITTED)
 
 
 def digest():
+    """The tracked manifest's own digest: a review round must never write the repository."""
     return hashlib.sha256(DATASET.read_bytes()).hexdigest()
 
 
@@ -68,6 +80,7 @@ def test_the_packet_is_written_outside_the_repository_and_leaves_the_dataset_alo
     from scripts import prepare_v5_review as script
 
     before = digest()
+    before_store = json.dumps(benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5"), sort_keys=True)
     output = tmp_path / "v5-review"
     assert script.main(["--size", "30", "--seed", "0", "--output-dir", str(output)]) == 0
     files = list(output.glob("v5_review_packet_*.json"))
@@ -84,6 +97,9 @@ def test_the_packet_is_written_outside_the_repository_and_leaves_the_dataset_alo
                    for slot in row["review"]["reviewers"])
         assert row["text"] and row["source"]["canonical_url"]
     assert digest() == before, "the committed dataset must not change"
+    # Nor the dataset the script actually read from the restricted store.
+    assert json.dumps(benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5"),
+                      sort_keys=True) == before_store
 
 
 def test_the_packet_refuses_to_write_inside_the_repository():

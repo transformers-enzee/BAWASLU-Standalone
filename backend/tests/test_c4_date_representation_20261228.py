@@ -6,8 +6,9 @@ No provider, database or network IO. Two things are checked, and they are differ
   source-supported date form - a weekday prefix, a weekday alone, a weekday with its date in
   brackets, a weekday that contradicts its date, a partial date, a date belonging to another
   event, a relative word, a value the post does not contain;
-* the frozen V5-079 date expectations, read from the committed durable ground-truth record,
-  now pass through the same pipeline without changing the reference.
+* the frozen V5-079 date expectations, read from the durable ground-truth record preserved in
+  the restricted private benchmark store, now pass through the same pipeline without changing
+  the reference.
 
 **Neither is evidence of model accuracy.** Every fixture post is synthetic and no provider is
 called. A weekday the validator can now represent does not make a model more likely to report
@@ -23,13 +24,16 @@ from app import ai_test_set_c4_20261225 as c4_route
 from app import assessment_context_c3_20261225 as c3
 from app import assessment_context_c4_20261225 as c4
 from app import assessment_layer1_c4_20261225 as c4l
+from app import benchmark_private_20261229 as benchmark
 from app.assessment_layer1_compact_20261223 import CRITERIA, NAMED
 
 BACKEND = Path(__file__).resolve().parents[1]
-REPO = BACKEND.parent
 FIXTURES = BACKEND / "tests" / "fixtures" / "c4_date_representation_fixtures_20261228.json"
 CANARY = BACKEND / "scripts" / "c4_canary.py"
-DURABLE = REPO / "docs" / "review" / "ground_truth" / "V5-079_durable_ground_truth.json"
+# The durable V5-079 record left the repository: it is read from the private benchmark store
+# through the reference below. A checkout without the store raises the store's own controlled
+# PrivateBenchmarkUnavailable from the frozen-reference tests, never a silent empty record.
+DURABLE = "review/ground_truth/V5-079_durable_ground_truth.json"
 
 DOCUMENT = json.loads(FIXTURES.read_text(encoding="utf-8"))
 CASES = DOCUMENT["cases"]
@@ -68,7 +72,7 @@ def canary():
 
 
 def artifact():
-    return json.loads(DURABLE.read_text(encoding="utf-8"))
+    return benchmark.artifact_json(DURABLE)
 
 
 def frozen():

@@ -4,18 +4,20 @@ Synthetic fixtures and the frozen V5-079 anchor. Every case here exercises the d
 validator only - no provider is called, so nothing in this file is evidence about model
 accuracy. The validator accepts or rejects the class a model chose; it never chooses one.
 """
-import json
-from pathlib import Path
-
 import pytest
 
 from app import assessment_context_c4_20261225 as c4
+from app import benchmark_private_20261229 as benchmark
 
-BACKEND = Path(__file__).resolve().parents[1]
-DATASET = BACKEND / "app" / "ai_test_set_v5_dataset.json"
-# Outside the repository: the frozen V5-079 reference lives in the private uploads tree, so a
-# checkout without it skips the frozen cases instead of failing.
-FROZEN_V5_079 = Path("/data/uploads/v5-review/v5_frozen_V5-079.json")
+# The tracked V5 file is a public manifest: keys, strata and fingerprints only. The frozen
+# V5-079 post and its reference answer live in the restricted private benchmark store, and
+# there is no public copy to fall back to, so a checkout without the store skips the module.
+try:
+    DATASET = benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5")
+    FROZEN_V5_079 = benchmark.artifact_json(
+        "review/ground_truth/V5-079_durable_ground_truth.json")
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 
 SUMMARY = {"summary_en": "Synthetic fixture summary.",
            "summary_id": "Ringkasan fixture sintetis."}
@@ -42,11 +44,9 @@ def class_check(context):
 # --- the frozen V5-079 anchor -------------------------------------------------------------
 
 def frozen():
-    if not FROZEN_V5_079.exists():
-        pytest.skip("the frozen V5-079 reference is not present in this checkout")
-    record = json.loads(FROZEN_V5_079.read_text(encoding="utf-8"))
-    expected = next(t for t in record["tests"] if t["key"] == "V5-079")["expected"]
-    post = next(t for t in json.loads(DATASET.read_text(encoding="utf-8"))["tests"]
+    """The frozen V5-079 reference answer and the post it describes, both from the store."""
+    expected = FROZEN_V5_079["frozen_record"]["expected"]
+    post = next(t for t in DATASET["tests"]
                 if t["key"] == "V5-079")["snapshot"]["text_content"]
     return expected, post
 

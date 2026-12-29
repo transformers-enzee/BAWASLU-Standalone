@@ -77,8 +77,18 @@ def enabled():
 
 
 def load_dataset(path=None):
-    """The committed V5 dataset. Read-only: a run never writes to it."""
-    return json.loads(Path(path or DATASET_PATH).read_text(encoding="utf-8"))
+    """The V5 dataset a run may use. Read-only: a run never writes to it.
+
+    The tracked file is a manifest without post text or labels, so the default hydrates it from
+    the restricted private benchmark store and raises
+    :class:`app.benchmark_private_20261229.PrivateBenchmarkUnavailable` when the store is not
+    available. A path is a caller's own copy.
+    """
+    if path is not None:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    from . import benchmark_private_20261229 as store
+
+    return store.load_dataset("BAWASLU_AI_TEST_SET_V5")
 
 
 def cache_identity():

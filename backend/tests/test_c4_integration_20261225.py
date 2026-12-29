@@ -19,6 +19,7 @@ from sqlalchemy.pool import StaticPool
 from app import ai_test_set_c4_20261225 as route
 from app import ai_test_set_v1 as testset
 from app import ai_test_set_v5_20261225 as v5
+from app import benchmark_private_20261229 as benchmark
 from app import assessment_context_c3_20261225 as c3
 from app import assessment_context_c4_20261225 as c4
 from app import assessment_layer1_c3_20261225 as c3l
@@ -31,8 +32,18 @@ from app.models import AITestSetRun
 
 BACKEND = Path(__file__).resolve().parents[1]
 FIXTURES = BACKEND / "tests" / "fixtures" / "c4_event_anchor_regression_20261225.json"
-V5_DATASET = BACKEND / "app" / "ai_test_set_v5_dataset.json"
-V5_079_ANSWER = BACKEND / "tests" / "fixtures" / "v5_079_c4_offline_answer_20261225.json"
+# The tracked V5 file stays the record of what the repository publishes; a review round must
+# never write to it.
+V5_MANIFEST = BACKEND / "app" / "ai_test_set_v5_dataset.json"
+# The tracked V5 file is a public manifest: keys, strata and fingerprints only. The post text
+# and the recorded V5-079 answer live in the restricted private benchmark store, and there is
+# no public copy to fall back to, so a checkout without the store skips the module.
+try:
+    DATASET = benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5")
+    V5_079_ANSWER = benchmark.artifact_json(
+        "fixtures/v5_079_c4_offline_answer_20261225.json")
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 
 
 def load_cases():
@@ -44,7 +55,8 @@ BY_KEY = {case["key"]: case for case in CASES}
 
 
 def dataset():
-    return json.loads(V5_DATASET.read_text(encoding="utf-8"))
+    """A fresh copy of the hydrated dataset, so a test may edit it without touching others."""
+    return copy.deepcopy(DATASET)
 
 
 def v5_079_post():
@@ -54,7 +66,7 @@ def v5_079_post():
 
 def v5_079_answer():
     """The recorded offline fixture answer, with the assessment states filled in."""
-    body = copy.deepcopy(json.loads(V5_079_ANSWER.read_text(encoding="utf-8"))["answer"])
+    body = copy.deepcopy(V5_079_ANSWER["answer"])
     states = {code: "N" for code in CRITERIA}
     states.update({code: "NNNN" for code in NAMED})
     states["ER01"] = "Y"
@@ -525,7 +537,7 @@ def test_the_c4_route_never_replaces_the_operational_engine():
 def test_the_v5_079_review_packet_carries_the_whole_post_and_no_confirmed_label(tmp_path):
     from scripts import prepare_v5_review as script
 
-    before = V5_DATASET.read_text(encoding="utf-8")
+    before = V5_MANIFEST.read_text(encoding="utf-8")
     output = tmp_path / "v5-079"
     assert script.main(["--key", "V5-079", "--output-dir", str(output)]) == 0
     packet = json.loads(next(output.glob("v5_review_packet_*.json")).read_text(encoding="utf-8"))
@@ -541,7 +553,7 @@ def test_the_v5_079_review_packet_carries_the_whole_post_and_no_confirmed_label(
     assert all(not slot["reviewer"] and not slot["labels"]
                for slot in row["review"]["reviewers"])
     assert packet["ground_truth_status"] == "NOT_FROZEN"
-    assert V5_DATASET.read_text(encoding="utf-8") == before
+    assert V5_MANIFEST.read_text(encoding="utf-8") == before
 
 
 def test_the_review_packet_refuses_a_holdout_post(tmp_path):

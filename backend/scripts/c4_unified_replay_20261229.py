@@ -9,7 +9,9 @@ Usage, from ``backend``::
 
 Each post is a real V5 calibration post; each answer is the complete C4 wire answer a paid
 provider returned for that same post, copied into
-``tests/fixtures/c4_real_provider_answers_20261229.json``. The runner is
+``fixtures/c4_real_provider_answers_20261229.json`` in the restricted private benchmark store
+(``/data/uploads/history/benchmark-private``; read through ``app.benchmark_private_20261229``).
+The runner is
 :func:`assessment_layer1_c4_20261225.run` - the prompt assembly, the wire validation, the
 deterministic corrections and the unified assembly are the production code paths; only the
 provider call is replaced. No request is sent, nothing is written to the database, and no

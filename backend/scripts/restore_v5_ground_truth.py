@@ -27,8 +27,8 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 REPO = BACKEND.parent
-ARTIFACT = REPO / "docs" / "review" / "ground_truth" / "V5-079_durable_ground_truth.json"
-DATASET_PATH = BACKEND / "app" / "ai_test_set_v5_dataset.json"
+ARTIFACT = "review/ground_truth/V5-079_durable_ground_truth.json"
+DATASET = "BAWASLU_AI_TEST_SET_V5"
 DEFAULT_OUT = "/data/uploads/v5-review"
 
 
@@ -130,17 +130,21 @@ def restore(artifact, dataset, key="V5-079"):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--artifact", default=str(ARTIFACT),
-                        help="durable record committed in the repository")
-    parser.add_argument("--dataset", default=str(DATASET_PATH),
-                        help="committed 150-post V5 dataset, read only")
+    parser.add_argument("--artifact", default=None,
+                        help="durable record: default is the restricted private benchmark store")
+    parser.add_argument("--dataset", default=None,
+                        help="150-post V5 dataset: default is the restricted private store")
     parser.add_argument("--key", default="V5-079", help="post to restore")
     parser.add_argument("--out", default=None,
                         help="where to write the restored dataset (default: %s)" % DEFAULT_OUT)
     args = parser.parse_args(argv)
 
-    artifact = json.loads(Path(args.artifact).read_text(encoding="utf-8"))
-    dataset = json.loads(Path(args.dataset).read_text(encoding="utf-8"))
+    from app import benchmark_private_20261229 as store
+
+    artifact = (json.loads(Path(args.artifact).read_text(encoding="utf-8"))
+                if args.artifact else store.artifact_json(ARTIFACT))
+    dataset = (json.loads(Path(args.dataset).read_text(encoding="utf-8"))
+               if args.dataset else store.load_dataset(DATASET))
     out_path = Path(args.out) if args.out else Path(DEFAULT_OUT) / (
         "v5_frozen_%s.json" % args.key)
     try:
@@ -151,7 +155,7 @@ def main(argv=None):
         return 2
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(restored, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps({"status": "RESTORED", "artifact": str(args.artifact),
+    print(json.dumps({"status": "RESTORED", "artifact": args.artifact or ARTIFACT,
                       "out": str(out_path), **summary}, indent=2))
     return 0
 

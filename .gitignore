@@ -11,3 +11,18 @@ dist/
 # .env.example stays tracked on purpose.
 .env
 .env.local
+
+# Benchmark data protection (29 December 2026). Protected post text, labels, agent reference
+# proposals, ground truth, recorded provider answers and generated real-post evaluation records
+# live in the restricted private store (/data/uploads/history/benchmark-private), never here.
+# See docs/architecture/BENCHMARK-DATA-PROTECTION-20261229.md and run
+# backend/scripts/check_benchmark_privacy_20261229.py before committing.
+docs/review/
+backend/tests/fixtures/*_real_text_*.json
+backend/tests/fixtures/*_provider_answers_*.json
+backend/tests/fixtures/*ground_truth*.json
+backend/tests/fixtures/*v5_079*answer*.json
+backend/app/*dataset_private*.json
+backend/app/*_ground_truth*.json
+docs/architecture/samples/*-real-v5-*.json
+docs/architecture/samples/*ground-truth*.json

@@ -160,7 +160,12 @@ def _markdown_sheet(sheet):
 
 
 def _load_dataset(path=None):
-    return json.loads(Path(path or DATASET_PATH).read_text(encoding="utf-8"))
+    """A caller's own dataset file, or the restricted private benchmark store."""
+    if path is not None:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    from app import benchmark_private_20261229 as store
+
+    return store.load_dataset("BAWASLU_AI_TEST_SET_V5")
 
 
 def _write_json(path, payload):

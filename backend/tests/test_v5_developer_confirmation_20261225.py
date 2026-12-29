@@ -16,11 +16,20 @@ import pytest
 
 from app import ai_test_set_v5_20261225 as v5
 from app import ai_test_set_v5_review_20261225 as review
+from app import benchmark_private_20261229 as benchmark
 from app.assessment_context_c4_20261225 import ANCHOR_CLASSES
 
 BACKEND = Path(__file__).resolve().parents[1]
+# The tracked V5 file is a public manifest: keys, strata and fingerprints only. It stays the
+# record a review round must never write to.
 DATASET_PATH = BACKEND / "app" / "ai_test_set_v5_dataset.json"
 KEY = "V5-079"
+# The post text and the labels live in the restricted private benchmark store, and there is no
+# public copy to fall back to, so a checkout without the store skips the module.
+try:
+    COMMITTED = benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5")
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 STRATA = ("PROVINCE_EXPLICIT", "REGENCY_RESOLUTION", "MULTI_OR_AMBIGUOUS",
           "ROLE_COVERAGE", "NO_GEOGRAPHY_OR_OUT_OF_SCOPE")
 
@@ -47,7 +56,7 @@ def labels(**overrides):
 
 def v5_079_labels():
     """Grounded V5-079 labels, used only as test input for the confirm/freeze path."""
-    post = next(test for test in json.loads(DATASET_PATH.read_text(encoding="utf-8"))["tests"]
+    post = next(test for test in COMMITTED["tests"]
                 if test["key"] == KEY)["snapshot"]["text_content"]
     anchor = ("KPU terbukti melakukan pelanggaran terkait kasus dugaan penggelembungan suara "
               "Partai Golkar di empat kabupaten/kota daerah pemilihan (dapil) Jawa Timur VI")
@@ -89,7 +98,8 @@ def dataset(count=5):
 
 
 def committed():
-    return json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+    """A fresh copy of the hydrated dataset, so a test may edit it without touching others."""
+    return copy.deepcopy(COMMITTED)
 
 
 def post_of(document, key=KEY):
@@ -293,6 +303,8 @@ def test_the_script_writes_the_v5_079_sheet_outside_the_repository(tmp_path):
     assert "reference only" in markdown.lower()
     assert "HUMAN_DEVELOPER" in markdown
     assert DATASET_PATH.read_text(encoding="utf-8") == before
+    # Neither the tracked manifest nor the dataset the script actually read was written to.
+    assert benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5") == COMMITTED
 
 
 def test_the_script_refuses_a_holdout_developer_sheet(tmp_path):
@@ -330,6 +342,8 @@ def test_the_script_prepares_all_calibration_sheets(tmp_path):
     assert all((tmp_path / ("%s_developer_review.json" % row["key"])).exists()
                for row in index["posts"])
     assert DATASET_PATH.read_text(encoding="utf-8") == before
+    # Neither the tracked manifest nor the dataset the script actually read was written to.
+    assert benchmark.load_dataset("BAWASLU_AI_TEST_SET_V5") == COMMITTED
 
 
 # --- 4. confirm, freeze and canary readiness ---------------------------------------------

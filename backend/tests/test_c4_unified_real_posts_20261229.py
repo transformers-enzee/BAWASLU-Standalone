@@ -14,7 +14,6 @@ reference. No provider request is made, nothing is written to the database, and 
 reference is read or changed.
 """
 import json
-from pathlib import Path
 
 import pytest
 
@@ -22,13 +21,20 @@ from app import assessment_c4_replay_20261229 as replay
 from app import assessment_candidate_involvement_20261229 as involvement
 from app import assessment_context_c4_20261225 as c4
 from app import assessment_unified_c4_20261229 as unified
+from app import benchmark_private_20261229 as benchmark
 from app.assessment_methodology_20261207 import BR, ER, VIOLATIONS
 from app.candidate_identity_v13 import CandidateResolver
 from app.geography import REGENCIES
 
-PAYLOAD = replay.load()
+# The recorded paid answers and the real post text are private evaluation records: the tracked
+# fixture file and dataset file carry neither any more. Both are read through the restricted
+# benchmark store, and a checkout without it skips the module.
+try:
+    PAYLOAD = replay.load()
+    TEXTS = replay.dataset_texts()
+except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+    pytest.skip("private benchmark store unavailable: %s" % exc, allow_module_level=True)
 ENTRIES = replay.entries(PAYLOAD)
-TEXTS = replay.dataset_texts()
 REGISTRY = PAYLOAD["registry"]
 KEYS = sorted(ENTRIES)
 RUNS = replay.replay_all(PAYLOAD)
@@ -229,8 +235,8 @@ def test_the_runner_attaches_the_record_to_the_reconciliation_layer():
 
 
 def test_the_fixture_ships_no_post_text_of_its_own():
-    """Post text is read from the committed dataset, so the fixture cannot drift from it."""
-    raw = json.loads(Path(replay.FIXTURE).read_text(encoding="utf-8"))
+    """Post text is read from the dataset, so the fixture cannot drift from it."""
+    raw = benchmark.artifact_json("fixtures/c4_real_provider_answers_20261229.json")
     for entry in raw["posts"]:
         assert "text" not in entry
         assert entry["post_sha256"]

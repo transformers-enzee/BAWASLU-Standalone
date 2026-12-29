@@ -83,12 +83,22 @@ _DATASETS = {}
 
 
 def load_dataset(dataset_id=DATASET_ID):
-    """A frozen dataset. Read once per id; the file is the permanent record."""
+    """A frozen dataset. Read once per id; the file is the permanent record.
+
+    A dataset whose tracked file is a public manifest (no post text, labels or proposals) is
+    hydrated from the restricted private benchmark store. When that store is unavailable the
+    caller gets :class:`PrivateBenchmarkUnavailable` - never a partial or public copy.
+    """
     if dataset_id not in DATASETS:
         raise HTTPException(404, "Unknown test-set dataset")
     if dataset_id not in _DATASETS:
         path = Path(__file__).with_name(DATASETS[dataset_id])
-        _DATASETS[dataset_id] = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if payload.get("public_manifest_version"):
+            from . import benchmark_private_20261229 as store
+
+            payload = store.load_dataset(dataset_id)
+        _DATASETS[dataset_id] = payload
     return _DATASETS[dataset_id]
 
 
@@ -806,7 +816,12 @@ def _run_summary(run):
 
 
 def catalog_payload(db, dataset_id=DATASET_ID):
-    dataset = load_dataset(dataset_id)
+    from .benchmark_private_20261229 import PrivateBenchmarkUnavailable
+
+    try:
+        dataset = load_dataset(dataset_id)
+    except PrivateBenchmarkUnavailable as exc:
+        raise HTTPException(503, "Private benchmark store unavailable: %s" % exc)
     confirmed = _expectations(db, dataset_id)
     runs = (db.query(AITestSetRun).filter(AITestSetRun.dataset_id == dataset_id)
             .order_by(AITestSetRun.run_version.desc()).limit(10).all())

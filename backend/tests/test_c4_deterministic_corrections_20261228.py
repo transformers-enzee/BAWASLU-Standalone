@@ -53,16 +53,16 @@ def _validate(post, locations, **extra):
 # --- 1. physical conduct as a reported-conduct cue ---------------------------------------
 
 def test_a_reported_storming_of_a_bawaslu_office_supports_the_conduct_class():
-    """V5-103's anchor: the model's own value, accepted on its own evidence."""
-    post = ("Ratusan massa menyerbu kantor Bawaslu Kabupaten Bulukumba. Mereka protes adanya "
+    """A reported conduct value, accepted on its own evidence. Synthetic wording."""
+    post = ("Ratusan massa menyerbu kantor Bawaslu Kabupaten Contoh. Mereka protes adanya "
             "dugaan pelanggaran Pilkada.")
-    value = "Ratusan massa menyerbu kantor Bawaslu Kabupaten Bulukumba"
+    value = "Ratusan massa menyerbu kantor Bawaslu Kabupaten Contoh"
     assert _verdicts(value, post)["CLASS_SUPPORTED_BY_EVIDENCE"] == c4.PASS
 
 
 def test_the_storming_is_not_confused_with_the_allegation_it_protests():
     """The anchor stays the reported conduct; the separate alleged violation is not anchored."""
-    post = ("Ratusan massa menyerbu kantor Bawaslu Kabupaten Bulukumba. Mereka protes adanya "
+    post = ("Ratusan massa menyerbu kantor Bawaslu Kabupaten Contoh. Mereka protes adanya "
             "dugaan pelanggaran Pilkada.")
     assert c4._physical_conduct_cue(post) == "menyerbu"
     # The allegation sentence carries no physical venue, so it is never the physical cue.

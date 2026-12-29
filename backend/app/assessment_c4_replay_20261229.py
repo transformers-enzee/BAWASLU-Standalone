@@ -26,8 +26,17 @@ SCHEMA_MODE = "RECORDED_REPLAY"
 
 
 def load(path=None):
-    """Read the recorded answers and refuse a file that is not the expected fixture."""
-    payload = json.loads(Path(path or FIXTURE).read_text(encoding="utf-8"))
+    """Read the recorded answers and refuse a file that is not the expected fixture.
+
+    The recorded answers are a private evaluation record, so the default source is the
+    restricted benchmark store; a path is only ever a caller's own copy.
+    """
+    if path is None:
+        from . import benchmark_private_20261229 as store
+
+        payload = store.artifact_json("fixtures/c4_real_provider_answers_20261229.json")
+    else:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
     if payload.get("fixture_version") != SOURCE_FIXTURE:
         raise ValueError("Unexpected recorded-answer fixture version")
     if not payload.get("posts"):
@@ -41,8 +50,17 @@ def entries(payload=None):
 
 
 def dataset_texts(path=None):
-    """The committed dataset's own post text, keyed by test key."""
-    tests = json.loads(Path(path or DATASET).read_text(encoding="utf-8"))["tests"]
+    """Post text by key: the named file, or the restricted private benchmark store.
+
+    The tracked dataset is a manifest with no post text, so the default reads the store and
+    raises :class:`PrivateBenchmarkUnavailable` when it is not there. A path is a caller's own
+    copy, never a public fallback.
+    """
+    if path is None:
+        from . import benchmark_private_20261229 as store
+
+        return store.texts()
+    tests = json.loads(Path(path).read_text(encoding="utf-8"))["tests"]
     return {str(test["key"]): test["snapshot"]["text_content"] for test in tests}
 
 

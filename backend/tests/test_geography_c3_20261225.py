@@ -11,18 +11,25 @@ import pytest
 
 from app import ai_test_set_geography_20261225 as metrics
 from app import assessment_context_c3_20261225 as c3
+from app import benchmark_private_20261229 as benchmark
 from app import geography_resolution_20261225 as geo
 from app.assessment_layer1_compact_20261223 import CRITERIA, NAMED
 from app.assessment_registry_cache_20261207 import DraftRegistryCache
 
 BACKEND = Path(__file__).resolve().parents[1]
 FIXTURE = BACKEND / "tests" / "fixtures" / "v4_01_c3_answer_20261225.json"
-V4_DATASET = BACKEND / "app" / "ai_test_set_v4_dataset.json"
 
 
 def v4_01_source():
-    dataset = json.loads(V4_DATASET.read_text(encoding="utf-8"))
-    return next(t for t in dataset["tests"] if t["key"] == "V4-01")["snapshot"]["text_content"]
+    """The V4-01 post, from the restricted private benchmark store, or a skip without it.
+
+    The tracked V4 file is a public manifest with no post text, and there is no public copy to
+    fall back to; only the V4-01 regression depends on the store.
+    """
+    try:
+        return benchmark.texts("BAWASLU_AI_TEST_SET_V4")["V4-01"]
+    except benchmark.PrivateBenchmarkUnavailable as exc:  # pragma: no cover - environment
+        pytest.skip("private benchmark store unavailable: %s" % exc)
 
 
 def answer(context, relevant=True, quote=""):

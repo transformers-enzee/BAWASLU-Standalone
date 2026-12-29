@@ -158,8 +158,9 @@ def test_supplemental_search_cannot_promote_snippets_or_old_model_draft():
 
 
 def test_primary_law_specialist_is_not_modified_by_generic_retry():
-    cfg = {"question": "Explain Bawaslu handling of reports of election "
-                      "violations from receipt to final decision.",
+    cfg = {"question": "Jelaskan bagaimana Bawaslu menangani laporan dugaan "
+                      "pelanggaran Pemilu dari tahap penerimaan hingga "
+                      "tindak lanjut. Sertakan dasar hukum dan contoh kasus.",
            "today": "2026-12-28",
            "source_verification": {"status": "EVIDENCE_LIMITED"}}
     original = answer("Specialist path preserved.")

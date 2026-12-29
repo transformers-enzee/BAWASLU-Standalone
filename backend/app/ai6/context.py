@@ -95,18 +95,18 @@ def _matching_plenary_antecedent(question, prior):
 # Explicit references to an earlier answer are a general conversational signal,
 # not a citation or permission to search private conversation text.
 ANSWER_REFERENCE = re.compile(
-    r"\\b(?:you\\s+(?:mentioned|listed|cited|described|said)|"
-    r"(?:same|previous|earlier|prior)\\s+(?:sources?|answer|response|list|explanation)|"
-    r"(?:sources?|answer|response)\\s+(?:you\\s+)?(?:mentioned|cited|gave)|"
-    r"as\\s+(?:you\\s+)?(?:mentioned|discussed|explained)\\s+(?:earlier|before)|"
-    r"(?:yang\\s+)?(?:anda|awak|kamu)\\s+(?:sebut|nyatakan|jelaskan)\\s+(?:tadi|sebelumnya)|"
-    r"(?:sumber|jawapan|jawaban|penjelasan)\\s+(?:yang\\s+)?(?:sama|sebelumnya|terdahulu))\\b", re.I)
+    r"\b(?:you\s+(?:mentioned|listed|cited|described|said)|"
+    r"(?:same|previous|earlier|prior)\s+(?:sources?|answer|response|list|explanation)|"
+    r"(?:sources?|answer|response)\s+(?:you\s+)?(?:mentioned|cited|gave)|"
+    r"as\s+(?:you\s+)?(?:mentioned|discussed|explained)\s+(?:earlier|before)|"
+    r"(?:yang\s+)?(?:anda|awak|kamu)\s+(?:sebut|nyatakan|jelaskan)\s+(?:tadi|sebelumnya)|"
+    r"(?:sumber|jawapan|jawaban|penjelasan)\s+(?:yang\s+)?(?:sama|sebelumnya|terdahulu))\b", re.I)
 # Historical evidence remains useful for past events in a question that also
 # asks for CURRENT facts. It never proves continuing operation by itself.
 HISTORICAL_CONTRAST = re.compile(
-    r"\\b(?:historical|historic|earlier|previous|formerly|initially|"
+    r"\b(?:historical|historic|earlier|previous|formerly|initially|"
     r"planned|past|before|previously|dahulu|terdahulu|sebelumnya|"
-    r"dirancang|sejarah|awal|lampau)\\b", re.I)
+    r"dirancang|sejarah|awal|lampau)\b", re.I)
 
 
 def needs_historical_read_context(question, antecedent):

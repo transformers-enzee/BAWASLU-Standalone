@@ -17,7 +17,7 @@
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
     "backend/app/ai6/verification.py": "03c5adb687ad7a0afe6e60e37a7e6bfbb001848a",
-    "backend/app/ai6/context.py": "129f01872e329d2ee1973f9ff3fe0d7c835250d3",
+    "backend/app/ai6/context.py": "32485688900bc8bf8ce2b3db256acd9ea316d839",
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
     "backend/app/ai6/language.py": "6ca4e51b74727f5a15583bb00fe49590b58b145d",
     "backend/app/ai6/law_sources.py": "629b615adaea8513bb445cc2cf08398f724bae0b",

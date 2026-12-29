@@ -34,7 +34,7 @@
     "backend/app/ai6/evidence_guidance.py": "1d8c6dc1695135c40f24fbfc0da784ff3bf8bd25",
     "backend/app/ai6/quality.py": "41537b47844eac0925a1027629fdf2eb2e1dfef4",
     ".github/workflows/bawaslu-dev3-ai-knowledge-ghcr.yml": "8ddb76db6c04e492159a35738dca45d369a26539",
-    ".github/workflows/ai6-qa03-no-deploy.yml": "73fa730f4b57c513fe56bdb8abd7d3a752069b17",
+    ".github/workflows/ai6-qa03-no-deploy.yml": "09a95098facc8aff8b988e6c58f6c72454741526",
     "backend/app/ai6/release_guard.py": "2894a1ebde81fbf7907026ff4189218b49b5c750"
   },
   "configuration_contract": {
@@ -239,7 +239,8 @@
       "AI6 chat persistence error handling and bounded retry with existing relevant READ evidence",
       "AI6 source-bounded international excerpt matching",
       "AI6-only chat frontend unsaved-capacity notice",
-      "AI6 isolated regression tests"
+      "AI6 isolated regression tests",
+      "Narrow QA isolation allowlist for AI6-only frontend page and AI6 browser spec"
     ],
     "protected_invariants": [
       "No AI5 or DANIA changes",

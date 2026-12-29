@@ -210,3 +210,41 @@ test('unauthorized preflight is recoverable without changing protected AI-6 requ
  await expect(page.getByTestId('ai6-answer')).toHaveCount(1);
  expect(requests.some(r=>r.url==='/api/ai-6/chat'&&r.current==='Bearer renewed-token')).toBeTruthy();
 });
+
+test('AI-6 retains completed answers when saved history is full, including repeated QA questions', async ({page})=>{
+ const calls=[];
+ await page.route('**/api/ai-6/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  const method=route.request().method();
+  const reply=data=>route.fulfill({json:data});
+  if(path==='/api/ai-6/readiness'&&method==='GET')
+   return reply({status:'READY',model_configured:true,persistence:'READY'});
+  if(path==='/api/ai-6/saved'&&method==='GET')
+   return reply({saved_chats:[first]});
+  if(path==='/api/ai-6/chat'&&method==='POST'){
+   const input=route.request().postDataJSON();
+   calls.push(input);
+   const result=answer(input);
+   result.turn_id='unsaved-answer-'+calls.length;
+   result.save_status='HISTORY_FULL';
+   result.saved_chat_id=null;
+   result.save_error='AI-6 answered but history is full.';
+   return reply(result);
+  }
+  throw Error('Unexpected AI-6 history capacity fixture: '+method+' '+path);
+ });
+ await page.goto(fixture);
+ for(let i=1;i<=3;i++){
+  await page.getByLabel('Ask AI-6',{exact:true}).fill('Repeated QA research question');
+  await page.getByTestId('ai6-send').click();
+  await expect(page.getByTestId('ai6-answer')).toHaveCount(i);
+  await expect(page.getByTestId('ai6-save-indicator')).toContainText('History full');
+  await expect(page.getByTestId('ai6-history-full-warning')).toContainText(
+   'Unsaved messages are not retained as follow-up context');
+  await expect(page.getByTestId('ai6-answer-body').last()).toContainText(
+   'Verified synthetic source');
+  await expect(page.getByText(/Request failed:/)).toHaveCount(0);
+ }
+ expect(calls).toHaveLength(3);
+ await expect(page.getByTestId('ai6-saved-item')).toHaveCount(1);
+});

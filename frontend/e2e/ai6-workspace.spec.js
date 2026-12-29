@@ -247,4 +247,15 @@ test('AI-6 retains completed answers when saved history is full, including repea
  }
  expect(calls).toHaveLength(3);
  await expect(page.getByTestId('ai6-saved-item')).toHaveCount(1);
+ const priorConversation=calls[0].conversationId;
+ // A completely new QA conversation must also work at the saved-chat cap.
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByTestId('ai6-new-chat').click();
+ await expect(page.getByTestId('ai6-answer')).toHaveCount(0);
+ await page.getByLabel('Ask AI-6',{exact:true}).fill('Repeated QA research question');
+ await page.getByTestId('ai6-send').click();
+ await expect(page.getByTestId('ai6-answer')).toHaveCount(1);
+ await expect(page.getByTestId('ai6-history-full-warning')).toBeVisible();
+ expect(calls).toHaveLength(4);
+ expect(calls[3].conversationId).not.toBe(priorConversation);
 });

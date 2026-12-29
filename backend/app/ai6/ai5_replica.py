@@ -344,7 +344,9 @@ def _recover_explanatory_answer(cfg, sources, context, web_status, language,
     This runs only after existing correction/rebuild attempts fail. It does
     not touch frozen AI5 prompts, retrieval, chat ownership or legal QA04.
     """
-    plan = evidence_guidance.supported_part_packet(cfg["question"], sources)
+    plan = evidence_guidance.supported_part_packet(
+        cfg["question"], sources,
+        selection_followup=bool(cfg.get("ai6_selection_followup")))
     supported = [part for part in plan
                  if part["read_support_status"] == "READ_PASSAGE_FOUND"]
     if not supported:
@@ -407,6 +409,18 @@ def _recover_explanatory_answer(cfg, sources, context, web_status, language,
             "in the exact required language. Return the frozen schema."
         ),
         "prior_failed_drafts_not_evidence": True,
+        "selection_followup_recovery_instructions": (
+            "For an explicit selection follow-up, first say whether evidence "
+            "supports choosing a named previously discussed option. When a "
+            "ranking is unsupported, say so specifically, then explain "
+            "documented capabilities, strengths, weaknesses and practical "
+            "uses. Do not substitute a generic source failure disclaimer for "
+            "the supported comparisons. Ground each real-system capability "
+            "in its own actual READ excerpt; do not infer automated detection "
+            "from a reporting app. An earlier assistant answer is context, "
+            "never a source. A negative decision is not proof of absent "
+            "capabilities. Follow the original question language."
+            if cfg.get("ai6_selection_followup") else None),
         "attempt_reason": "EXPLANATORY_SOURCE_CONSTRAINED_RECOVERY",
     }
     try:
@@ -518,7 +532,8 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
             evidence_guidance.general_answer_contract(
                 cfg["question"], bool(sources)))
         requested_parts = evidence_guidance.requested_part_evidence(
-            cfg["question"], sources)
+            cfg["question"], sources,
+            selection_followup=bool(cfg.get("ai6_selection_followup")))
         if requested_parts:
             context["read_evidence_for_requested_parts_not_verification"] = (
                 requested_parts)
@@ -539,6 +554,12 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 cfg.get("followup_reference_not_evidence"))
             context["followup_selection_quality_obligations"] = (
                 followup_quality.requested_obligations(cfg["question"]))
+            # Every candidate evidence row below MUST come from the actual
+            # authorized PUBLIC READ excerpts. A prior heading is only a
+            # possible option name, not source support or an external query.
+            context["followup_named_candidate_read_evidence_not_audit"] = (
+                followup_quality.candidate_read_evidence(
+                    cfg.get("followup_referent_names") or (), sources))
             context["followup_selection_instructions"] = (
                 "This is a decision-focused follow-up, NOT a new generic "
                 "overview. Identify the previously discussed options from "
@@ -548,7 +569,13 @@ def synthesize(cfg, sources, web_status, scope, key, model, base, *, history=())
                 "and practical applications. Do not claim an existing "
                 "reporting tool is a social-media detection engine unless "
                 "independent READ sources actually confirm that function. "
-                "The previous answer is context ONLY, not evidence.")
+                "The previous answer is context ONLY, not evidence. "
+                "For each previously mentioned tool, consult the attached "
+                "named READ source passage when available; do not turn a "
+                "prior answer heading, unsupported comparison, or source "
+                "metadata into a factual capability. If no documented tool "
+                "is a social-media detector, make that distinction clearly "
+                "rather than making up a deployed detector.")
         if focused_evidence:
             context["read_passage_focus_not_independent_evidence"] = focused_evidence
             context["source_grounded_answer_plan"] = (

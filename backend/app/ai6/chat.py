@@ -109,12 +109,13 @@ def _recover_initial_evidence(cfg, answer, status, sources, public_query,
     # generic search that tends to retrieve the same high-ranked pages. The
     # labels below come from fixed question patterns, NEVER prior model text.
     requested = evidence_guidance.requested_part_evidence(
-        cfg["question"], sources)
+        cfg["question"], sources,
+        selection_followup=bool(cfg.get("ai6_selection_followup")))
     facet_labels = [str(row["requested_part"]).replace("_", " ")
                     for row in requested if isinstance(row, dict)
                     and row.get("requested_part")][:6]
     facets = ", ".join(facet_labels) or "all separately requested details"
-    institutional = any(word in cfg["question"].lower() for word in (
+    institutional = any(word in public_query.lower() for word in (
         "bawaslu", "panwaslu", "perbawaslu"))
     source_priority = (
         "Prioritize RELEVANT BAWASLU primary publications for BAWASLU "

@@ -10,6 +10,16 @@ import re
 _CITE = re.compile(r"\[\[([A-Za-z0-9_-]{2,100})\]\]")
 _BOLD = re.compile(
     r"(?m)^\s*(?:[-*]\s+|\d+[.)]\s+)?\*\*([^*\n]{2,85})\*\*")
+# Real AI6 outputs often use '### Tool: function' headings instead of
+# '**Tool**' bullets. Both formats must be recognized as discourse cues.
+_HEADING = re.compile(r"(?m)^\s{0,3}#{2,4}\s+(?!#)([^#\n]{2,100})\s*$")
+_NONCANDIDATE = frozenset({
+    "technologies used", "main limitations", "limitations", "improvements",
+    "how the systems work", "strengths", "weaknesses", "practical applications",
+    "conclusion", "recommendations", "technology recommendations",
+    "overview", "summary", "results", "how it works", "application",
+    "sources", "references", "risk analysis", "answer", "comparison",
+})
 _DECIDE = re.compile(
     r"\b(?:which\s+(?:one|option|tool|technology|system|approach|method|"
     r"platform|solution)\b|which\s+of\s+(?:these|those)\b|"
@@ -94,7 +104,11 @@ def requested_obligations(question):
 
 
 def referent_names(antecedent, max_names=12):
-    """Extract bounded list labels for discourse only, never as facts."""
+    """Extract previous choices from real heading/bullet presentation styles.
+
+    Only owner-authorized prior text supplies candidate *labels*. Labels
+    are not evidence and never enter an external WWW query.
+    """
     if not isinstance(antecedent, dict):
         return []
     answer = antecedent.get("answer")
@@ -102,9 +116,28 @@ def referent_names(antecedent, max_names=12):
     if not isinstance(body, str):
         return []
     result, seen = [], set()
-    for match in _BOLD.finditer(body):
-        name = _REMOVABLE.sub("", match.group(1)).strip(" *:;.,()")
-        if len(name) < 3 or len(name) > 65 or len(name.split()) > 7:
+    matches = sorted(
+        list(_BOLD.finditer(body)) + list(_HEADING.finditer(body)),
+        key=lambda match: match.start())
+    for match in matches:
+        raw = match.group(1).strip(" *:;.,()")
+        # A heading may describe both the option and its function, e.g.
+        # '### PublicReport: public reporting'. Keep only the actual name.
+        name = re.split(r"\s+[—–-]\s+|:\s+", raw, maxsplit=1)[0]
+        # 'Satu Data ... and the integration dashboard' is a topic heading
+        # containing an entity followed by editorial descriptive wording.
+        # Split generic conjunction-plus-article suffixes, never a bare
+        # 'and' that may belong to an entity name.
+        name = re.split(r"\s+(?:and|dan)\s+(?:the|a|an)\s+",
+                        name, maxsplit=1, flags=re.I)[0]
+        name = _REMOVABLE.sub("", name).strip(" *:;.,()")
+        if (len(name) < 3 or len(name) > 65
+                or len(name.split()) > 7
+                or name.lower() in _NONCANDIDATE):
+            continue
+        # Generic sentence-style headings must not become candidate names.
+        if (match.re is _HEADING and not re.search(r":\s+|\s+[—–-]\s+", raw)
+                and len(name.split()) > 4):
             continue
         key = name.lower()
         if key not in seen:
@@ -112,6 +145,54 @@ def referent_names(antecedent, max_names=12):
             seen.add(key)
         if len(result) >= max_names:
             break
+    return result
+
+
+def candidate_read_evidence(referents, sources, *,
+                            max_candidates=7, max_sources_per_candidate=2,
+                            max_chars=850):
+    """Return candidate-specific verbatim passages from eligible READ sources.
+
+    Never use previous answer prose as evidence or infer a technology's
+    function from the heading. An absent candidate is explicitly unsupported.
+    This packet is an editorial hint; positive claim auditing is mandatory.
+    """
+    from . import evidence_guidance
+
+    eligible = [row for row in (sources or [])
+                if evidence_guidance._eligible(row)]
+    result, seen_labels = [], set()
+    for label in (referents or []):
+        if not isinstance(label, str) or not 3 <= len(label) <= 65:
+            continue
+        label = label.strip()
+        key = label.lower()
+        if not label or key in seen_labels:
+            continue
+        seen_labels.add(key)
+        if len(result) >= max_candidates:
+            break
+        matcher = re.compile(r"(?<!\w)" + re.escape(label) + r"(?!\w)", re.I)
+        supported = []
+        for source in eligible:
+            for passage in evidence_guidance._paragraph_candidates(
+                    source["excerpt"]):
+                if matcher.search(passage):
+                    supported.append({
+                        "id": source["id"],
+                        "read_excerpt_not_independent_verification":
+                            passage[:max_chars],
+                    })
+                    break
+            if len(supported) >= max_sources_per_candidate:
+                break
+        result.append({
+            "candidate_label_from_previous_answer_not_proof": label,
+            "read_passages": supported,
+            "read_support_status": (
+                "NAMED_IN_READ_PASSAGE" if supported
+                else "NO_NAMED_READ_PASSAGE"),
+        })
     return result
 
 

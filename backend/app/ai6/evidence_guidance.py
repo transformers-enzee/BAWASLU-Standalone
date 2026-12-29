@@ -265,6 +265,56 @@ _PARTS = (
      re.compile(r"\b(?:outcomes?|results?|findings?|hasil|"
                 r"putusan|temuan|keputusan|kesan|dampak)\b", re.I)),
 )
+# New decision dimensions are activated ONLY on an authorized referential
+# selection follow-up. They do not change ordinary first-turn evidence
+# selection or create synthetic evidence or facts about any specific system.
+_SELECTION_PARTS = (
+    ("option_capabilities",
+     re.compile(r"\b(?:which\s+(?:one|tool|system|option|technology)|"
+                r"which\s+of\s+(?:these|those)|"
+                r"most\s+(?:effective|suitable|appropriate|useful)|"
+                r"best\s+(?:option|choice|tool|technology|system)|"
+                r"pilihan\s+terbaik|paling\s+(?:berkesan|sesuai|efektif)|"
+                r"yang\s+mana|manakah)\b", re.I),
+     re.compile(r"\b(?:applications?|software|systems?|platforms?|"
+                r"tools?|digital|reports?|reporting|complaints?|"
+                r"monitoring|supervision|submissions?|"
+                r"aplikasi|sistem|laporan|pelaporan|pengawasan|"
+                r"pemantauan|pengaduan|aduan|teknologi|"
+                r"digunakan|menerima|menangani)\b", re.I)),
+    ("strengths",
+     re.compile(r"\b(?:strengths?|advantages?|benefits?|"
+                r"kelebihan|keunggulan|manfaat|kekuatan|faedah)\b", re.I),
+     re.compile(r"\b(?:supports?|allows?|enables?|provides?|"
+                r"receives?|report(?:ing|s)?|submissions?|"
+                r"access|participat\w*|digital|application|"
+                r"memudahkan|membantu|mendukung|menerima|"
+                r"pelaporan|pengawasan|akses|manfaat)\b", re.I)),
+    ("weaknesses",
+     re.compile(r"\b(?:weaknesses?|drawbacks?|disadvantages?|"
+                r"limitations?|challenges?|risks?|"
+                r"kelemahan|kekurangan|keterbatasan|risiko|cabaran|"
+                r"tantangan|kendala)\b", re.I),
+     re.compile(r"\b(?:limited|limitation|challenge|risk|"
+                r"problem|difficult|not\s+(?:yet|fully|able)|"
+                r"cannot|unable|manual|human\s+review|"
+                r"keterbatasan|kendala|risiko|tantangan|"
+                r"belum|tidak\s+(?:bisa|dapat)|kesulitan|"
+                r"verifikasi|klarifikasi)\b", re.I)),
+    ("practical_applications",
+     re.compile(r"\b(?:practical\s+(?:applications?|uses?|examples?)|"
+                r"use\s+cases?|real[- ]world|"
+                r"aplikasi\s+praktikal|contoh\s+penerapan|"
+                r"kegunaan\s+praktikal|penerapan\s+praktis|"
+                r"pelaksanaan\s+sebenar)\b", re.I),
+     re.compile(r"\b(?:reports?|reporting|submits?|submissions?|"
+                r"record(?:ing|s)?|monitor(?:ing)?|"
+                r"handle|review|verify|collect|"
+                r"application|system|workflow|"
+                r"laporan|pelaporan|menerima|mengumpulkan|"
+                r"memantau|mengawasi|memeriksa|"
+                r"klarifikasi|verifikasi|proses)\b", re.I)),
+)
 _INTERNATIONAL = re.compile(
     r"\b(?:overseas|abroad|foreign|international|outside|"
     r"luar\s+negeri|luar\s+negara|mancanegara)\b", re.I)
@@ -276,7 +326,8 @@ _SCOPE_SOURCE = re.compile(
 
 
 def requested_part_evidence(question, sources, *, max_parts=8,
-                            max_per_part=3, max_chars=1000):
+                            max_per_part=3, max_chars=1000,
+                            selection_followup=False):
     """Bounded, source-cited READ passages organized by user-requested parts.
 
     This is not an independent citation audit or proof of completeness.
@@ -287,7 +338,9 @@ def requested_part_evidence(question, sources, *, max_parts=8,
     groups, literal = _query_groups(question)
     scoped = bool(_INTERNATIONAL.search(question))
     plan = []
-    for name, question_cue, passage_cue in _PARTS:
+    parts = (_SELECTION_PARTS + _PARTS
+             if selection_followup else _PARTS)
+    for name, question_cue, passage_cue in parts:
         if len(plan) >= max_parts:
             break
         if not question_cue.search(question):
@@ -354,14 +407,17 @@ def unresolved_public_facets(question, sources, *, max_gaps=2):
     ][:max_gaps]
 
 
-def supported_part_packet(question, sources, *, max_parts=8):
+def supported_part_packet(question, sources, *, max_parts=8,
+                          selection_followup=False):
     """Compact source-to-question map for a final model answer repair.
 
     Every entry is a verbatim passage selected from an eligible READ PUBLIC
     source; no source title, search snippet, prior answer or made-up claim
     can become a supporting passage. The audit remains mandatory.
     """
-    plan = requested_part_evidence(question, sources, max_parts=max_parts)
+    plan = requested_part_evidence(
+        question, sources, max_parts=max_parts,
+        selection_followup=selection_followup)
     parts = []
     for item in plan:
         excerpts = item.get("candidate_passages_not_verified_claims") or []

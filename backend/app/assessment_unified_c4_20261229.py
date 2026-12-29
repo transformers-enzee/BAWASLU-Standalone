@@ -112,11 +112,15 @@ def violation_labels():
     records = bundle["registries"]["R03"]["records"]
     if tuple(row["id"] for row in records) != VIOLATIONS:
         raise ValueError("Violation registry does not match the assessment vocabulary")
+    registry_version = bundle.get("version")
     _LABELS = {row["id"]: {"name_en": row.get("name_en") or row["label"],
                            "name_id": row.get("name_id"),
                            "definition": row.get("definition_en") or row.get("definition"),
                            "exclusion": row.get("exclusion_en") or row.get("exclusion"),
-                           "status": row.get("status")}
+                           "status": row.get("status"),
+                           "registry_version": registry_version,
+                           "evidence_requirements": list(
+                               row.get("evidence_requirements") or ())}
                for row in records}
     return _LABELS
 

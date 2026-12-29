@@ -38,6 +38,7 @@ EXAMPLES = [
     ("C5-01", "c5-example-a-synthetic-v08-20261229.json"),
     ("C5-12", "c5-example-b-synthetic-hr01-20261229.json"),
     ("C5-06", "c5-example-c-synthetic-clean-20261229.json"),
+    ("C5-04", "c5-example-d-synthetic-calibration-readiness-20261229.json"),
 ]
 
 

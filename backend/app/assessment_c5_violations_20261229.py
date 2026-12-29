@@ -216,6 +216,8 @@ def claim_block(source, claims, actors_block, *, relevance_label=None, classific
             "definition": labels[code]["definition"],
             "exclusion": labels[code]["exclusion"],
             "registry_status": labels[code]["status"],
+            "registry_version": labels[code].get("registry_version"),
+            "evidence_requirements": list(labels[code].get("evidence_requirements") or ()),
             "claim_nature": claim["claim_nature"],
             "status": status,
             "reason": reason,

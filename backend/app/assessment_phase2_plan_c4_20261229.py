@@ -39,6 +39,8 @@ absent". A missing fact with no additional evidence stays unresolved and is reco
 ``C4_PHASE2_PLAN_20261229_1``.
 """
 
+from .assessment_methodology_20261207 import VIOLATIONS
+
 PLAN_VERSION = "C4_PHASE2_PLAN_20261229_1"
 FRAMEWORK = "BAWASLU-AIA-FRAMEWORK-20261221"
 
@@ -176,6 +178,10 @@ def violation_trigger(screening, in_scope, held=False):
     """P203: shortlisted types are eligible; uncharacterised conduct is deferred."""
     possible = list(screening.get("possible_types") or [])
     needs_context = list(screening.get("needs_context_types") or [])
+    unknown = [code for code in possible + needs_context if code not in VIOLATIONS]
+    if unknown:
+        raise ValueError("P203 cannot introduce a category outside R03: %s"
+                         % ", ".join(sorted(set(unknown))))
     if not possible and not needs_context:
         return _trigger("P203", SKIPPED, "NO_SHORTLISTED_TYPE",
                         "no violation type is shortlisted or uncharacterised",
@@ -305,6 +311,11 @@ def validate_plan(block):
             raise ValueError("A trigger may not allow execution")
         if row["status"] == ELIGIBLE and not row["fields"]:
             raise ValueError("An eligible trigger must name its target field")
+        for field in ("targeted_types", "deferred_types"):
+            for code in row.get(field) or ():
+                if code not in VIOLATIONS:
+                    raise ValueError(
+                        "Phase 2 cannot introduce a category outside R03: %s" % code)
     if block["status"] == ELIGIBLE and not block.get("target_fields"):
         raise ValueError("An eligible plan must name the fields it would continue")
     return True

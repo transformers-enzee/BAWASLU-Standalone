@@ -1,0 +1,110 @@
+{
+  "provenance": {
+    "kind": "SYNTHETIC_AUTHORED_FOR_TEST",
+    "provider_requests_made": 0,
+    "real_posts_used": 0,
+    "holdout_posts_used": 0,
+    "note": "Every post below is invented for this test. No collected, calibration or holdout content is quoted, and no V6 pool was inspected."
+  },
+  "pool": [
+    {
+      "key": "V6S-01",
+      "text": "Warga Kelurahan Rungkut melaporkan tim calon Wali Kota Surabaya Budi Santoso membagikan uang Rp50.000 kepada peserta kampanye di balai RW pada 12 Desember 2026. Bawaslu Surabaya menyebut laporan itu sedang diverifikasi.",
+      "platform": "X",
+      "language": "id",
+      "case_class": "CANDIDATE_SUPPORTED",
+      "candidate_refs": ["Budi Santoso"],
+      "geo_refs": ["Kelurahan Rungkut", "Surabaya"],
+      "violation_types": ["V08"],
+      "ambiguous": false
+    },
+    {
+      "key": "V6S-02",
+      "text": "Calon Bupati Sidoarjo, Rina Kartika, membantah tuduhan baliho tanpa izin yang dilontarkan lawannya. Ia menegaskan semua alat peraga dipasang sesuai aturan dan meminta Bawaslu memeriksa pihak yang menuduh.",
+      "platform": "Instagram",
+      "language": "id",
+      "case_class": "CANDIDATE_NOT_INVOLVED",
+      "candidate_refs": ["Rina Kartika"],
+      "geo_refs": ["Sidoarjo"],
+      "violation_types": [],
+      "ambiguous": false
+    },
+    {
+      "key": "V6S-03",
+      "text": "The district election office says a polling station committee in Malang opened ballots before the scheduled count. Observers reported the seal was broken while party witnesses were absent, and the office has asked for a written explanation.",
+      "platform": "News",
+      "language": "en",
+      "case_class": "R03_CATEGORY",
+      "candidate_refs": [],
+      "geo_refs": ["Malang"],
+      "violation_types": ["V20"],
+      "ambiguous": false
+    },
+    {
+      "key": "V6S-04",
+      "text": "Ada dugaan pelanggaran dalam kampanye terbuka kemarin di Gresik. Warga menyebut ada kejanggalan, tetapi tidak menjelaskan perbuatan apa yang terjadi atau siapa yang terlibat.",
+      "platform": "Facebook",
+      "language": "id",
+      "case_class": "AMBIGUOUS_ALLEGATION",
+      "candidate_refs": [],
+      "geo_refs": ["Gresik"],
+      "violation_types": [],
+      "ambiguous": true
+    },
+    {
+      "key": "V6S-05",
+      "text": "Dua calon, Andi Pratama di Kabupaten Mojokerto dan Siti Rahma di Kota Mojokerto, sama-sama mengklaim dukungan relawan yang sama. Relawan itu mengaku dihubungi kedua kubu di dua lokasi berbeda pada pekan yang sama.",
+      "platform": "TikTok",
+      "language": "id",
+      "case_class": "MULTI_GEOGRAPHY_OR_ALIAS",
+      "candidate_refs": ["Andi Pratama", "Siti Rahma"],
+      "geo_refs": ["Kabupaten Mojokerto", "Kota Mojokerto"],
+      "violation_types": [],
+      "ambiguous": false
+    },
+    {
+      "key": "V6S-06",
+      "text": "Bawaslu Kota Batu menggelar sosialisasi tata cara pencoblosan bagi pemilih pemula di sekolah menengah. Peserta diajari memeriksa surat suara dan menjaga kerahasiaan pilihan.",
+      "platform": "News",
+      "language": "id",
+      "case_class": "NO_VIOLATION",
+      "candidate_refs": [],
+      "geo_refs": ["Kota Batu"],
+      "violation_types": [],
+      "ambiguous": false
+    },
+    {
+      "key": "V6S-07",
+      "text": "Warga menyebut nama 'Pak Harto' dalam insiden pembagian sembako di Pasuruan. Dua kader berbeda mengaku sebagai Pak Harto, dan tidak ada keterangan resmi tentang calon mana yang dimaksud.",
+      "platform": "X",
+      "language": "id",
+      "case_class": "MULTI_GEOGRAPHY_OR_ALIAS",
+      "candidate_refs": ["Pak Harto"],
+      "geo_refs": ["Pasuruan"],
+      "violation_types": ["V08"],
+      "ambiguous": true
+    },
+    {
+      "key": "V6S-08",
+      "text": "Two candidates in the same provincial district, Dedi Irawan and Lestari Wulandari, each accuse the other's campaign of removing rival posters in Probolinggo and Lumajang. Both campaigns say they have photographs of the removals.",
+      "platform": "Facebook",
+      "language": "en",
+      "case_class": "CANDIDATE_SUPPORTED",
+      "candidate_refs": ["Dedi Irawan", "Lestari Wulandari"],
+      "geo_refs": ["Probolinggo", "Lumajang"],
+      "violation_types": ["V10"],
+      "ambiguous": false
+    },
+    {
+      "key": "V6S-09",
+      "text": "A short video claims something improper happened at a campaign event in Jember, but the caption gives no details about the act, the person responsible or the time.",
+      "platform": "YouTube",
+      "language": "en",
+      "case_class": "AMBIGUOUS_ALLEGATION",
+      "candidate_refs": [],
+      "geo_refs": ["Jember"],
+      "violation_types": [],
+      "ambiguous": true
+    }
+  ]
+}

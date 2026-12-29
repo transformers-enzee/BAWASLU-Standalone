@@ -13,11 +13,11 @@
   "protected_git_blobs": {
     "backend/app/ai6/ai5_brain_snapshot.py": "01c01caad446389d42a9d2c8d80056e7fc8c39e8",
     "backend/app/ai6/ai5_replica.py": "9170e0edb3cc47214a095b5ca5a26c253764ca2d",
-    "backend/app/ai6/chat.py": "80aeb9079152b790ff6207c33a14c8f71e43e70a",
+    "backend/app/ai6/chat.py": "e65add10247d5dec0f18c2edc5421e229d0cdd7e",
     "backend/app/ai6/reasoning.py": "6db59e4d244abb45d5e8851a55ce0648eabced59",
     "backend/app/ai6/research.py": "508ee3a94a422d48a2fa76ff1d75c67dbae07c9d",
     "backend/app/ai6/verification.py": "03c5adb687ad7a0afe6e60e37a7e6bfbb001848a",
-    "backend/app/ai6/context.py": "8f5c5f82a24ed84a15c0ccc4476b618e42917b28",
+    "backend/app/ai6/context.py": "129f01872e329d2ee1973f9ff3fe0d7c835250d3",
     "backend/app/ai6/history.py": "76a99f81801fc96c0d5b6324e6662507b103c87b",
     "backend/app/ai6/language.py": "6ca4e51b74727f5a15583bb00fe49590b58b145d",
     "backend/app/ai6/law_sources.py": "629b615adaea8513bb445cc2cf08398f724bae0b",
@@ -71,9 +71,9 @@
   "change_control": "Any change to protected_git_blobs requires explicit user approval, separate QA-only commit, updated digest manifest, pre/post contract and live QA, with previous commit retained for rollback.",
   "next_step": "Run AI6-only and AI5/DANIA offline regression on qa-only branch; inspect exact staging provider code with authorized service access before making ANY credential changes. No Docker publication or Render deployment without separate user approval.",
   "last_protected_refinement": {
-    "status": "QA_ONLY_AWAITING_LIVE_ANSWER_ACCEPTANCE",
-    "authorization": "User requested AI6 to truly replicate AI5 answer-generation quality without touching AI5 or DANIA. This development task authorizes AI6-only implementation and regression tests; no Docker publication or Render deployment.",
-    "previous_staging_source_commit": "e708d13b042442bb84d208db34f8cbc68f9ea971",
+    "status": "QA_ONLY_AWAITING_LIVE_FIRST_ATTEMPT_ACCEPTANCE",
+    "authorization": "User explicitly requested AI6 first-try reliable answers and consistent follow-ups; changes limited to AI6 source continuity and in-request evidence recovery; no Docker publish or Render deployment.",
+    "previous_staging_source_commit": "062c54d6b6a47c6b7439e9fb5b37422f24ba1ab7",
     "previous_published_release_commit": "0444214cebd67f7f6709ed68900b8db67991a21e",
     "previous_immutable_staging_image": "ghcr.io/transformers-enzee/bawaslu-standalone@sha256:eaaac7f0e5087eb4e958a8e1d4252e8e8a330c197bff305bd308c591e5046dfc",
     "verified_root_causes": [
@@ -191,7 +191,8 @@
       "original_ref": "0a303edaec32e623988130b153e30393398d5f5f",
       "required_qa": "Run AI6, AI5, DANIA offline and protected regression; real staging prompts and source citation audit before calling answer quality PASS.",
       "rollback": "Revert the Stage2 AI6-only commit to 0a303edaec32e623988130b153e30393398d5f5f if regression fails."
-    }
+    },
+    "stage": "Phase 4.1 first-attempt source continuity + bounded re-retrieval"
   },
   "answer_quality_stage_3": {
     "status": "QA_ONLY_AWAITING_CI_AND_LIVE_ACCEPTANCE",

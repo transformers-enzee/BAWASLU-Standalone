@@ -14,6 +14,7 @@ from app.ai5.api import needs_tools
 from app.ai4.core import profile_context
 from app.unified_ai.contract import safe_for_public
 from . import context as followup, history, reasoning, research, verification
+from . import qa04_full_process
 
 LOG = logging.getLogger(__name__)
 
@@ -55,6 +56,85 @@ def answer_quality_status(synthesis_status, verification_state, read_count):
             "coverage_review": coverage,
             "read_public_pages": int(read_count),
             "independently_verified": level.startswith("VERIFIED_")}
+
+
+def _recover_initial_evidence(cfg, answer, status, sources, public_query,
+                              web_status, scope, key, model, base,
+                              authorized_history, *, researcher=None,
+                              synthesizer=None):
+    """One bounded in-request research recovery after a genuine audit fallback.
+
+    A second USER submission must not be the only way to obtain missing READ
+    public evidence. Never retry a reviewer outage, a verified answer, a
+    specialist-law path, or an empty/private source packet. No model draft
+    or earlier chat text is sent to public search. New claims undergo the
+    exact same independent audit when synthesized the second time.
+    """
+    evidence = cfg.get("source_verification") or {}
+    decision = str(evidence.get("status") or "")
+    diagnostic = {"attempted": False, "reason": "NOT_REQUIRED",
+                  "added_read_sources": 0, "verified_after_retry": False}
+    cfg["first_attempt_recovery"] = diagnostic
+    if (status != "COMPLETE" or not isinstance(answer, dict)
+            or not sources or len(sources) >= 34 or not key
+            or not isinstance(public_query, str)
+            or cfg.get("qa04_plenary_comparison")
+            or qa04_full_process.wants_full_report_process(cfg.get("question"))
+            or decision not in ("EVIDENCE_LIMITED",
+                                "RECOVERY_SCOPE_MISMATCH",
+                                "DIRECT_READ_EXCERPTS_UNAUDITED")):
+        return answer, status, sources
+    if (evidence.get("initial_audit_status") == "AUDIT_UNAVAILABLE"
+            or evidence.get("post_correction_audit_status") == "AUDIT_UNAVAILABLE"
+            or evidence.get("reason") == "AUDIT_UNAVAILABLE"):
+        diagnostic["reason"] = "REVIEWER_UNAVAILABLE_NO_RESEARCH_RETRY"
+        return answer, status, sources
+    # The original question and a fixed, topic-neutral evidence instruction
+    # are the only WWW inputs. Never publish rejected answer text or history.
+    supplemental_query = (
+        public_query[:2870] + " Find additional independently readable "
+        "official or primary records supporting the distinct requested "
+        "facts, named entities and dates. Distinguish past events from "
+        "current operation; use actual passages, not search snippets.")
+    if not safe_for_public(supplemental_query):
+        diagnostic["reason"] = "PUBLIC_QUERY_BLOCKED"
+        return answer, status, sources
+    diagnostic.update(attempted=True, reason="NO_NEW_READ_SOURCES")
+    try:
+        extra = (researcher or research.collect_public)(
+            supplemental_query, as_of=cfg["today"], key=key,
+            model=model, base=base)
+    except Exception:
+        diagnostic["reason"] = "SUPPLEMENTAL_RESEARCH_UNAVAILABLE"
+        return answer, status, sources
+    if not isinstance(extra, dict):
+        return answer, status, sources
+    combined = followup.append_supplemental_public_sources(
+        sources, extra.get("sources") or [])
+    count = len(combined) - len(sources)
+    diagnostic["added_read_sources"] = count
+    if not count:
+        return answer, status, sources
+    # The first failed response is never fed back as an authority.
+    initial_state = cfg.get("source_verification")
+    cfg["source_verification"] = {}
+    try:
+        candidate, candidate_status = (synthesizer or reasoning.synthesize)(
+            cfg, combined, web_status, scope, key, model, base,
+            history=authorized_history)
+    except Exception:
+        cfg["source_verification"] = initial_state
+        diagnostic["reason"] = "REGENERATION_UNAVAILABLE"
+        return answer, status, sources
+    if candidate_status != "COMPLETE" or not isinstance(candidate, dict):
+        cfg["source_verification"] = initial_state
+        diagnostic["reason"] = "REGENERATION_INCOMPLETE"
+        return answer, status, sources
+    diagnostic["reason"] = "REGENERATION_COMPLETED"
+    diagnostic["verified_after_retry"] = (
+        (cfg.get("source_verification") or {}).get("status")
+        in ("MODEL_REVIEW_NO_ISSUES", "PARTIAL_SOURCED_ANSWER"))
+    return candidate, candidate_status, combined
 
 
 def run(body, db, user, grant, *, researcher=None, synthesizer=None):
@@ -123,8 +203,16 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
     sources = [s for s in public.get("sources", []) if isinstance(s, dict)
                and str(s.get("type", "")).startswith("PUBLIC_")
                and s.get("read_status") == "READ" and s.get("excerpt")]
+    # Explicit historical-vs-current follow-ups need both evidence periods.
+    # Prior READ material supports only historic events, never present status.
+    historical_context = bool(
+        fresh_request and not followup.is_plenary_followup(cfg["question"])
+        and followup.needs_historical_read_context(
+            cfg["question"], antecedent))
     sources = followup.append_prior_public_sources(
-        sources[:34], antecedent if not fresh_request else None)
+        sources[:34], antecedent if (not fresh_request or historical_context)
+        else None, historical_only=historical_context,
+        remap_collisions=historical_context)
     cfg["research_dimensions"] = public.get("dimensions", [])
     cfg["research_coverage"] = public.get("coverage", [])
     cfg["comparative_coverage"] = public.get("comparative_coverage")
@@ -191,6 +279,13 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
             cfg, sources, public.get("status", "NO_READABLE_PAGES"),
             profile_context(grant) if cfg["mode"] == "BAWASLU_ACTION" else {},
             key, model, base, history=history.context(prior))
+    if search and status == "COMPLETE" and isinstance(answer, dict):
+        answer, status, sources = _recover_initial_evidence(
+            cfg, answer, status, sources, public_query,
+            public.get("status", "NO_READABLE_PAGES"),
+            profile_context(grant) if cfg["mode"] == "BAWASLU_ACTION" else {},
+            key, model, base, history.context(prior),
+            researcher=researcher, synthesizer=synthesizer)
     response = {"assistant": "AI-6", "conversation_id": cid, "request_id": rid,
                 "mode": cfg["mode"], "action_mode": cfg["action_mode"],
                 "source_mode": "WEB_ONLY", "answer": answer,
@@ -199,6 +294,8 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
                 "country_coverage": cfg.get("country_coverage", {}),
                 "legal_evidence": cfg.get("legal_evidence", {}),
                 "ai6_qa04_retrieval": qa04_retrieval,
+                "first_attempt_recovery": cfg.get("first_attempt_recovery",
+                    {"attempted": False, "reason": "NOT_REQUIRED"}),
                 "source_verification": cfg.get("source_verification", {
                     "status": "NOT_RUN"}),
                 "answer_quality": answer_quality_status(

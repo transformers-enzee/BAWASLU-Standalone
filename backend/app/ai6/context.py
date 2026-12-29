@@ -92,6 +92,31 @@ def _matching_plenary_antecedent(question, prior):
     return recent
 
 
+# Explicit references to an earlier answer are a general conversational signal,
+# not a citation or permission to search private conversation text.
+ANSWER_REFERENCE = re.compile(
+    r"\\b(?:you\\s+(?:mentioned|listed|cited|described|said)|"
+    r"(?:same|previous|earlier|prior)\\s+(?:sources?|answer|response|list|explanation)|"
+    r"(?:sources?|answer|response)\\s+(?:you\\s+)?(?:mentioned|cited|gave)|"
+    r"as\\s+(?:you\\s+)?(?:mentioned|discussed|explained)\\s+(?:earlier|before)|"
+    r"(?:yang\\s+)?(?:anda|awak|kamu)\\s+(?:sebut|nyatakan|jelaskan)\\s+(?:tadi|sebelumnya)|"
+    r"(?:sumber|jawapan|jawaban|penjelasan)\\s+(?:yang\\s+)?(?:sama|sebelumnya|terdahulu))\\b", re.I)
+# Historical evidence remains useful for past events in a question that also
+# asks for CURRENT facts. It never proves continuing operation by itself.
+HISTORICAL_CONTRAST = re.compile(
+    r"\\b(?:historical|historic|earlier|previous|formerly|initially|"
+    r"planned|past|before|previously|dahulu|terdahulu|sebelumnya|"
+    r"dirancang|sejarah|awal|lampau)\\b", re.I)
+
+
+def needs_historical_read_context(question, antecedent):
+    return bool(isinstance(antecedent, dict)
+                and isinstance(question, str)
+                and (ANSWER_REFERENCE.search(question)
+                     or GENERAL_REFERENCE.search(question))
+                and HISTORICAL_CONTRAST.search(question))
+
+
 # General public-domain anaphora, not a QA prompt or a free-form
 # classification of private conversation history. These references need an
 # immediately related, owner-authorized PUBLIC READ turn to inherit sources.
@@ -167,7 +192,8 @@ def _matching_general_antecedent(question, prior):
     externally searched text.
     """
     if (not isinstance(question, str)
-            or not GENERAL_REFERENCE.search(question)
+            or not (GENERAL_REFERENCE.search(question)
+                    or ANSWER_REFERENCE.search(question))
             or TOPIC_CHANGE.search(question)
             or OTHER_LOCATION.search(question)
             or not safe_for_public(question)
@@ -188,6 +214,7 @@ def _matching_general_antecedent(question, prior):
             return latest
         if not (GENERAL_REFERENCE.search(previous)
                 or FOLLOWUP.search(previous)
+                or ANSWER_REFERENCE.search(previous)
                 or LEGAL_OBJECT_REFERENCE.search(previous)):
             return None
     return None
@@ -335,7 +362,9 @@ def research_query(question, prior):
     return question, None
 
 
-def append_prior_public_sources(current, antecedent, max_total=34, max_old=6):
+def append_prior_public_sources(current, antecedent, max_total=34, max_old=6,
+                                *, historical_only=False,
+                                remap_collisions=False):
     """Reuse only independently read PUBLIC excerpts from the matching turn.
 
     Earlier assistant prose is never treated as evidence. Keep fresh sources
@@ -355,7 +384,8 @@ def append_prior_public_sources(current, antecedent, max_total=34, max_old=6):
             continue
         sid = source.get("id")
         url = source.get("resolved_url") or source.get("url")
-        if (not isinstance(sid, str) or not sid or sid in ids
+        if (not isinstance(sid, str) or not sid
+                or (sid in ids and not remap_collisions)
                 or not str(source.get("type", "")).startswith("PUBLIC_")
                 or source.get("read_status") != "READ"
                 or not isinstance(source.get("excerpt"), str)
@@ -380,9 +410,32 @@ def append_prior_public_sources(current, antecedent, max_total=34, max_old=6):
                     for cur in result))
             if not distinct_primary_excerpt:
                 continue
-        result.append(dict(source))
+        copied = dict(source)
+        if sid in ids:
+            # Two independent WWW runs can restart their source numbering.
+            # Never attach the second article under the first article's ID.
+            sid = next(
+                "WEB-AI6-READ-" + str(i)
+                for i in range(1, max_total + max_old + 2)
+                if "WEB-AI6-READ-" + str(i) not in ids)
+            copied["id"] = sid
+        if historical_only:
+            copied["basis"] = "PRIOR_HISTORICAL_PUBLIC_READ_NOT_CURRENT_PROOF"
+        result.append(copied)
         ids.add(sid)
         if url:
             urls.add(url)
         used += 1
     return result
+
+
+def append_supplemental_public_sources(current, extra, max_total=34,
+                                        max_added=8):
+    """Merge a bounded second public READ pass without citation-ID collisions.
+
+    Do not add private/unread material, duplicate URLs or unverified snippets.
+    This is additional evidence for independent synthesis, not verification.
+    """
+    return append_prior_public_sources(
+        current, {"sources": extra}, max_total=max_total,
+        max_old=max_added, remap_collisions=True)

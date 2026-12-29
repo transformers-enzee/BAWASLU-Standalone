@@ -146,6 +146,8 @@ Run inside the `api` container against the working tree, no provider request.
 **Focused**
 
 ```
+test_benchmark_privacy_20261229.py + test_benchmark_backup_20261229.py
+                                                       28 passed (final commit)
 test_benchmark_privacy_20261229.py                     15 passed
 test_c5_contract_20261229.py                           25 passed
 test_c5_actors_20261229.py                             20 passed
@@ -163,15 +165,16 @@ present, so no module hit its skip).
 **Full backend regression**
 
 ```
-8 failed, 5729 passed, 9 skipped, 15 errors, 142 subtests passed in 197.65s
+8 failed, 5742 passed, 9 skipped, 15 errors, 142 subtests passed in 201.81s
 ```
 
-The 8 failures and 15 errors are the recorded pre-existing baseline and none of them reads a file
-this work changed: three `test_dania_*` PDF tests need `poppler-utils`, five `test_gate1_*` /
-`test_inbox_*` tests assert strings in React components that are untouched (`git status` shows no
-change under `frontend/src/components` or `frontend/src/pages`), and the 15 errors are
-`test_dev1_postgres_activation` with no `BAWASLU_TEST_DATABASE_URL`. The pass count rose by 16
-(15 privacy tests + 1 example test) with no new failure.
+Re-run on the final commit (`475e392e`). The 8 failures and 15 errors are the recorded pre-existing
+baseline, reproduced with their causes checked directly: three `test_dania_*` PDF tests need
+`poppler-utils` (`pdftotext` is absent from the `api` container), five `test_gate1_*` /
+`test_inbox_*` tests assert strings in React components this work did not touch (the only frontend
+file changed is `frontend/src/demo/currentSnapshot.js`, and none of those five tests references
+it), and the 15 errors are `test_dev1_postgres_activation` with `BAWASLU_TEST_DATABASE_URL` unset.
+The pass count rose from the 5729 baseline with no new failure.
 
 **Privacy checks**
 

@@ -408,7 +408,8 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
             raise
         db.rollback()
         response.update(
-            turn_id=record["turn_id"], save_status="HISTORY_FULL",
+            turn_id=record["turn_id"], saved_chat_id=None,
+            save_status="HISTORY_FULL",
             save_error=(
                 "AI-6 answered your question, but the conversation was not saved "
                 "because saved history is full. You may ask another independent "

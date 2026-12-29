@@ -138,7 +138,7 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
    .finally(()=>{if(active)setLoading(false)});
   return ()=>{active=false};
  },[]);
- const leave=()=>saveStatus!=='Could not save'||window.confirm('This chat may contain unsaved answers. Leave anyway?');
+ const leave=()=>!['Could not save','History full'].includes(saveStatus)||window.confirm('This chat may contain unsaved answers. Leave anyway?');
  function clear(){
   if(busy||!leave())return;
   setCid(makeId());setMessages([]);setSavedId(null);setQuestion('');setError('');setSaveStatus('Ready');pending.current=null;
@@ -191,7 +191,12 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
    setMessages(old=>[...old,{role:'user',text},{role:'assistant',data:r}]);
    setQuestion('');pending.current=null;
    if(r.save_status==='SAVED'&&r.saved_chat_id){setSavedId(r.saved_chat_id);setSaveStatus('Saved');await reload();}
-   else{setSaveStatus('Could not save');setError(r.save_error||'This answer was not saved; copy before leaving.');}
+   else if(r.save_status==='HISTORY_FULL'){
+    // Server returned the completed answer; this is a persistence warning,
+    // not a failed question. Unsaved turns cannot be used as follow-up
+    // context by the server. Never misrepresent them as auto-saved.
+    setSaveStatus('History full');setError('');
+   }else{setSaveStatus('Could not save');setError(r.save_error||'This answer was not saved; copy before leaving.');}
   }catch(ex){
    if(authRequired(ex)){
     // The request was rejected before the AI ran. Keep the draft and
@@ -227,7 +232,7 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
    <div className="flex flex-wrap items-center gap-2">
     <button type="button" data-testid="ai6-history-toggle" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(x=>!x)} className="inline-flex items-center gap-2 rounded-lg border border-white/40 px-3 py-2 text-xs"><History size={15}/> History <ChevronDown size={13}/></button>
     <button type="button" data-testid="ai6-new-chat" disabled={busy} onClick={clear} className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#173950]"><Plus size={15}/> New chat</button>
-    <span data-testid="ai6-save-indicator" className="inline-flex items-center gap-1 text-xs"><Check size={14}/>{saveStatus==='Saved'?'Saved automatically':saveStatus==='Saving…'?'Saving…':saveStatus==='Could not save'?'Not saved':'Auto-save on'}</span>
+    <span data-testid="ai6-save-indicator" className="inline-flex items-center gap-1 text-xs"><Check size={14}/>{saveStatus==='Saved'?'Saved automatically':saveStatus==='Saving…'?'Saving…':saveStatus==='History full'?'History full · unsaved':saveStatus==='Could not save'?'Not saved':'Auto-save on'}</span>
    </div>
   </header>
   {sessionExpired&&<div data-testid="ai6-signin-required" role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -242,6 +247,7 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
    {readiness.status==='MODEL_NOT_CONFIGURED'?'AI-6 is not ready: the model credentials are not configured.': 'AI-6 is not ready: '+(readiness.detail||'Please verify the private chat database.')}
   </div>}
   {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+  {saveStatus==='History full'&&<p data-testid="ai6-history-full-warning" role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Your question was answered, but this conversation could not be saved because AI-6 history is full. You can continue asking independent QA questions. Unsaved messages are not retained as follow-up context; for context-aware follow-ups, use an existing saved chat with room or delete an old chat. Copy any unsaved answers before leaving.</p>}
   <div data-testid="ai6-layout" className={'dania-workspace-grid '+(historyOpen?'dania-history-open':'')}>
    <aside className="dania-history-panel rounded-xl border bg-white p-3" hidden={!historyOpen} data-testid="ai6-history-panel">
     <div className="flex items-center gap-2 text-[#173950]"><History size={18}/><h2 className="font-semibold">Your conversations</h2></div>
@@ -276,7 +282,7 @@ export default function AI6Assistant({workspace='OPERATIONAL'}){
      {busy&&<p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="animate-spin" size={16}/> Researching and preparing answer…</p>}
     </div>
     <section className="dania-composer sticky bottom-2 rounded-xl border bg-white p-3 shadow-md">
-     {!!messages.length&&<p data-testid="ai6-chat-save-banner" role="status" className="mb-2 flex items-center gap-1 text-xs text-slate-600"><ShieldCheck size={14}/>{saveStatus==='Saved'?'Conversation saved automatically':saveStatus==='Could not save'?'Warning: this answer is not fully saved':'Your AI-6 history is private'}</p>}
+     {!!messages.length&&<p data-testid="ai6-chat-save-banner" role="status" className="mb-2 flex items-center gap-1 text-xs text-slate-600"><ShieldCheck size={14}/>{saveStatus==='Saved'?'Conversation saved automatically':saveStatus==='History full'?'Answer displayed · not saved · follow-up context unavailable':saveStatus==='Could not save'?'Warning: this answer is not fully saved':'Your AI-6 history is private'}</p>}
      <form onSubmit={send} className="space-y-2"><label htmlFor="ai6-question" className="text-xs font-semibold">Ask AI-6</label>
       <textarea id="ai6-question" aria-label="Ask AI-6" maxLength={3200} rows={3} value={question} disabled={busy} onChange={e=>{setQuestion(e.target.value);if(pending.current?.question!==e.target.value.trim())pending.current=null}}
        onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent?.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}}

@@ -153,7 +153,15 @@ def _recover_initial_evidence(cfg, answer, status, sources, public_query,
     # A rejected draft can miss already READ evidence even without new URLs.
     # Permit one evidence-FIRST rewrite of the existing public packet if the
     # scope reviewer explicitly found omissions. Never loop unboundedly.
-    if not count and not incomplete_bounded:
+    existing_read_support = (
+        decision in ("EVIDENCE_LIMITED", "RECOVERY_SCOPE_MISMATCH")
+        and len(sources) >= 2
+        and any(
+            isinstance(part, dict)
+            and part.get("evidence_status") == "READ_PASSAGE_FOUND"
+            for part in requested)
+    )
+    if not count and not (incomplete_bounded or existing_read_support):
         return answer, status, sources
     if not count:
         diagnostic["reason"] = "RETRY_EXISTING_READ_EVIDENCE"
@@ -383,8 +391,33 @@ def run(body, db, user, grant, *, researcher=None, synthesizer=None):
         saved = history.append(db, user, grant, cid, record)
         response.update(turn_id=record["turn_id"], save_status=saved["status"],
                         saved_chat_id=saved["saved_chat_id"])
-    except HTTPException:
-        raise
+    except HTTPException as exc:
+        # History capacity must not turn a completed, researched answer into
+        # HTTP 409/413. Keep the answer visible, with an explicit UNSAVED
+        # status; do not delete or silently rotate private saved chats.
+        # Permission/access errors and unrelated conflicts still fail closed.
+        capacity = (
+            exc.status_code in (409, 413)
+            and str(exc.detail).startswith((
+                "AI-6 saved-chat limit reached;",
+                "AI-6 conversation reached 50 answers;",
+                "AI-6 conversation is too large;",
+            ))
+        )
+        if not capacity:
+            raise
+        db.rollback()
+        response.update(
+            turn_id=record["turn_id"], save_status="HISTORY_FULL",
+            save_error=(
+                "AI-6 answered your question, but the conversation was not saved "
+                "because saved history is full. You may ask another independent "
+                "question. For follow-ups requiring earlier context, open an "
+                "existing saved chat with space, or delete an old saved chat. "
+                "Unsaved turns are not available as server-side context."
+            ),
+        )
+        return response
     except Exception:
         db.rollback()
         LOG.exception("AI6_AUTO_SAVE_FAILED")

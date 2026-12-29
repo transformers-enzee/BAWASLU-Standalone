@@ -148,7 +148,8 @@ _READ_TOPIC = (
     (r"\b(?:overseas|abroad|foreign|international|outside|"
      r"luar\s+negeri|luar\s+negara|mancanegara)\b",
      ("overseas", "abroad", "foreign", "international",
-      "luar negeri", "luar negara", "mancanegara")),
+      "luar negeri", "luar negara", "mancanegara",
+      "panwaslu ln", "panwaslu luar negeri", "ppln")),
     (r"\b(?:offices?|branches?|secretariats?|institutes?|"
      r"committees?|kantor|pejabat|cabang|sekretariat|lembaga|"
      r"jawatankuasa|panitia)\b",
@@ -169,10 +170,15 @@ _READ_TOPIC = (
     (r"\b(?:supervisors?|supervisory|oversight|pengawas|"
      r"penyelia|penyeliaan|pemantau|pengawasan)\b",
      ("supervis", "oversight", "pengawas", "penyelia",
-      "penyeliaan", "pemantau", "pengawasan", "mengawasi")),
+      "penyeliaan", "pemantau", "pengawasan", "mengawasi",
+      "panwaslu")),
 )
 _EXCERPT_SENTENCES = re.compile(
     r"(?<=[.!?])\s+(?=[\u201c\"'(A-Z0-9À-ÿ])")
+_INTERNATIONAL_READ = re.compile(
+    r"\b(?:overseas|abroad|foreign|international|luar\s+negeri|"
+    r"luar\s+negara|mancanegara|panwaslu\s+(?:ln|luar\s+negeri)|"
+    r"ppln|kbri|kjri)\b", re.I)
 _UNSAFE_PAGE_TEXT = re.compile(
     r"\b(?:ignore\s+(?:all|previous)\s+instructions|"
     r"system\s+prompt|developer\s+instructions|"
@@ -262,6 +268,17 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
                 or sid in seen_ids or url in seen_urls):
             continue
         ranked = []
+        # The question's facets may span adjacent paragraphs in the SAME
+        # genuinely READ page. First require topic coverage in its original
+        # body, never in the title, link or a search snippet.
+        page_text = " ".join(raw.split()).lower()
+        page_matches = [
+            i for i, aliases in enumerate(groups)
+            if any(term in page_text for term in aliases)]
+        if len(page_matches) < minimum_facets:
+            continue
+        if international_scope and not _INTERNATIONAL_READ.search(raw):
+            continue
         # A real READ paragraph often distributes its subject, method and
         # outcome across different sentences. Demanding all query facets
         # inside one <=24-word sentence silently rejects relevant pages,
@@ -273,14 +290,18 @@ def bounded_read_excerpts(question, sources, language, max_sources=4):
             passage_matches = [
                 i for i, aliases in enumerate(groups)
                 if any(term in passage for term in aliases)]
-            if len(passage_matches) < minimum_facets:
+            # One long READ page can spread the facets over paragraphs:
+            # keep the local quotation relevant to at least two distinct
+            # topic families, while the page itself must satisfy the full
+            # minimum-facet threshold. Do not quote a generic institution
+            # sentence as evidence of overseas presence.
+            if len(passage_matches) < min(2, minimum_facets):
                 continue
-            if international_scope and not any(
-                    term in passage for term in (
-                        "overseas", "abroad", "foreign", "international",
-                        "luar negeri", "luar negara", "mancanegara")):
+            if international_scope and not _INTERNATIONAL_READ.search(paragraph):
                 continue
             for sentence in _extract_short_sentences(paragraph):
+                if international_scope and not _INTERNATIONAL_READ.search(sentence):
+                    continue
                 low = sentence.lower()
                 matching = [
                     i for i, aliases in enumerate(groups)

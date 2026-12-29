@@ -90,6 +90,8 @@ def test_case_end_to_end(case):
     assert record["screening"]["status"] == expect["screening"]
     assert record["screening"]["possible_types"] == expect["possible_types"]
     assert [row["code"] for row in record["review"]["reasons"]] == expect["review"]
+    assert [row["code"] for row in record["review"]["pending_authorization"]] == \
+        (expect.get("pending") or [])
     assert record["event"]["claim_status"]["status"] == expect["claim_status"]
     assert record["candidates"]["candidate_count"] == expect.get(
         "candidate_count", len(expect.get("candidates") or []))
@@ -136,19 +138,37 @@ def test_record_is_not_a_placeholder_shell():
     assert record["screening"]["types"]["V08"]["label"] == "Money Politics"
     assert record["screening"]["types"]["V08"]["evidence"]
     assert record["versions"]["candidate_involvement"] == involvement.INVOLVEMENT_VERSION
-    assert record["versions"]["review_recommendation"] == unified.REVIEW_RECOMMENDATION_VERSION
+    assert record["versions"]["review_recommendation"] == "C4_REVIEW_RECOMMENDATION_20261229_2"
+    assert record["review"]["taxonomy_source"] == "BAWASLU-AIA-FRAMEWORK-20261221"
     assert record["versions"]["c4_wire"] == c4.WIRE_CONTRACT
     assert record["versions"]["screening_derivation"] == unified.FOLD_VERSION
     assert "registry_version" in record["versions"]
 
 
-def test_review_reason_carries_what_a_reviewer_needs():
+def test_a_potential_violation_is_pending_until_an_approval_exists():
     record = run(BY_KEY["UF-03"])
-    reason = record["review"]["reasons"][0]
-    assert reason["code"] == "HR03"
-    assert reason["fields"] == ["screening.possible_types"]
-    assert reason["excerpts"] and all(item in record["source"]["text"]
-                                     for item in reason["excerpts"])
+    assert record["review"]["reasons"] == []
+    pending = record["review"]["pending_authorization"][0]
+    assert pending["code"] == "HR02"
+    assert pending["status"] == "PENDING_AUTHORIZATION"
+    assert pending["fields"] == ["screening.possible_types"]
+    assert pending["excerpts"] and all(item in record["source"]["text"]
+                                      for item in pending["excerpts"])
+    assert pending["approval_required"].startswith("BAWASLU_AIA_")
+
+
+def test_an_authorized_matter_raises_hr02_and_its_essential_gaps_hr03():
+    case = json.loads(json.dumps(BY_KEY["UF-03"]))
+    case["context"]["dates"] = []
+    record = unified.assess(case["post"], wire(case),
+                            candidate_rows=load_fixtures()["candidates"],
+                            authorized_review={"matter_id": "MATTER-TEST",
+                                               "kind": "POTENTIAL_VIOLATION",
+                                               "approved_by": "OFFLINE_TEST"})
+    assert [row["code"] for row in record["review"]["reasons"]] == ["HR02", "HR03"]
+    reason = record["review"]["reasons"][1]
+    assert "event.dates" in reason["fields"]
+    assert reason["excerpts"] is not None
     assert reason["human_action"]
 
 
@@ -180,7 +200,7 @@ def test_bulukumba_mismatch_is_explained_without_a_new_mapping():
 
 def test_unregistered_post_names_are_not_invented():
     record = run(BY_KEY["UF-02"])
-    assert record["candidates"]["status"] == "NO_CANDIDATE"
+    assert record["candidates"]["status"] == "NOT_APPLICABLE"
     assert record["candidates"]["candidates"] == []
     assert any(row["field"] == "candidates.unregistered_person_extraction"
                for row in record["unknowns"])
@@ -271,7 +291,9 @@ def test_successor_fold_keeps_an_uncharacterised_allegation_out_of_none():
     assert record["screening"]["base_derivation_version"] == \
         "C4_SCREENING_DERIVATION_20261228_1"
     assert record["screening"]["derivation_version"] == unified.FOLD_VERSION
-    assert "HR02" in [row["code"] for row in record["review"]["reasons"]]
+    assert record["review"]["reasons"] == []
+    assert record["outcome"]["status"] == "UNRESOLVED"
+    assert record["phase2"]["deferred"] == ["P203"]
 
 
 def test_validate_unified_rejects_placeholders():

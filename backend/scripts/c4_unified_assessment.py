@@ -12,9 +12,13 @@ without a provider, a database or a network call::
 
     {"post": "...", "answer": {...PHASE1_CONTEXT_20261225_C4...},
      "candidates": [{"id": "C-1", "name": "...", "aliases": ["..."]}],
-     "stream": "SOCIAL_LISTENING"}
+     "stream": "SOCIAL_LISTENING",
+     "authorized_review": {"matter_id": "...", "kind": "POTENTIAL_VIOLATION",
+                           "approved_by": "..."}}
 
-``--summary`` prints the parts a reviewer reads first instead of the whole record.
+``authorized_review`` is optional and is only ever what the caller supplies: without it a
+shortlisted violation stays ``PENDING_AUTHORIZATION`` and no HR02/HR03 recommendation is
+raised. ``--summary`` prints the parts a reviewer reads first instead of the whole record.
 No paid request is made and nothing is written back.
 """
 import argparse
@@ -34,9 +38,20 @@ def load(path):
     return payload
 
 
+def _review_line(record):
+    codes = [row["code"] for row in record["review"]["reasons"]]
+    pending = ["%s pending authorization" % row["code"]
+               for row in record["review"]["pending_authorization"]]
+    parts = [", ".join(codes) if codes else "none"] + pending
+    return "; ".join(parts)
+
+
 def summary(record):
     lines = [
         "contract: %s" % record["contract"],
+        "framework: %s" % record["framework"]["document_id"],
+        "outcome: %s (%s)" % (record["outcome"]["status"],
+                              ", ".join(record["outcome"]["leading_areas"]) or "no area"),
         "relevance: %s (ER %s, BR %s, pending %s)" % (
             record["relevance"]["label"], record["relevance"]["er"], record["relevance"]["br"],
             ", ".join(record["relevance"]["pending"]) or "none"),
@@ -53,9 +68,12 @@ def summary(record):
         "screening: %s%s" % (record["screening"]["status"],
                              " -> %s" % ", ".join(record["screening"]["possible_types"])
                              if record["screening"]["possible_types"] else ""),
-        "review: %s" % (", ".join(row["code"] for row in record["review"]["reasons"])
-                        or "no recommendation"),
-        "unknowns: %d" % len(record["unknowns"]),
+        "review: %s" % _review_line(record),
+        "phase2: %s%s" % (record["phase2"]["status"],
+                          " (%s)" % ", ".join(record["phase2"]["eligible"])
+                          if record["phase2"]["eligible"] else ""),
+        "unknowns: %d (essential %d)" % (len(record["unknowns"]),
+                                         len(record["critical_missing"])),
     ]
     return "\n".join(lines)
 
@@ -68,7 +86,8 @@ def main(argv=None):
     payload = load(args.input)
     record = unified.assess(payload["post"], payload["answer"],
                             candidate_rows=payload.get("candidates") or (),
-                            stream=payload.get("stream", "SOCIAL_LISTENING"))
+                            stream=payload.get("stream", "SOCIAL_LISTENING"),
+                            authorized_review=payload.get("authorized_review"))
     print(summary(record) if args.summary else json.dumps(record, ensure_ascii=False, indent=2))
     return 0
 

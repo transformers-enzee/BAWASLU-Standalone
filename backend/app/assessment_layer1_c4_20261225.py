@@ -234,13 +234,42 @@ def _run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEM
                 "layer": normalise(result, post_text, cache), "attempts": len(usages)}
 
 
+def _unified(out, post_text, candidates, stream, authorized_review):
+    """Assemble the unified record for a successful run, offline, without failing the run.
+
+    The unified layer is deterministic post-processing of the answer this run already
+    validated: it makes no provider call and writes nothing. A rejection is recorded as a
+    technical status on the run instead of raising into the caller, because a paid answer that
+    validated must not be lost to a post-processing defect.
+    """
+    from . import assessment_unified_c4_20261229 as unified
+
+    if not out.get("ok"):
+        return None, None
+    try:
+        record = unified.assess(post_text, out["raw"], candidate_rows=candidates,
+                                stream=stream, diagnostics=out.get("diagnostics") or [],
+                                authorized_review=authorized_review)
+    except Exception as exc:  # a paid answer must never be lost to post-processing
+        return None, {"status": "FAILED", "stage": "UNIFIED_ASSEMBLY",
+                      "error": type(exc).__name__, "detail": str(exc)[:500]}
+    return record, None
+
+
 def run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMPTS,
-        diagnostic_context=None):
+        diagnostic_context=None, candidates=(), stream="SOCIAL_LISTENING",
+        authorized_review=None):
     """One C4 pass plus what a run record needs: schema mode, status, duration, diagnostics.
 
     ``diagnostic_context`` names the run a restricted diagnostic line belongs to
     (``run_id``, ``test_key``, ``dataset_id``), so the preserved raw answer can always be
     traced back to the record that produced it. It never changes the request.
+
+    ``candidates`` is the authorized candidate-registry snapshot the unified record needs to
+    identify people; without it the candidate block records ``registry_row_count: 0`` and says
+    so rather than returning a silent empty list. ``stream`` names the listening product, and
+    ``authorized_review`` is a caller-supplied potential-violation review authorization - none
+    of them changes the request, the schema or the prompt.
     """
     started = time.monotonic()
     out = _run(post_text, send, cache, system_prompt, max_attempts)
@@ -257,6 +286,14 @@ def run(post_text, send, cache=None, system_prompt=None, max_attempts=MAX_ATTEMP
         diagnostics=out.get("diagnostics") or [],
         run_id=context.get("run_id"), test_key=context.get("test_key"),
         dataset_id=context.get("dataset_id"))
+    record, unified_error = _unified(out, post_text, candidates, stream, authorized_review)
+    out["unified"] = record
+    out["unified_error"] = unified_error
+    if record is not None and isinstance(out.get("layer"), dict):
+        # The reconciliation layer used to carry an empty candidate list and no missing
+        # information. Both now come from the same record a reviewer reads.
+        out["layer"]["candidates"] = record["candidates"]["candidates"]
+        out["layer"]["critical_missing"] = record["critical_missing"]
     return out
 
 

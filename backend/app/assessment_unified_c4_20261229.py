@@ -10,52 +10,55 @@ violation types plus the ``others`` catch-all. Three things were never put in on
 
 This module assembles those into one versioned record and adds nothing to the prompt, the wire
 schema, the cache identity or any frozen reference. A stored C4 answer keeps its own contract;
-the unified record wraps it under ``C4_UNIFIED_ASSESSMENT_20261229_1``, so historical outputs,
+the unified record wraps it under ``C4_UNIFIED_ASSESSMENT_20261229_2``, so historical outputs,
 preflights and benchmarks stay valid and no provider answer is reused under a new identity.
 
 What is derived here, and by which version:
 
-* ``C4_EVIDENCE_KIND_20261229_1`` - one evidence kind per criterion, read from the criterion's
+* ``C4_EVIDENCE_KIND_20261229_2`` - one evidence kind per criterion, read from the criterion's
   own validated quote: EXPLICIT, ALLEGATION, OPINION, BACKGROUND, or NONE/INSUFFICIENT when
   the answer carries no quote. It never changes the criterion state; it tells a reviewer what
   kind of statement carried it.
-* ``C4_SCREENING_DERIVATION_20261228_1`` - the existing POSSIBLE / NEEDS_CONTEXT / NONE fold,
-  now attached to the record instead of living in a script.
-* ``C4_CANDIDATE_INVOLVEMENT_20261229_1`` - the candidate block, built by
-  ``assessment_candidate_involvement_20261229`` from the registry and the answer's evidence.
-* ``C4_REVIEW_RECOMMENDATION_20261229_1`` - standalone HR01/HR02/HR03 recommendations.
-
-**Framework discrepancy, stated rather than invented.** The finalized BAWASLU AI Assessment
-Framework PDF is not in this repository (``docs/qa`` holds unrelated QA PDFs), and the strings
-HR01, HR02 and HR03 appear nowhere in code or documentation. The review codes below are
-therefore declared from the repository's established review semantics - identity/attribution
-review (``CANDIDATE_ATTRIBUTION_REVIEW``), unresolved screening (``UNRESOLVED_SCREENING``) and
-potential-violation review (``POTENTIAL_VIOLATION``) in ``assessment_lifecycle_v13`` - and
-marked ``PENDING_FRAMEWORK_CONFIRMATION``. If the PDF defines HR01-HR03 differently, the
-mapping in ``REVIEW_REASONS`` is the single place to change, and the record's
-``review.taxonomy_source`` says which state it was written under.
+* ``C4_SCREENING_DERIVATION_20261229_2`` - the existing POSSIBLE / NEEDS_CONTEXT / NONE fold,
+  extended once so a type the answer marked NEEDS_CONTEXT is not read as "no violation".
+* ``C4_CANDIDATE_INVOLVEMENT_20261229_2`` - the candidate block, built by
+  ``assessment_candidate_involvement_20261229`` from the registry and the answer's evidence,
+  with the observed mention, matching method and provenance for each identity.
+* ``C4_OUTCOME_STATUS_20261229_1`` - one outcome per assessed area and one overall outcome, so
+  supported, unresolved, conflicting, not applicable, not assessed and failed stay distinct.
+* ``C4_REVIEW_RECOMMENDATION_20261229_2`` - HR01-HR03 as the finalized framework defines them.
+* ``C4_PHASE2_PLAN_20261229_1`` - the conditional Phase 2 decision for P201-P204. Planned
+  only: no provider call is made and nothing is executed.
 
 Nothing here refers, triggers or writes the Human Review module. ``automatic_referral`` is
-false, ``human_review_module_touched`` is false and ``publication_authorized`` is false.
+false, ``review_task_created`` is false, ``human_review_module_touched`` is false and
+``publication_authorized`` is false.
 """
 import json
 from collections import Counter
 from pathlib import Path
 
 from .assessment_context_c4_20261225 import (
-    ALLEGED_CONDUCT, WIRE_CONTRACT, _adjudicated_conduct, _has, _plain, validate_phase1_c4,
+    ALLEGED_CONDUCT, WIRE_CONTRACT, _adjudicated_conduct, _has, validate_phase1_c4,
 )
 from .assessment_candidate_involvement_20261229 import (
     INVOLVEMENT_VERSION, candidate_block, validate_candidate_block,
 )
 from .assessment_methodology_20261207 import ER, BR, VIOLATIONS
-from .geography import REGENCIES
+from .assessment_outcome_c4_20261229 import (
+    FAILED, NOT_APPLICABLE, OUTCOME_VERSION, STATUSES, area, candidate_area, critical_missing,
+    event_area, geography_area, instruction_injection, missing_information, registry_hint,
+    relevance_area, roll_up, screening_area,
+)
+from .assessment_phase2_plan_c4_20261229 import PLAN_VERSION, plan, validate_plan
+from .assessment_review_c4_20261229 import (
+    FRAMEWORK, REVIEW_RECOMMENDATION_VERSION, review_block, validate_review,
+)
 from .c4_screening_derivation_20261228 import derive
 from .c4_screening_derivation_20261228 import NEEDS_CONTEXT, NONE, POSSIBLE
 
-CONTRACT = "C4_UNIFIED_ASSESSMENT_20261229_1"
-EVIDENCE_KIND_VERSION = "C4_EVIDENCE_KIND_20261229_1"
-REVIEW_RECOMMENDATION_VERSION = "C4_REVIEW_RECOMMENDATION_20261229_1"
+CONTRACT = "C4_UNIFIED_ASSESSMENT_20261229_2"
+EVIDENCE_KIND_VERSION = "C4_EVIDENCE_KIND_20261229_2"
 # The successor fold. ``C4_SCREENING_DERIVATION_20261228_1`` returns NONE when no type is
 # POSSIBLE and no screening *question* is UNDETERMINED, which reads a type the answer marked
 # NEEDS_CONTEXT - conduct described, support missing - as "no evidence of a violation". The
@@ -73,7 +76,8 @@ ABSENT = "ABSENT"
 EVIDENCE_KINDS = (EXPLICIT, ALLEGATION, OPINION, BACKGROUND, INSUFFICIENT, ABSENT)
 
 ALLEGATION_CUES = ("diduga", "dituduh", "dituding", "menuduh", "dugaan", "terduga",
-                   "terlapor", "dilaporkan", "menurut keterangan")
+                   "terlapor", "dilaporkan", "menurut keterangan", "diancam", "mengancam",
+                   "intimidasi", "diintimidasi", "dipaksa")
 OPINION_CUES = ("menurut saya", "saya rasa", "saya kira", "seharusnya", "sebaiknya",
                 "hemat saya", "opini", "tampaknya", "rasanya", "mestinya")
 BACKGROUND_CUES = ("tahun lalu", "sebelumnya", "sejarah", "latar belakang", "masa lalu",
@@ -87,23 +91,13 @@ SCREENING_QUESTIONS = {
     "VS04": "Does the post itself show this type's excluded situation?",
 }
 
-REVIEW_TAXONOMY_SOURCE = "DECLARED_PENDING_FRAMEWORK_CONFIRMATION"
-REVIEW_REASONS = (
-    {"code": "HR01", "label": "IDENTITY_OR_ATTRIBUTION_UNCERTAINTY",
-     "why": "a candidate mention could not be resolved to one registry identity, or the "
-            "post's attribution of a person to the reported event is unresolved",
-     "human_action": "confirm the person's identity and their relationship to the reported "
-                     "event before any downstream use"},
-    {"code": "HR02", "label": "CLASSIFICATION_UNCERTAINTY",
-     "why": "the post is relevant but a relevance criterion, a screening question, the event "
-            "anchor or a location could not be decided",
-     "human_action": "resolve the undecided field from the source post and any authorized "
-                     "reference before the record is relied on"},
-    {"code": "HR03", "label": "POTENTIAL_VIOLATION_VERIFICATION",
-     "why": "the answer screened at least one violation type as possible",
-     "human_action": "verify the reported conduct, the applicable rule and the party involved; "
-                     "screening is not a finding"},
-)
+# A type's evidence is read the same way a criterion's is: the kind of statement that carried
+# it. REPORTED_FINDING is a decision or finding by an institution as the post reports it - the
+# pipeline never verifies it and never turns it into an independent legal conclusion.
+REPORTED_FINDING = "REPORTED_FINDING"
+REPORTED_ALLEGATION = "REPORTED_ALLEGATION"
+REPORTED_EVENT = "REPORTED_EVENT"
+UNSPECIFIED = "UNSPECIFIED"
 
 _LABELS = None
 
@@ -125,11 +119,6 @@ def violation_labels():
                            "status": row.get("status")}
                for row in records}
     return _LABELS
-
-
-def _whole(value):
-    import re
-    return r"(?<!\w)" + r"\W+".join(re.escape(word) for word in _plain(value).split()) + r"(?!\w)"
 
 
 def evidence_kind(state, quote):
@@ -193,16 +182,27 @@ def claim_status(context):
                 "basis": "no qualifying event anchor survived validation",
                 "independently_verified": False}
     if _adjudicated_conduct(quote):
-        return {"status": "REPORTED_FINDING", "anchor_class": anchor_class,
+        return {"status": REPORTED_FINDING, "anchor_class": anchor_class,
                 "basis": "the anchor reports a decision or finding by an institution",
                 "independently_verified": False}
     if anchor_class == ALLEGED_CONDUCT:
-        return {"status": "REPORTED_ALLEGATION", "anchor_class": anchor_class,
+        return {"status": REPORTED_ALLEGATION, "anchor_class": anchor_class,
                 "basis": "the anchor reports or alleges conduct",
                 "independently_verified": False}
-    return {"status": "REPORTED_EVENT", "anchor_class": anchor_class,
+    return {"status": REPORTED_EVENT, "anchor_class": anchor_class,
             "basis": "the anchor names an event the post reports",
             "independently_verified": False}
+
+
+def evidence_claim_status(quote):
+    """Whether one type's supporting excerpt alleges conduct or reports a finding."""
+    if not isinstance(quote, str) or not quote.strip():
+        return UNSPECIFIED
+    if _adjudicated_conduct(quote):
+        return REPORTED_FINDING
+    if _has(quote, ALLEGATION_CUES):
+        return REPORTED_ALLEGATION
+    return REPORTED_EVENT
 
 
 def fold_screening(assessment):
@@ -240,12 +240,28 @@ def screening_block(assessment, relevance_label):
         status = (assessment.get("screening") or {}).get(code)
         row = {"status": status}
         if status in (POSSIBLE, NEEDS_CONTEXT):
+            quote = evidence.get(code)
             row.update(label=labels[code]["name_en"], definition=labels[code]["definition"],
-                       exclusion=labels[code]["exclusion"], evidence=evidence.get(code))
+                       exclusion=labels[code]["exclusion"], evidence=quote,
+                       claim_status=evidence_claim_status(quote),
+                       uncertainty=(["the post does not support this type from its own "
+                                     "wording"] if status == NEEDS_CONTEXT else []))
             if code == "V99":
                 row["evidence_source"] = "OTHERS_BLOCK"
+        elif status == "UNDETERMINED":
+            row["uncertainty"] = ["a screening question could not be decided"]
         types[code] = row
     counts = Counter(row["status"] for row in types.values())
+    claims = Counter(row.get("claim_status") for row in types.values()
+                     if row.get("claim_status"))
+    if folded["status"] == NONE:
+        no_category = ("every applicable screening question was answered negatively; no "
+                       "category is recorded")
+    elif folded["status"] == NEEDS_CONTEXT:
+        no_category = ("an allegation is described but not characterised; no specific "
+                       "category is recorded")
+    else:
+        no_category = None
     return {
         "derivation_version": folded["derivation_version"],
         "base_derivation_version": folded["base_version"],
@@ -259,158 +275,38 @@ def screening_block(assessment, relevance_label):
         "counts": {state: counts.get(state, 0) for state in
                    ("POSSIBLE", "NEEDS_CONTEXT", "UNDETERMINED", "NO_INDICATION",
                     "NOT_APPLICABLE")},
+        "claim_status_counts": {state: claims.get(state, 0) for state in
+                                (REPORTED_ALLEGATION, REPORTED_FINDING, REPORTED_EVENT,
+                                 UNSPECIFIED)},
+        "no_category_reason": no_category,
         "screening_questions": dict(SCREENING_QUESTIONS),
         "taxonomy": {"named_types": len(VIOLATIONS) - 1, "catch_all": "V99",
                      "registry_status": labels["V99"]["status"]},
         "legal_status": assessment.get("legal_status", "NOT_ASSESSED"),
+        "legal_classification": NOT_APPLICABLE,
         "violation_established": False,
     }
 
 
-def registry_hint(mention):
-    """Why an unresolved place may be unresolved, when the registry has the other type.
-
-    A post that writes "Kota Bulukumba" names a city the registry does not have: Bulukumba is
-    ``73.02 Kabupaten Bulukumba``. The resolver is right to leave it unresolved - mapping a city
-    mention onto a kabupaten would invent a place - but an unresolved location with no reason
-    is a dead end for a reviewer. This reports the row that does exist, without changing any
-    mapping, so the discrepancy is visible per post instead of only in a document.
-    """
-    plain = _plain(mention)
-    for prefix, opposite in (("kota", "kabupaten"), ("kabupaten", "kota")):
-        if not plain.startswith(prefix + " "):
-            continue
-        rest = plain[len(prefix):].strip()
-        for row in REGENCIES:
-            name = _plain(row.get("name"))
-            if name.startswith(opposite + " ") and name[len(opposite):].strip() == rest:
-                return {"mention": mention, "registry_name": row.get("name"),
-                        "regency_city_code": str(row.get("code")),
-                        "province_code": str(row.get("province_code")),
-                        "note": "the registry has no %s named %r; only %r, so the mention "
-                                "stays unresolved and no mapping is invented"
-                                % (prefix, rest, row.get("name"))}
-    return None
+def outcome_block(relevance, event, geography, candidates, screening):
+    """One outcome per assessed area, plus the roll-up that names the overall outcome."""
+    return roll_up({
+        "relevance": relevance_area(relevance),
+        "event": event_area(event),
+        "geography": geography_area(geography),
+        "candidates": candidate_area(candidates),
+        "screening": screening_area(screening, relevance.get("label")),
+    })
 
 
-def _excerpts(*values):
-    found = []
-    for value in values:
-        if isinstance(value, str) and value.strip() and value not in found:
-            found.append(value)
-    return found
-
-
-def review_block(relevance, screening, candidates, context):
-    """Standalone HR01/HR02/HR03 recommendations, each backed by what triggered it."""
-    reasons = []
-    identity_status = (candidates or {}).get("status")
-    unresolved_identity = identity_status in ("AMBIGUOUS", "INFERRED", "MIXED", "UNIDENTIFIED")
-    if unresolved_identity or (candidates or {}).get("requires_identity_review"):
-        reasons.append({
-            "code": "HR01", "label": REVIEW_REASONS[0]["label"], "why": REVIEW_REASONS[0]["why"],
-            "fields": ["candidates.status", "candidates.candidates[].identity_status"],
-            "candidates": [{"candidate_id": row.get("candidate_id"),
-                            "canonical_name": row.get("canonical_name"),
-                            "identity_status": row.get("identity_status"),
-                            "possible_candidate_ids": row.get("possible_candidate_ids")}
-                           for row in (candidates or {}).get("candidates") or []
-                           if row.get("identity_status") != "MATCHED"],
-            "locations": [],
-            "excerpts": _excerpts(*[role.get("quote") for row in
-                                    (candidates or {}).get("candidates") or []
-                                    for role in row.get("roles") or []]),
-            "uncertainty": ["identity_status=%s" % identity_status],
-            "human_action": REVIEW_REASONS[0]["human_action"],
-        })
-    undecided = [code for code, row in relevance["criteria"].items()
-                 if row["state"] == "UNDETERMINED"]
-    geography = context.get("geography") or {}
-    unresolved_locations = list(geography.get("unknown_locations") or [])
-    anchor_status = context.get("anchor_status")
-    if (screening["status"] == NEEDS_CONTEXT or undecided
-            or anchor_status == "UNRESOLVED" or unresolved_locations):
-        reasons.append({
-            "code": "HR02", "label": REVIEW_REASONS[1]["label"], "why": REVIEW_REASONS[1]["why"],
-            "fields": _excerpts(*(["relevance.criteria.%s" % code for code in undecided]
-                                  + (["screening"] if screening["status"] == NEEDS_CONTEXT else [])
-                                  + (["context.anchor_status"] if anchor_status == "UNRESOLVED"
-                                     else [])
-                                  + (["geography.unknown_locations"]
-                                     if unresolved_locations else []))),
-            "candidates": [],
-            "locations": unresolved_locations,
-            "excerpts": _excerpts(*[relevance["criteria"][code]["quote"] for code in undecided]),
-            "uncertainty": _excerpts(
-                *(["screening=%s" % screening["status"]] if screening["status"] == NEEDS_CONTEXT
-                  else []),
-                *(["anchor_status=%s" % anchor_status] if anchor_status == "UNRESOLVED" else []),
-                *["location unresolved: %s" % name for name in unresolved_locations]),
-            "human_action": REVIEW_REASONS[1]["human_action"],
-        })
-    if screening["possible_types"]:
-        reasons.append({
-            "code": "HR03", "label": REVIEW_REASONS[2]["label"], "why": REVIEW_REASONS[2]["why"],
-            "fields": ["screening.possible_types"],
-            "candidates": [],
-            "locations": [],
-            "excerpts": _excerpts(*[screening["types"][code]["evidence"]
-                                    for code in screening["possible_types"]]),
-            "uncertainty": ["screening is not a finding; the applicable rule is not assessed"],
-            "human_action": REVIEW_REASONS[2]["human_action"],
-        })
-    return {
-        "version": REVIEW_RECOMMENDATION_VERSION,
-        "taxonomy_source": REVIEW_TAXONOMY_SOURCE,
-        "reasons": reasons,
-        "review_required": bool(reasons),
-        "automatic_referral": False,
-        "human_review_module_touched": False,
-        "human_decision_owned_by": "DEVELOPER_2_GOVERNANCE",
-    }
-
-
-def unknowns(relevance, screening, candidates, context):
-    """Everything the record could not settle, named by field, so nothing is silently empty."""
-    found = []
-    for code, row in relevance["criteria"].items():
-        if row["state"] == "UNDETERMINED":
-            found.append({"field": "relevance.criteria.%s" % code,
-                          "detail": "criterion undetermined", "excerpt": row["quote"]})
-    for code, row in screening["types"].items():
-        if row["status"] in ("NEEDS_CONTEXT", "UNDETERMINED"):
-            found.append({"field": "screening.types.%s" % code,
-                          "detail": "screening state %s" % row["status"],
-                          "excerpt": row.get("evidence")})
-    for name in (context.get("geography") or {}).get("unknown_locations") or []:
-        row = {"field": "geography.unknown_locations", "detail": name, "excerpt": None}
-        hint = registry_hint(name)
-        if hint:
-            row["registry_hint"] = hint
-        found.append(row)
-    if context.get("anchor_status") == "UNRESOLVED":
-        found.append({"field": "context.anchor_status", "detail": "event anchor unresolved",
-                      "excerpt": (context.get("event_anchor") or {}).get("quote")})
-    for row in (candidates or {}).get("candidates") or []:
-        if row.get("identity_status") != "MATCHED":
-            found.append({"field": "candidates.%s" % (row.get("canonical_name")
-                                                      or row.get("identity_status")),
-                          "detail": "identity %s" % row.get("identity_status"),
-                          "excerpt": (row.get("roles") or [{}])[0].get("quote")})
-    if (candidates or {}).get("unregistered_person_extraction") == "NOT_IMPLEMENTED":
-        found.append({"field": "candidates.unregistered_person_extraction",
-                      "detail": "unregistered persons are not extracted deterministically",
-                      "excerpt": None})
-    return found
-
-
-def assemble(result, source, *, candidates=None, answers=None):
+def assemble(result, source, *, candidates=None, answers=None, authorized_review=None):
     """Wrap one validated C4 result in the unified record. Nothing is written or published.
 
     ``answers`` carries the twelve validated criterion answers (state, reasons, exact quote).
     ``assess`` fills it from the same run; a caller replaying a stored record passes the map it
     re-derived from that record's own wire answer, because the assessment block keeps only the
-    states.
+    states. ``authorized_review`` is a caller-supplied authorization record for a potential
+    violation review; without it HR02 stays pending and HR03 cannot arise.
     """
     if not isinstance(result, dict) or result.get("contract") != WIRE_CONTRACT:
         raise ValueError("A validated %s result is required" % WIRE_CONTRACT)
@@ -422,24 +318,39 @@ def assemble(result, source, *, candidates=None, answers=None):
     validate_candidate_block(candidates)
     relevance = relevance_block(assessment, answers)
     screening = screening_block(assessment, relevance["label"])
+    event = {"anchor": context.get("event_anchor"),
+             "anchor_status": context.get("anchor_status"),
+             "anchor_note": context.get("anchor_note"),
+             "anchor_checks_version": context.get("anchor_checks_version"),
+             "claim_status": claim_status(context),
+             "dates": context.get("dates") or [],
+             "incident_dates": context.get("incident_dates") or [],
+             "activities": context.get("activities") or [],
+             "rejected_unsupported": context.get("rejected_unsupported") or []}
+    geography = context.get("geography") or {}
+    missing = missing_information(relevance, screening, candidates, event, geography)
+    review = review_block(relevance, screening, candidates, event, geography, missing,
+                          authorized_review=authorized_review)
+    phase2 = plan(relevance, event, geography, screening, candidates, missing, review)
+    outcome = outcome_block(relevance, event, geography, candidates, screening)
     record = {
         "contract": CONTRACT,
         "status": "DRAFT_OFFLINE_ONLY",
         "active": False,
         "source": {"text": source, "length": len(source),
-                   "input_stream": candidates["input_stream"]},
+                   "input_stream": candidates["input_stream"],
+                   "instruction_injection": instruction_injection(source)},
+        "framework": dict(FRAMEWORK),
+        "outcome": outcome,
         "relevance": relevance,
-        "event": {"anchor": context.get("event_anchor"),
-                  "anchor_status": context.get("anchor_status"),
-                  "anchor_note": context.get("anchor_note"),
-                  "anchor_checks_version": context.get("anchor_checks_version"),
-                  "claim_status": claim_status(context),
-                  "dates": context.get("dates") or [],
-                  "activities": context.get("activities") or []},
-        "geography": context.get("geography") or {},
+        "event": event,
+        "geography": geography,
         "candidates": candidates,
         "screening": screening,
-        "review": review_block(relevance, screening, candidates, context),
+        "review": review,
+        "phase2": phase2,
+        "unknowns": missing,
+        "critical_missing": critical_missing(missing),
         "versions": {"unified": CONTRACT,
                      "c4_wire": result.get("contract"),
                      "c4_context": context.get("geo_checks_version"),
@@ -447,7 +358,10 @@ def assemble(result, source, *, candidates=None, answers=None):
                      "screening_derivation": screening["derivation_version"],
                      "screening_base_derivation": screening["base_derivation_version"],
                      "candidate_involvement": INVOLVEMENT_VERSION,
+                     "outcome": OUTCOME_VERSION,
                      "review_recommendation": REVIEW_RECOMMENDATION_VERSION,
+                     "phase2_plan": PLAN_VERSION,
+                     "framework": FRAMEWORK["document_id"],
                      "registry_version": result.get("registry_version"),
                      "registry_digest": result.get("registry_digest")},
         "legal_status": "NOT_ASSESSED",
@@ -455,9 +369,57 @@ def assemble(result, source, *, candidates=None, answers=None):
         "publication_allowed": False,
         "human_verification_required": True,
     }
-    record["unknowns"] = unknowns(relevance, screening, candidates, context)
     validate_unified(record)
     return record
+
+
+def failed_record(source, error, *, stage="VALIDATION", diagnostics=None):
+    """A technical failure, recorded as a technical status and never as a review case.
+
+    A validation rejection, a provider error or a broken adapter produces this record instead
+    of an exception escaping into a caller that would read an empty assessment as "nothing
+    found". It carries no relevance, no screening and no review reason: the framework's HR
+    codes are officer-review matters, and a technical failure is not one.
+    """
+    return {
+        "contract": CONTRACT,
+        "status": FAILED,
+        "active": False,
+        "technical_status": {"status": FAILED, "stage": stage,
+                             "error": type(error).__name__,
+                             "detail": str(error)[:500],
+                             "diagnostics": list(diagnostics or []),
+                             "review_reason_raised": False},
+        "source": {"text": source if isinstance(source, str) else "",
+                   "length": len(source) if isinstance(source, str) else 0,
+                   "instruction_injection": instruction_injection(source)},
+        "framework": dict(FRAMEWORK),
+        "outcome": roll_up({"technical": area(FAILED, "the assessment could not be produced")}),
+        "relevance": None,
+        "event": None,
+        "geography": None,
+        "candidates": None,
+        "screening": None,
+        "review": {"version": REVIEW_RECOMMENDATION_VERSION,
+                   "taxonomy_source": FRAMEWORK["document_id"],
+                   "reasons": [], "pending_authorization": [], "review_required": False,
+                   "automatic_referral": False, "internal_recommendation_only": True,
+                   "review_task_created": False, "human_review_module_touched": False,
+                   "rule": "a technical failure is not an officer-review case"},
+        "phase2": {"version": PLAN_VERSION, "status": "SKIPPED", "triggers": [],
+                   "execution_allowed": False, "provider_calls_executed": 0,
+                   "reason": "no assessment to continue"},
+        "unknowns": [],
+        "critical_missing": [],
+        "versions": {"unified": CONTRACT, "outcome": OUTCOME_VERSION,
+                     "review_recommendation": REVIEW_RECOMMENDATION_VERSION,
+                     "phase2_plan": PLAN_VERSION,
+                     "framework": FRAMEWORK["document_id"]},
+        "legal_status": "NOT_ASSESSED",
+        "violation_established": False,
+        "publication_allowed": False,
+        "human_verification_required": False,
+    }
 
 
 def validate_unified(record):
@@ -490,28 +452,32 @@ def validate_unified(record):
             continue
         if not row.get("evidence"):
             raise ValueError("A possible type needs its supporting excerpt: %s" % code)
+        if row.get("claim_status") not in (REPORTED_ALLEGATION, REPORTED_FINDING,
+                                           REPORTED_EVENT, UNSPECIFIED):
+            raise ValueError("A possible type needs its claim status: %s" % code)
     candidates = record.get("candidates") or {}
     validate_candidate_block(candidates)
-    review = record.get("review") or {}
-    if review.get("version") != REVIEW_RECOMMENDATION_VERSION:
-        raise ValueError("Review recommendation version missing")
-    codes = [row["code"] for row in review.get("reasons") or []]
-    if len(codes) != len(set(codes)):
-        raise ValueError("A review reason is duplicated")
-    for row in review.get("reasons") or []:
-        if row["code"] not in [reason["code"] for reason in REVIEW_REASONS]:
-            raise ValueError("Unknown review reason: %s" % row["code"])
-        if not row.get("fields") and not row.get("candidates"):
-            raise ValueError("A review reason must name the field it concerns")
-    if review.get("automatic_referral") or review.get("human_review_module_touched"):
-        raise ValueError("Review recommendations must stay standalone")
+    validate_review(record.get("review") or {})
+    validate_plan(record.get("phase2") or {})
+    outcome = record.get("outcome") or {}
+    if outcome.get("status") not in STATUSES:
+        raise ValueError("Invalid overall outcome")
+    if outcome.get("status") == FAILED:
+        raise ValueError("A validated record cannot carry a failed outcome")
+    if set(outcome.get("areas") or {}) != {"relevance", "event", "geography", "candidates",
+                                           "screening"}:
+        raise ValueError("Every assessed area needs an outcome")
+    missing = record.get("unknowns") or []
+    if record.get("critical_missing") != critical_missing(missing):
+        raise ValueError("critical_missing must be the essential rows of unknowns")
     if record.get("publication_allowed") or record.get("violation_established"):
         raise ValueError("The unified record is advisory only")
     return True
 
 
-def assess(source, parsed, *, candidate_rows=(), cache=None, resolver=None, stream="SOCIAL_LISTENING",
-           identity_context=None, channel=None, diagnostics=None):
+def assess(source, parsed, *, candidate_rows=(), cache=None, resolver=None,
+           stream="SOCIAL_LISTENING", identity_context=None, channel=None, diagnostics=None,
+           authorized_review=None):
     """Raw post + one C4 wire answer -> the unified record. No provider, database or network."""
     diagnostics = diagnostics if diagnostics is not None else []
     answers = {}
@@ -519,6 +485,29 @@ def assess(source, parsed, *, candidate_rows=(), cache=None, resolver=None, stre
     candidates = candidate_block(source, result, candidate_rows=candidate_rows,
                                  resolver=resolver, identity_context=identity_context,
                                  channel=channel, stream=stream)
-    record = assemble(result, source, candidates=candidates, answers=answers)
+    record = assemble(result, source, candidates=candidates, answers=answers,
+                      authorized_review=authorized_review)
     record["diagnostics"] = list(diagnostics)
     return record
+
+
+def assess_or_fail(source, parsed, **kwargs):
+    """``assess`` with a technical-failure record instead of an exception.
+
+    Callers that must never lose a post - a batch replay, a queue worker, a canary - use this
+    so a rejected answer is recorded as ``FAILED`` with its diagnostics, not dropped and not
+    mistaken for a clean assessment.
+    """
+    try:
+        return assess(source, parsed, **kwargs)
+    except ValueError as exc:
+        return failed_record(source, exc, stage="VALIDATION",
+                             diagnostics=kwargs.get("diagnostics"))
+
+
+__all__ = ["CONTRACT", "FOLD_VERSION", "EVIDENCE_KIND_VERSION", "FRAMEWORK",
+           "REVIEW_RECOMMENDATION_VERSION", "PLAN_VERSION", "OUTCOME_VERSION",
+           "assess", "assess_or_fail", "assemble", "failed_record", "validate_unified",
+           "relevance_block", "screening_block", "outcome_block", "claim_status",
+           "evidence_claim_status", "evidence_kind", "fold_screening", "violation_labels",
+           "registry_hint", "instruction_injection", "missing_information"]

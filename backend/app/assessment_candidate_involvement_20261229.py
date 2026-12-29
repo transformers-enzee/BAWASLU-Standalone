@@ -24,13 +24,20 @@ The result is a screening aid, never a finding. ``roles_are_model_asserted`` is 
 no model wrote them, ``involvement_legally_verified`` is false, and no role changes a
 screening state, a relevance label or a candidate identity.
 
-``C4_CANDIDATE_INVOLVEMENT_20261229_1``.
+``C4_CANDIDATE_INVOLVEMENT_20261229_2`` adds the provenance a reviewer needs to audit one
+match without re-running anything: each candidate carries the exact observed mention, the
+matching method the resolver used (``REGISTRY_ALIAS``, ``VERIFIED_CONTEST_BALLOT``,
+``NORMALIZED_ALIAS_CONTEXT_REQUIRED``, ``FUZZY_PROPOSAL_ONLY``, ``INSUFFICIENT_CONTEXT``,
+``NO_REGISTRY_MATCH``, ``REGISTERED_ACCOUNT_EVIDENCE_LINK``), the source of that reference and
+its quote, plus the block-level registry snapshot size and the reason for the status it
+reached. An empty candidate block is therefore explained instead of silent.
 
 Known limit: a person who is not in the registry and is not referred to indirectly is not
 extracted at all. Deterministic matching can only find registered names, approved aliases and
 verified ballot references; free-form person extraction needs the model actor block that the
 current prompt does not request. That gap is recorded on every block as
-``unregistered_person_extraction: NOT_IMPLEMENTED``.
+``unregistered_person_extraction: NOT_IMPLEMENTED``, and a block built without a registry
+snapshot records ``registry_row_count: 0`` with its own status basis.
 """
 import re
 
@@ -38,8 +45,9 @@ from .candidate_identity_v13 import CandidateResolver, normalize_name
 from .assessment_context_c4_20261225 import CLAUSE_BREAKS, _plain
 from .c4_screening_derivation_20261228 import POSSIBLE, derive
 
-INVOLVEMENT_VERSION = "C4_CANDIDATE_INVOLVEMENT_20261229_1"
-CONTRACT = "BAWASLU_CANDIDATE_INVOLVEMENT_C4_20261229_1"
+INVOLVEMENT_VERSION = "C4_CANDIDATE_INVOLVEMENT_20261229_2"
+CONTRACT = "BAWASLU_CANDIDATE_INVOLVEMENT_C4_20261229_2"
+PROVENANCE = "OFFICER_APPROVED_REGISTRY_SNAPSHOT"
 
 # The registry's own role names are reused wherever they already exist, so a consumer reads
 # one vocabulary. AFFECTED_INDIVIDUAL and SUBJECT_OF_DISCUSSION are added because the framework
@@ -83,6 +91,28 @@ def _has(text, cues):
         if re.search(_whole(cue), plain):
             return cue
     return ""
+
+
+def _excerpts(*values):
+    found = []
+    for value in values:
+        if isinstance(value, str) and value.strip() and value not in found:
+            found.append(value)
+    return found
+
+
+def _status_basis(status, count):
+    return {
+        "MATCHED": "every mention resolved to one registry identity",
+        "MIXED": "the mentions resolved to different identity states",
+        "AMBIGUOUS": "a mention matched more than one registry identity",
+        "INFERRED": "a normalized or fuzzy alias proposal only",
+        "UNIDENTIFIED": "an indirect reference with no registry match",
+        "NO_CANDIDATE": ("no registered candidate is named in the post"
+                         if count else "no registry snapshot was supplied"),
+        "NOT_APPLICABLE": "identity is not applicable to this post",
+        "UNREGISTERED": "the mention is not in the registry",
+    }.get(status, "identity status %s" % status)
 
 
 def _clause_with(sentence, mention):
@@ -218,8 +248,12 @@ def candidate_block(source, result, *, candidate_rows=(), resolver=None,
     assessment = result.get("assessment") or {}
     folded = derive(assessment.get("screening"), assessment.get("possible_types"),
                     assessment.get("relevance"))
+    # A post outside electoral scope has no candidate dimension at all, so an empty block says
+    # NOT_APPLICABLE rather than NO_CANDIDATE.
+    out_of_scope = (assessment.get("relevance") or {}).get("relevance") == "IRRELEVANT"
     identity = resolver.resolve(source, (), None, election_context=identity_context,
-                                channel=channel, potential_violation=folded["status"] == POSSIBLE)
+                                channel=channel, potential_violation=folded["status"] == POSSIBLE,
+                                not_applicable=out_of_scope)
     rows = resolver.rows
     candidates = []
     for entry in identity["candidates"]:
@@ -234,17 +268,33 @@ def candidate_block(source, result, *, candidate_rows=(), resolver=None,
             deduped[(item["role"], item["quote"])] = item
         roles = sorted(deduped.values(), key=lambda item: (INVOLVEMENT_ORDER.index(item["role"]),
                                                            item["quote"]))
+        if not roles:
+            # A verified registered account with no textual mention: the link is the only
+            # evidence, and it proves an account, never personal authorship.
+            for reference in entry.get("references") or []:
+                if reference.get("source") == "CHANNEL":
+                    roles.append(_role(MENTIONED, reference.get("mention") or "",
+                                       "verified registered account evidence link; the person "
+                                       "is not named in the post text"))
+                    break
         relationships = list(entry.get("relationships") or [])
         for item in roles:
             if item["role"] == MENTIONED:
                 continue
             relationships.append({"type": item["role"], "status": "DERIVED_FROM_C4_EVIDENCE"})
+        matches = [{"mention": ref.get("mention"), "method": ref.get("method"),
+                    "source": ref.get("source"), "quote": ref.get("quote")}
+                   for ref in entry.get("references") or []]
         candidates.append({
             "candidate_id": entry.get("candidate_id"),
             "canonical_name": entry.get("canonical_name"),
             "identity_status": entry.get("identity_status"),
             "possible_candidate_ids": entry.get("possible_candidate_ids") or [],
             "registry_region": _region(rows.get(entry.get("candidate_id"))),
+            "provenance": PROVENANCE,
+            "matches": matches,
+            "matching_methods": sorted({row["method"] for row in matches if row["method"]}),
+            "identity_evidence": _excerpts(*[row["quote"] for row in matches]),
             "mentions": [ref.get("mention") for ref in entry.get("references") or []
                          if ref.get("mention")],
             "roles": roles,
@@ -257,9 +307,14 @@ def candidate_block(source, result, *, candidate_rows=(), resolver=None,
         "version": INVOLVEMENT_VERSION,
         "input_stream": stream,
         "status": identity["status"],
+        "status_basis": _status_basis(identity["status"], len(rows)),
+        "registry_row_count": len(rows),
+        "registry_provenance": PROVENANCE if rows else "NO_REGISTRY_SNAPSHOT",
         "candidates": candidates,
         "canonical_candidate_ids": identity["canonical_candidate_ids"],
         "candidate_count": len(candidates),
+        "mentions": _excerpts(*[mention for row in candidates
+                                for mention in row["mentions"]]),
         "ambiguous": identity["status"] in ("AMBIGUOUS", "MIXED"),
         "requires_identity_review": bool(identity["requires_identity_review"]),
         "rejected_reference_count": identity["rejected_reference_count"],
@@ -280,9 +335,20 @@ def validate_candidate_block(block):
         raise ValueError("Candidate list required")
     if block.get("candidate_count") != len(block["candidates"]):
         raise ValueError("Candidate count does not match the list")
+    if not isinstance(block.get("registry_row_count"), int):
+        raise ValueError("The registry snapshot size must be recorded")
+    if not block.get("status_basis"):
+        raise ValueError("A candidate status needs its basis")
     for row in block["candidates"]:
         if not row.get("roles"):
             raise ValueError("A candidate without involvement evidence cannot be recorded")
+        if not row.get("matches"):
+            raise ValueError("A candidate without a matching record cannot be recorded")
+        for match in row["matches"]:
+            if not match.get("mention"):
+                raise ValueError("A match needs the observed mention")
+            if not match.get("method") or not match.get("source"):
+                raise ValueError("A match needs its method and provenance")
         if not any(role.get("role") == MENTIONED for role in row["roles"]):
             raise ValueError("Every identified candidate needs a MENTIONED role")
         for role in row["roles"]:

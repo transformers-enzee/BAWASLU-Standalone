@@ -162,10 +162,7 @@ async def chat(body: contract.Request, request: Request, ctx=Depends(auth)):
             _, scope, t = pending[token]
             if (
                 scope != store.scope(g)
-                or t["question"] != body.question
-                or t["source"] != body.source
-                or t["versions"] != list(map(str, body.versions))
-                or t["mode"] != body.mode
+                or t.get("request_fingerprint") != body.fingerprint()
             ):
                 raise HTTPException(409, "Retry the original turn")
             await run_in_threadpool(current, db, user, g, t)
@@ -196,6 +193,7 @@ async def chat(body: contract.Request, request: Request, ctx=Depends(auth)):
                 raise HTTPException(499, "Cancelled")
             await asyncio.wait([task], timeout=0.2)
         turn = await task
+        turn["request_fingerprint"] = body.fingerprint()
         turn["attachments"] = files
         if not turn.get("sources"):
             turn["attachments"] = []

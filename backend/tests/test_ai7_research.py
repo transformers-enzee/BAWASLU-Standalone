@@ -311,3 +311,22 @@ def test_long_reference_chain_stops_at_three():
     assert engine.context(prior, req("Why?"), "follow") == prior[-3:]
     prior[-1]["reference"] = None
     assert engine.context(prior, req("Why?"), "follow") == prior[-1:]
+
+
+def test_reuse_and_language_change_with_no_new_topic():
+    history = [dict(mode="research", id="prior", sources=[dict(id="R1")])]
+    for q in CASES["LANG-03"]["turns"][1:]:
+        assert engine.intent(req(q), history) in {"follow", "transform"}
+    assert engine.intent(req("Summarize how volcanoes form."), history) == "research"
+    assert engine.intent(req("Why do volcanoes erupt?"), history) == "research"
+    assert engine.intent(req("What does ‘resilience’ mean?"), history) == "direct"
+    assert (
+        engine.intent(req("Translate 'selamat pagi' into English."), history)
+        == "direct"
+    )
+    assert (
+        engine.intent(
+            req("Describe the latest weather in Jakarta.", mode="operational"), history
+        )
+        == "research"
+    )

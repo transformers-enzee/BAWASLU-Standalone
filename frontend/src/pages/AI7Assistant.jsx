@@ -565,23 +565,52 @@ export default function AI7Assistant() {
       )
     ) {
       const available = turns.filter((x) => !x.unavailable && !x.unsaved);
-      const target =
-        reference ||
-        (/\b(earlier|original|first|sebelumnya)\b/i.test(question)
-          ? available[0]
-          : available.at(-1));
-      if (!target) {
-        notify("Select a saved answer first.");
-        return;
+      const formats = Array.from(
+        question.matchAll(/\b(pdf|word|docx|excel|xlsx)\b/gi),
+      );
+      const downloads = [];
+      let start = 0;
+      let target = reference || available.at(-1);
+      for (const match of formats) {
+        const clause = question.slice(start, match.index);
+        start = match.index + match[0].length;
+        if (/\b(latest|last|newest|terakhir|terbaru)\b/i.test(clause)) {
+          target = available.at(-1);
+        } else if (
+          /\b(earlier|previous|original|first|sebelumnya)\b/i.test(clause)
+        ) {
+          const latest = available.at(-1);
+          const parent = available.find((x) => x.id === latest?.reference);
+          target =
+            reference ||
+            (/\bfirst\b/i.test(clause)
+              ? !older && available[0]
+              : parent || (available.length === 2 && !older && available[0]));
+        }
+        if (!target) {
+          notify("Choose a saved version with Reply or its export buttons.");
+          return;
+        }
+        const token = match[1].toLowerCase();
+        const format = { word: "docx", excel: "xlsx" }[token] || token;
+        if (
+          !downloads.some(
+            (x) => x.target.id === target.id && x.format === format,
+          )
+        )
+          downloads.push({ target, format });
       }
-      const kind =
-        { word: "docx", excel: "xlsx" }[format[1].toLowerCase()] ||
-        format[1].toLowerCase();
+      lock.current = true;
+      setStage("Preparing downloads");
       try {
-        await downloadFile(target, kind, appendix);
+        for (const file of downloads)
+          await downloadFile(file.target, file.format, appendix);
         setQ("");
       } catch (e) {
         report(e);
+      } finally {
+        lock.current = false;
+        setStage("");
       }
       return;
     }

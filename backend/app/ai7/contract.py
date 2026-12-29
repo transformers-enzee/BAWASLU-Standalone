@@ -1,5 +1,6 @@
 """The same request and evidence contract drives every topic."""
 
+import hashlib
 import math
 import re
 from collections import defaultdict
@@ -20,6 +21,10 @@ class Request(BaseModel):
     public_query: str = Field(default="", max_length=450)
     action: Literal["ask", "simplify", "summarize", "translate", "plot"] = "ask"
     output: Literal["English", "Indonesian", "Malay", ""] = ""
+
+    def fingerprint(self):
+        # Bind the idempotency key to all normalized inputs, without storing a second copy.
+        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
 
     @model_validator(mode="after")
     def valid(self):

@@ -25,10 +25,25 @@ Extract visually useful comparable measures discussed in accepted blocks only. U
 
 def intent(req, history):
     q = req.question.lower()
+    refers_back = bool(
+        req.reference
+        or re.search(
+            r"\b(this|that|those|these|it|above|earlier|previous|same|the answer|last reply|ini|itu|tadi|sebelumnya|tersebut)\b",
+            q,
+        )
+    )
+    perspective_change = bool(history and history[-1].get("mode", req.mode) != req.mode)
     transform = req.action != "ask" or bool(
         history
+        and (
+            refers_back
+            or re.fullmatch(
+                r"(?:summari[sz]e|simplify|shorten|translate|rewrite|reformat|ringkas(?:kan)?|terjemahkan|ubah|revise)(?: (?:in|into|ke|dalam) [a-z ]+)?[.!? ]*",
+                q,
+            )
+        )
         and re.search(
-            r"^(?:summari[sz]e|simplify|shorten|translate|rewrite|reformat|ringkas|terjemahkan|ubah|revise|turn (?:this|that|it) into)\b",
+            r"^(?:summari[sz]e|simplify|shorten|translate|rewrite|reformat|ringkas(?:kan)?|terjemahkan|ubah|revise|turn (?:this|that|it) into)\b",
             q,
         )
     )
@@ -46,8 +61,10 @@ def intent(req, history):
         history
         and (
             req.reference
+            or perspective_change
+            or refers_back
             or re.search(
-                r"\b(why|that|this|those|them|mentioned|previous|option|earlier|above|remaining|tersebut|tadi|sebelumnya|itu|tahap|opsi|follow.up)\b",
+                r"\b(them|mentioned|options?|remaining|opsi|follow.up)\b",
                 q,
             )
             or re.fullmatch(
@@ -63,7 +80,14 @@ def intent(req, history):
         creative
         or bool(re.fullmatch(r"(hi|hello|thanks|thank you|halo|terima kasih)[.! ]*", q))
         or q.startswith(
-            ("translate ", "terjemahkan ", "what does '", "what does “", 'what does "')
+            (
+                "translate ",
+                "terjemahkan ",
+                "what does '",
+                "what does “",
+                "what does ‘",
+                'what does "',
+            )
         )
         or bool(
             re.match(
@@ -96,7 +120,8 @@ def intent(req, history):
         follow
         and not fresh
         and not re.search(
-            r"\b(?:law|perbawaslu|pasal|sources|research|dasar hukum|verify)\b", q
+            r"\b(?:law|perbawaslu|pasal|sources|research (?:about|on)|dasar hukum|verify)\b",
+            q,
         )
     ):
         return "follow"

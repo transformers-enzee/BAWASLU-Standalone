@@ -187,12 +187,7 @@ def prepare(db, user, g, req):
     old = entry(db, uid, g, cid, req.id)
     if old:
         data = json.loads(old.data)
-        if (
-            data["question"] != req.question
-            or data["source"] != req.source
-            or data["mode"] != req.mode
-            or data["versions"] != list(map(str, req.versions))
-        ):
+        if data.get("request_fingerprint") != req.fingerprint():
             raise HTTPException(409, "Request ID already used")
         return validate(db, user, g, data), [], [], []
     versions = list(map(str, req.versions))

@@ -386,3 +386,39 @@ def test_timeout_does_not_save(mock, monkeypatch):
     assert not api.active
     with Session(db) as s:
         assert not s.query(storage.Entry).count()
+
+
+def test_switch_perspectives_without_restarting_research(mock):
+    c, calls, db = mock
+    with Session(db) as session:
+        session.query(AccessGrant).update(
+            {AccessGrant.access_role: "National Leadership"}
+        )
+        session.commit()
+    cid = uid()
+    questions = next(k["turns"] for k in PACK["cases"] if k["id"] == "MODE-01")
+    prev = None
+    for q, mode in zip(
+        questions, ["research", "management", "operational", "research"]
+    ):
+        t = ask(c, dict(id=uid(), chat_id=cid, question=q, mode=mode))["turn"]
+        if prev:
+            assert t["reference"] == prev["id"]
+            assert t["sources"] == prev["sources"]
+        assert t["mode"] == mode
+        prev = t
+    assert sum(s.startswith("discovery") for s, _ in calls) == 1
+
+
+def test_same_id_requires_same_request(mock):
+    c, calls, _ = mock
+    req = dict(id=uid(), chat_id=uid(), question="Explain the trend.")
+    turn = ask(c, req)["turn"]
+    for edit in [
+        dict(output="Malay"),
+        dict(public_query="other"),
+        dict(reference=uid()),
+    ]:
+        assert c.post(ROOT + "/chat", json=dict(req, **edit)).status_code == 409
+    assert ask(c, req)["turn"] == turn
+    assert sum(stage == "author" for stage, _ in calls) == 1

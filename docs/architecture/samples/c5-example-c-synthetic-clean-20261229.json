@@ -746,14 +746,28 @@
     ]
   },
   "violation_claims": {
-    "contract": "BAWASLU_C5_CLAIM_INTERPRETATION_20261229_1",
-    "version": "C5_CLAIM_INTERPRETATION_20261229_1",
+    "contract": "BAWASLU_C5_CLAIM_INTERPRETATION_20261229_2",
+    "version": "C5_CLAIM_INTERPRETATION_20261229_2",
     "status": "NONE",
     "possible_types": [],
+    "accepted_types": [],
+    "category_support": {},
+    "deduplication": {
+      "duplicate_codes": [],
+      "merged_claims": 0,
+      "rejected_claims": 0,
+      "rule": "a canonical code is accepted once; a later claim on it keeps its excerpt as supporting evidence or is rejected as a duplicate, and is never counted as a second independent violation"
+    },
     "needs_context_types": [],
     "none_types": [],
     "proposals": [],
     "rejected": [],
+    "v99": {
+      "proposed": 0,
+      "accepted": false,
+      "rejections": [],
+      "rule": "V99 Others is accepted only with a stated taxonomy gap naming the conduct and why it falls outside the named types"
+    },
     "counts": {
       "POSSIBLE": 0,
       "NEEDS_CONTEXT": 0,
@@ -1009,12 +1023,12 @@
   },
   "versions": {
     "unified": "C5_UNIFIED_ASSESSMENT_20261229_1",
-    "c5_contract": "C5_CONTRACT_20261229_2",
+    "c5_contract": "C5_CONTRACT_20261229_3",
     "c5_wire": "PHASE1_CONTEXT_20261229_C5",
-    "c5_prompt": "LAYER1_PROMPT_20261229_11",
-    "c5_adapter": "C5_TO_C4_ADAPTER_20261229_2",
+    "c5_prompt": "LAYER1_PROMPT_20261229_12",
+    "c5_adapter": "C5_TO_C4_ADAPTER_20261229_3",
     "actor_resolution": "C5_ACTOR_RESOLUTION_20261229_1",
-    "claim_interpretation": "C5_CLAIM_INTERPRETATION_20261229_1",
+    "claim_interpretation": "C5_CLAIM_INTERPRETATION_20261229_2",
     "c4_wire": "PHASE1_CONTEXT_20261225_C4",
     "c4_unified": "C4_UNIFIED_ASSESSMENT_20261229_2",
     "c4_context": "C4_GEO_CHECKS_20261228_3",

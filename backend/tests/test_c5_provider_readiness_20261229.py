@@ -75,7 +75,7 @@ def test_preflight_reports_the_load_is_c5():
     out = layer.preflight()
     assert out["problems"] == []
     assert out["loaded"]["contract"] == "PHASE1_CONTEXT_20261229_C5"
-    assert out["loaded"]["prompt_version"] == "LAYER1_PROMPT_20261229_11"
+    assert out["loaded"]["prompt_version"] == "LAYER1_PROMPT_20261229_12"
     assert out["loaded"]["supersedes"] == c4.WIRE_CONTRACT
 
 

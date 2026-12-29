@@ -29,12 +29,20 @@ The contract deliberately stops where the model's authority stops:
 * a person mentioned in a post is not thereby an alleged actor: the model states the
   relationship it read, and the backend downgrades an unsupported one.
 
+``C5_CONTRACT_20261229_3`` adds exactly one optional field to a type claim: ``taxonomy_gap``,
+the model's explanation of why the reported conduct falls outside the 24 named R03 types. It
+exists because ``V99`` Others may only be proposed with a stated taxonomy gap, and the version-2
+claim shape had nowhere to put one. The extension is additive and compatibility-protected: a
+version-2 claim (no ``taxonomy_gap``) still validates, and the claim interpreter refuses to
+accept ``V99`` from it, so an old answer can never produce a catch-all category. The C4 wire
+contract, the C4 prompt, the C4 schema and every frozen reference are unchanged.
+
 Versions:
 
     wire contract   PHASE1_CONTEXT_20261229_C5
-    contract        C5_CONTRACT_20261229_2
-    prompt          LAYER1_PROMPT_20261229_11
-    adapter C5->C4  C5_TO_C4_ADAPTER_20261229_2
+    contract        C5_CONTRACT_20261229_3
+    prompt          LAYER1_PROMPT_20261229_12
+    adapter C5->C4  C5_TO_C4_ADAPTER_20261229_3
     adapter C4->C5  C4_TO_C5_COMPATIBILITY_20261229_1
 
 The two adapters are explicit and one-way each. ``to_c4`` turns a C5 answer into the C4 answer
@@ -54,9 +62,9 @@ from .assessment_methodology_20261207 import VIOLATIONS
 from .assessment_phase1_contract_20261207 import _object as _obj
 
 CONTRACT = "PHASE1_CONTEXT_20261229_C5"
-CONTRACT_VERSION = "C5_CONTRACT_20261229_2"
-PROMPT_VERSION = "LAYER1_PROMPT_20261229_11"
-ADAPTER_VERSION = "C5_TO_C4_ADAPTER_20261229_2"
+CONTRACT_VERSION = "C5_CONTRACT_20261229_3"
+PROMPT_VERSION = "LAYER1_PROMPT_20261229_12"
+ADAPTER_VERSION = "C5_TO_C4_ADAPTER_20261229_3"
 C4_COMPATIBILITY_VERSION = "C4_TO_C5_COMPATIBILITY_20261229_1"
 SUPERSEDES = C4_WIRE_CONTRACT
 
@@ -93,6 +101,10 @@ CONFIDENCE_STATES = (HIGH, MEDIUM, LOW, NOT_APPLICABLE)
 
 ACTOR_KEYS = ("mention", "quote", "identity_hint", "relationship", "event_ref", "confidence")
 TYPE_CLAIM_KEYS = ("code", "claim_nature", "quote", "reported_act", "event_ref", "actors")
+# Version 3 adds the V99 taxonomy gap. A version-2 claim has no such field, which is why the
+# claim interpreter accepts both shapes and refuses V99 from the older one.
+TYPE_CLAIM_KEYS_V3 = TYPE_CLAIM_KEYS + ("taxonomy_gap",)
+TYPE_CLAIM_KEY_SETS = (frozenset(TYPE_CLAIM_KEYS_V3), frozenset(TYPE_CLAIM_KEYS))
 CONFIDENCE_KEYS = ("relevance", "geography", "screening", "actors")
 C5_ONLY_KEYS = ("actors", "type_claims", "confidence")
 
@@ -130,6 +142,8 @@ def additions():
                 "reported_act": "what the post reports was done; never a legal conclusion",
                 "event_ref": "the event the claim belongs to, or empty",
                 "actors": "the mentions from the actor block that this claim is about",
+                "taxonomy_gap": "V99 only: why the reported conduct falls outside every named "
+                                "type; empty for a named type",
             },
         },
         "confidence": {
@@ -150,7 +164,7 @@ def _blocks_schema():
     claim = _obj({"code": {"type": "string", "enum": list(VIOLATIONS)},
                   "claim_nature": {"type": "string", "enum": list(CLAIM_NATURES)},
                   "quote": text, "reported_act": text, "event_ref": text,
-                  "actors": {"type": "array", "items": text}})
+                  "actors": {"type": "array", "items": text}, "taxonomy_gap": text})
     confidence = _obj({key: {"type": "string", "enum": sorted(CONFIDENCE_STATES)}
                        for key in CONFIDENCE_KEYS})
     return {"actors": {"type": "array", "items": actor},
@@ -238,8 +252,8 @@ def validate_c5(parsed, source, diagnostics=None):
     checked_claims = []
     seen_codes = set()
     for row in claims:
-        if not isinstance(row, dict) or set(row) != set(TYPE_CLAIM_KEYS):
-            raise ValueError("a type claim needs exactly %s" % ", ".join(TYPE_CLAIM_KEYS))
+        if not isinstance(row, dict) or frozenset(row) not in TYPE_CLAIM_KEY_SETS:
+            raise ValueError("a type claim needs exactly %s" % ", ".join(TYPE_CLAIM_KEYS_V3))
         code = row["code"]
         if code not in VIOLATIONS:
             raise ValueError("type claim is not a registry identity: %r" % (code,))
@@ -274,7 +288,12 @@ def validate_c5(parsed, source, diagnostics=None):
                                "event_ref": _text(row["event_ref"],
                                                   "type_claims.%s.event_ref" % code, 300,
                                                   allow_empty=True),
-                               "actors": kept})
+                               "actors": kept,
+                               # Empty on a version-2 claim, which is how the claim
+                               # interpreter knows a V99 proposal states no taxonomy gap.
+                               "taxonomy_gap": _text(row.get("taxonomy_gap", ""),
+                                                     "type_claims.%s.taxonomy_gap" % code, 400,
+                                                     allow_empty=True)})
 
     confidence = parsed.get("confidence")
     if not isinstance(confidence, dict):
@@ -351,7 +370,8 @@ def identifiers():
 
 __all__ = ["CONTRACT", "CONTRACT_VERSION", "PROMPT_VERSION", "ADAPTER_VERSION",
            "C4_COMPATIBILITY_VERSION", "SUPERSEDES", "ACTOR_RELATIONSHIPS", "CLAIM_NATURES",
-           "CONFIDENCE_STATES", "ACTOR_KEYS", "TYPE_CLAIM_KEYS", "CONFIDENCE_KEYS",
+           "CONFIDENCE_STATES", "ACTOR_KEYS", "TYPE_CLAIM_KEYS", "TYPE_CLAIM_KEYS_V3",
+           "TYPE_CLAIM_KEY_SETS", "CONFIDENCE_KEYS",
            "C5_ONLY_KEYS", "MAX_ACTORS", "MAX_TYPE_CLAIMS", "additions", "wire_schema",
            "strict_wire_schema", "validate_c5", "to_c4", "from_c4", "unregistered_mentions",
            "identifiers"]

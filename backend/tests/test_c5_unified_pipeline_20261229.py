@@ -227,7 +227,7 @@ def test_every_record_carries_the_fifteen_sections():
     assert versions["c5_wire"] == c5c.CONTRACT
     assert versions["c5_prompt"] == c5c.PROMPT_VERSION
     assert versions["actor_resolution"] == "C5_ACTOR_RESOLUTION_20261229_1"
-    assert versions["claim_interpretation"] == "C5_CLAIM_INTERPRETATION_20261229_1"
+    assert versions["claim_interpretation"] == "C5_CLAIM_INTERPRETATION_20261229_2"
     assert versions["c4_wire"] == C4_WIRE
     assert versions["framework"] == "BAWASLU-AIA-FRAMEWORK-20261221"
 

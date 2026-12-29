@@ -30,9 +30,9 @@ ACTORS = {"actors": [
 
 
 def claim(code="V08", nature="ALLEGATION", quote="Budi Santoso diduga membagikan uang kepada warga",
-          act="membagikan uang kepada warga", actors_=()):
+          act="membagikan uang kepada warga", actors_=(), gap=""):
     return {"code": code, "claim_nature": nature, "quote": quote, "reported_act": act,
-            "event_ref": "", "actors": list(actors_)}
+            "event_ref": "", "actors": list(actors_), "taxonomy_gap": gap}
 
 
 def interpret(rows, **kwargs):
@@ -109,11 +109,19 @@ def test_a_vague_allegation_is_needs_context_and_not_v99():
     assert block["possible_types"] == []
 
 
-def test_v99_is_a_category_only_when_a_specific_act_is_reported():
-    block = interpret([claim(code="V99")])
+def test_v99_is_a_category_only_with_a_stated_taxonomy_gap():
+    gap = ("Petugas membagikan kartu undangan rapat desa kepada warga; itu di luar kategori R03 "
+           "yang ada.")
+    block = interpret([claim(code="V99", gap=gap)])
     row = proposal(block, "V99")
     assert row["status"] == "POSSIBLE"
     assert row["registry_status"] == "DRAFT_NOT_APPROVED"
+    assert row["taxonomy_gap"]["adequate"] is True
+    # Without a stated gap the catch-all is not a category.
+    without = interpret([claim(code="V99")])
+    assert proposal(without, "V99")["status"] == "NEEDS_CONTEXT"
+    assert without["possible_types"] == []
+    assert proposal(without, "V99")["support"]["failures"] == ["V99_TAXONOMY_GAP_MISSING"]
 
 
 def test_restricted_classification_stays_pending_without_authorization():

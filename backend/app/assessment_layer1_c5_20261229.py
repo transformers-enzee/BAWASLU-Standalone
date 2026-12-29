@@ -24,10 +24,10 @@ asks for the evaluation store, and it never touches the Human Review module.
 Versions a run records (read from the objects that own them):
 
     wire contract   PHASE1_CONTEXT_20261229_C5
-    contract        C5_CONTRACT_20261229_2
-    prompt          LAYER1_PROMPT_20261229_11
+    contract        C5_CONTRACT_20261229_3
+    prompt          LAYER1_PROMPT_20261229_12
     actor block     C5_ACTOR_RESOLUTION_20261229_1
-    claim block     C5_CLAIM_INTERPRETATION_20261229_1
+    claim block     C5_CLAIM_INTERPRETATION_20261229_2
     unified record  C5_UNIFIED_ASSESSMENT_20261229_1
 """
 import json
@@ -83,9 +83,13 @@ UNCLEAR (the claim cannot be characterised). "quote" must be copied verbatim fro
 must carry the claim. "reported_act" says what the post reports was done, in one short sentence
 drawn from the quote; a bare "dugaan pelanggaran" with no act is not a claim, so use UNCLEAR or
 omit it. "actors" lists the mentions from your actors block that the claim is about, or is
-empty. "event_ref" is the event the claim belongs to, or empty. A claim is a proposal for
-officer review, never a legal finding: do not decide that a violation occurred.
-At most eight claims, one per type."""
+empty. "event_ref" is the event the claim belongs to, or empty. "taxonomy_gap" is filled only for V99
+(Others): one sentence naming the conduct the post reports and why it falls outside every named
+type; leave it empty for a named type. V99 is never a fallback - do not use it because you are
+unsure, because the post is vague, or because no named type fits loosely. An allegation the post
+does not characterise, such as "dugaan pelanggaran", is UNCLEAR and gets no claim. A claim is a
+proposal for officer review, never a legal finding: do not decide that a violation occurred.
+At most eight claims, one per type; never propose the same type twice."""
 
 CONFIDENCE_NOTE = """CONFIDENCE
 Report "confidence" for relevance, geography, screening and actors as HIGH, MEDIUM, LOW or

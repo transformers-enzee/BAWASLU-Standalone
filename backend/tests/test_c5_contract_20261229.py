@@ -69,10 +69,10 @@ def c5_answer(**overrides):
 
 def test_the_contract_versions_are_named_and_supersede_c4():
     assert c5c.CONTRACT == "PHASE1_CONTEXT_20261229_C5"
-    assert c5c.CONTRACT_VERSION == "C5_CONTRACT_20261229_2"
-    assert c5c.PROMPT_VERSION == "LAYER1_PROMPT_20261229_11"
+    assert c5c.CONTRACT_VERSION == "C5_CONTRACT_20261229_3"
+    assert c5c.PROMPT_VERSION == "LAYER1_PROMPT_20261229_12"
     assert c5c.SUPERSEDES == c4.WIRE_CONTRACT == "PHASE1_CONTEXT_20261225_C4"
-    assert c5c.ADAPTER_VERSION == "C5_TO_C4_ADAPTER_20261229_2"
+    assert c5c.ADAPTER_VERSION == "C5_TO_C4_ADAPTER_20261229_3"
     assert c5c.C4_COMPATIBILITY_VERSION == "C4_TO_C5_COMPATIBILITY_20261229_1"
 
 
@@ -98,7 +98,8 @@ def test_the_schema_is_c4_plus_three_closed_blocks():
     assert set(actors["properties"]) == set(c5c.ACTOR_KEYS)
     assert actors["additionalProperties"] is False
     claims = schema["properties"]["type_claims"]["items"]
-    assert set(claims["properties"]) == set(c5c.TYPE_CLAIM_KEYS)
+    assert set(claims["properties"]) == set(c5c.TYPE_CLAIM_KEYS_V3)
+    assert set(c5c.TYPE_CLAIM_KEYS_V3) - set(c5c.TYPE_CLAIM_KEYS) == {"taxonomy_gap"}
     assert claims["properties"]["code"]["enum"] == list(VIOLATIONS)
     assert claims["properties"]["claim_nature"]["enum"] == list(c5c.CLAIM_NATURES)
     assert set(schema["properties"]["confidence"]["properties"]) == set(c5c.CONFIDENCE_KEYS)

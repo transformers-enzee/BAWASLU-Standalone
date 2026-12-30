@@ -253,7 +253,8 @@ async def main():
                 await ai71_trials(ask, report, save)
         elif args.profile == "decision":
             from scripts.ai7_trial_cases import decision_trials
-            await decision_trials(ask, report, save)
+
+            await decision_trials(ask, report, save, SessionLocal, owners)
         elif args.profile == "history":
             from scripts.ai7_trial_cases import history_samples
 

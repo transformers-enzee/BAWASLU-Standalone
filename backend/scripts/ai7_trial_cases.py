@@ -539,7 +539,7 @@ async def ai71_trials(ask, report, save):
         )
 
 
-async def decision_trials(ask, report, save):
+async def decision_trials(ask, report, save, session, owners):
     """Natural production questions, no hint about expected answers in the prompt."""
     first = "How many alleged violations did Bawaslu record for the 2024 simultaneous regional elections, and how were they divided between temuan and laporan? Show the figures in a table and chart, explain their registration status, and discuss what the data tells us about the effectiveness of Bawaslu’s supervision. Please use official sources and state the reporting cutoff."
     follow = "Can you show a chart comparing temuan and laporan, and explain what we can reasonably conclude from the difference between them?"
@@ -602,6 +602,77 @@ async def decision_trials(ask, report, save):
             "The service bulletin shows unassigned tickets. What should the supervisor do next? Give a practical recommendation with responsibility and a completion check.",
             actions=True,
         )
+    # Persist the user's earlier unsupported response, then challenge it.
+    import json
+    from app.ai7 import storage
+    from app.access import profile
+    from app.models import User
+
+    cid = str(uuid4())
+    key = str(uuid4())
+    seed = dict(
+        id=key,
+        chat_id=cid,
+        mode="research",
+        language="English",
+        attachments=[],
+        versions=[],
+        source="web",
+        question=first,
+        blocks=[
+            dict(
+                text="Many laporan are filtered out, showing a robust but selective supervision process.",
+                refs=["QAOLD"],
+            )
+        ],
+        sources=[
+            dict(
+                id="QAOLD",
+                title="Earlier bulletin snapshot",
+                group="web",
+                url="https://example.org/archive/regional",
+                excerpt=excerpt,
+            )
+        ],
+        trail=[],
+        series=[],
+        reference=None,
+        coverage="complete",
+        verification="reviewed",
+    )
+    with session() as db:
+        grant = profile(db, db.get(User, owners[0]))
+        db.add(
+            storage.Entry(
+                owner=owners[0],
+                chat=cid,
+                id=key,
+                scope=storage.scope(grant),
+                kind="turn",
+                title="Earlier unsupported interpretation",
+                created="2025-02-01T00:00:00Z",
+                data=json.dumps(seed),
+            )
+        )
+        db.commit()
+    with archive({"regional": excerpt}, False):
+        await inspect(
+            cid,
+            "72-challenge",
+            "How do you know that many of the unregistered cases were laporan, and what evidence supports calling the supervision process robust?",
+        )
+        row = report["results"][-1]
+        text = " ".join(b["text"] for b in row.get("answer", []))
+        if not re.search(
+            r"cannot|unsupported|not (?:establish|supported|justify|provide)|no evidence|unjustified|does not|do not",
+            text,
+            re.I,
+        ):
+            row.setdefault("issues", []).append(
+                "missing correction of unsupported inference"
+            )
+            row["eligible"] = False
+        save()
     # Real discovery and real page reads, including natural source selection.
     cid = str(uuid4())
     await inspect(cid, "72-web", first, chart=True)

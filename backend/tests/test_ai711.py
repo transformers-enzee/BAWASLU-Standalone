@@ -234,3 +234,65 @@ def test_compose_recovers_chart_when_reviewer_only_extracts_pending():
     out = asyncio.run(engine.compose(Provider(), packet()))
     assert out["coverage"] == "complete"
     assert [p["value"] for p in out["series"][0]["points"]] == [1254, 5727]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Based on these findings, what should Bawaslu officers do next?",
+        "Draft a practical checklist for officer review based on these findings.",
+        "What next steps do you recommend?",
+        "Berdasarkan temuan ini, apa tindak lanjut yang disarankan?",
+        "Apakah cadangan tindakan seterusnya?",
+    ],
+)
+def test_natural_guidance_requests_activate_support(question):
+    assert support.requested(question)
+
+
+def test_provider_schema_allows_and_requires_the_proposed_action_fields(monkeypatch):
+    import json
+    import httpx
+    from app.ai7.research import Provider
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    monkeypatch.setenv("OPENAI_AI7_MODEL", "gpt-4.1-mini")
+
+    def handle(request):
+        body = json.loads(request.content)
+        schema = body["text"]["format"]["schema"]
+        assert "actions" in schema["required"]
+        item = schema["properties"]["actions"]["items"]
+        assert set(item["required"]) == set(action())
+        assert item["properties"]["refs"]["items"]["enum"] == ["W"]
+        return httpx.Response(
+            200,
+            json=dict(
+                status="completed",
+                usage={},
+                output=[
+                    dict(
+                        type="message",
+                        content=[
+                            dict(
+                                type="output_text",
+                                text=json.dumps(
+                                    dict(title="Action", blocks=[], actions=[action()])
+                                ),
+                            )
+                        ],
+                    )
+                ],
+            ),
+        )
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            provider = Provider(client, {"timings": {}})
+            return await provider.call(
+                "author", "Return JSON", dict(packet(), decision_policy=support.POLICY)
+            )
+
+    result = asyncio.run(run())
+    rendered, errors = support.materialize(result, "English", {"W"})
+    assert not errors and len(rendered["blocks"]) == 1

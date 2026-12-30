@@ -380,6 +380,24 @@ def cited_format(packet):
         dict(text=dict(type="string"), refs=dict(type="array", items=citation))
     )
     fields = dict(title=dict(type="string"), blocks=dict(type="array", items=paragraph))
+    if packet.get("decision_policy"):
+        action = obj(
+            {
+                k: dict(type="string")
+                for k in (
+                    "finding",
+                    "action",
+                    "rationale",
+                    "owner",
+                    "prerequisite",
+                    "completion",
+                    "authority",
+                )
+            }
+        )
+        action["properties"]["refs"] = dict(type="array", items=citation, minItems=1)
+        action["required"].append("refs")
+        fields["actions"] = dict(type="array", items=action, minItems=1, maxItems=3)
     if packet.get("timing_clauses") or packet.get("decision_articles"):
         if packet.get("decision_articles"):
             count = len(packet["decision_articles"])

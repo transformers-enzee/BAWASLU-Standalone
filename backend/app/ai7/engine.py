@@ -165,6 +165,8 @@ def intent(req, history):
 def budget(req, task):
     if support.requested(req.question):
         return 40
+    if task == "follow" and quant.STATISTICS.search(req.question):
+        return 25
     if task == "calculate":
         return 25 if len(req.question) > 180 else 15
     if task in ("transform", "plot", "direct", "follow"):
@@ -438,7 +440,9 @@ async def compose(provider, packet):
                 )
                 issues.extend(defects)
                 issues.extend(proposal_errors)
-                if packet.get("decision_policy") and not raw.get("actions"):
+                if packet.get("decision_policy") and (
+                    not isinstance(raw.get("actions"), list) or not raw["actions"]
+                ):
                     issues.append(
                         "Return evidence-linked actions using all required fields."
                     )

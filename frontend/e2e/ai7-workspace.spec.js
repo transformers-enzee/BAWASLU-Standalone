@@ -305,3 +305,47 @@ for (const mode of ["grouped", "scatter", "stacked", "incompatible"]) {
     await expect(page.getByText("Office results")).toBeVisible();
   });
 }
+
+for (const width of [390, 1366]) {
+  test('officer guidance preserves selected evidence and waits for send at ' + width, async ({page}) => {
+    await page.setViewportSize({width,height:1050});
+    const requests=[];
+    const turn={id:'f97a6c47-1ca5-4e0a-8f82-f99a5bef4db3',chat_id:'4232abbd-3b16-44bd-b08a-3b28128ee630',title:'Pilkada intake',question:'Compare intake',mode:'research',source:'documents',versions:['7ab0d210-ab08-4f10-81c2-ced76dc33adc'],language:'English',coverage:'complete',verification:'reviewed',blocks:[{text:'There were 1,254 temuan and 5,727 laporan. A registration difference remains unexplained.',refs:['S']}],sources:[{id:'S',title:'Selected bulletin',group:'documents',excerpt:'1.254 temuan dan 5.727 laporan.'}],series:[{kind:'bar',metric:'Intake by origin',unit:'cases',population:'Pilkada',period:'Source snapshot',points:[{label:'Temuan',value:1254,source:'S'},{label:'Laporan',value:5727,source:'S'}]}],show_visual:true,trail:[]};
+    await page.route('**/api/ai-7/**',async route=>{
+      const path=new URL(route.request().url()).pathname.slice('/api/ai-7'.length);
+      if(path==='/readiness')return route.fulfill({json:{configured:true,management:true,radar:true}});
+      if(path==='/history')return route.fulfill({json:[turn]});
+      if(path==='/chat'){
+        const req=route.request().postDataJSON();requests.push(req);
+        return route.fulfill({json:{turn:{...turn,...req,id:'b7858733-8e47-4dd6-87b1-a8b8d75e7160',blocks:[{text:'**Proposed next action**\nPrepare a reconciliation worksheet.\n\n**Suggested role**\nReporting officer for review.\n\n**Verify first**\nConfirm the same cutoff and counting rules.\n\n**Completion evidence**\nReconciled records or documented unresolved differences.\n\n**Authority and deadlines**\nVerify before any official step.',refs:['S']}]},saved:true}});
+      }
+      return route.fulfill({json:{turns:[turn],files:[]}});
+    });
+    await page.route('**/api/dania-knowledge/documents', route=>route.fulfill({json:[]}));
+    await page.goto('/e2e/ai7-fixture.html');
+    if(width<1100)await page.getByLabel('Chat history').click();
+    await page.getByTitle('Pilkada intake').click();
+    await expect(page.locator('.recharts-bar')).toBeVisible();
+    await page.getByText('Data & sources',{exact:true}).click();
+    const row=page.locator('.a7data tr').first();
+    await expect(row).toContainText('Temuan');await expect(row).toContainText('1,254');
+    const sizes=await row.evaluate(el=>[...el.cells].map(c=>[c.scrollWidth,c.clientWidth]));
+    expect(sizes[1][0]).toBe(sizes[1][1]);
+    await page.getByRole('button',{name:'Next steps',exact:true}).click();
+    const composer=page.getByLabel('Message AI-7');
+    await expect(composer).toHaveValue(/what should Bawaslu officers do next/);
+    expect(requests).toHaveLength(0);
+    await composer.fill('');
+    await page.getByRole('button',{name:'Draft checklist',exact:true}).click();
+    await expect(composer).toHaveValue(/Draft a practical checklist/);
+    expect(requests).toHaveLength(0);
+    await composer.press('Enter');
+    await expect(page.locator('.a7body').last()).toContainText('Prepare a reconciliation worksheet.');
+    expect(requests).toHaveLength(1);
+    expect(requests[0].reference).toBe(turn.id);
+    expect(requests[0].source).toBe('documents');
+    expect(requests[0].versions).toEqual(turn.versions);
+    await page.screenshot({path:'ai7-test-results/decision-'+width+'.png',fullPage:true});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  });
+}

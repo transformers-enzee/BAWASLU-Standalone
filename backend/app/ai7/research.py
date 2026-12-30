@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from itertools import zip_longest
 import httpx
 from app.unified_ai.web import safe_url
-from . import reader
+from . import reader, quantitative
 
 
 class ProviderError(Exception):
@@ -154,7 +154,12 @@ async def discover(provider, query, round_index):
             async with asyncio.timeout(5):
                 plan = await provider.call(
                     "scope",
-                    PLAN,
+                    PLAN
+                    + (
+                        " Distinguish included and excluded events. Seek original independent reporting for the requested event only, using exact local event names, status definitions and cutoffs. An excluded event is not a search subject."
+                        if quantitative.STATISTICS.search(query)
+                        else ""
+                    ),
                     dict(question=query, today=str(date.today())),
                     limit=330,
                 )

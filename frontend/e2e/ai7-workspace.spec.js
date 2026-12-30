@@ -30,6 +30,10 @@ for (const width of [390, 1366]) {
                 text: "Reports fell by **50%** from January to March.",
                 refs: ["W1"],
               },
+              {
+                text: "| Month | Reports |\n|---|---:|\n| January | 120 |\n| February | 90 |\n| March | 60 |",
+                refs: ["W1", "W1"],
+              },
             ],
             sources: [
               {
@@ -87,6 +91,14 @@ for (const width of [390, 1366]) {
       await q.press("Enter");
       await expect(page.getByText("50%", { exact: true })).toBeVisible();
       await expect(page.locator(".recharts-line-curve")).toBeVisible();
+      await expect(page.locator(".a7body table tbody tr")).toHaveCount(3);
+      await expect(page.locator(".a7body table th").last()).toHaveText(
+        "Reports",
+      );
+      await expect(page.locator(".a7body a.a7cite")).toHaveCount(2);
+      await expect(page.locator(".a7body a.a7cite").last()).toContainText(
+        "[1]",
+      );
       await page.getByRole("button", { name: "Copy", exact: true }).click();
       expect(
         await page.evaluate(() => navigator.clipboard.readText()),

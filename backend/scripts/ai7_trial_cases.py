@@ -442,3 +442,89 @@ def public_findings(rec, case, index):
         ) and not re.search(r"\b(?:14|fourteen|empat belas)\b", body):
             issues.append("missing conditional deadline")
     return issues
+
+
+async def ai71_trials(ask, report, save):
+    """Live author and review calls with controlled event scopes and arithmetic."""
+
+    async def check(chat, case, question, lang, required, local=False):
+        await ask(case, question, chat, 0, group="ai7.1", export=True)
+        row = report["results"][-1]
+        text = " ".join(b["text"] for b in row.get("answer", [])).lower()
+        numeric = re.sub(r"(?<=\d)[,.](?=\d{3}\b)", "", text)
+        errors = [p for p in required if not re.search(p, numeric)]
+        if row.get("language") != lang:
+            errors.append("language")
+        if local:
+            if row.get("trail") or row.get("trace", {}).get("calls", 0) > 2:
+                errors.append("external research or excessive calls")
+            if not row.get("series") or not row.get("show_visual"):
+                errors.append("missing calculation visual")
+        if errors:
+            row.update(issues=errors, eligible=False)
+        save()
+
+    chat = str(uuid4())
+    await check(
+        chat,
+        "71-MY",
+        "Use only the original hypothetical example involving 100 Temuan, 80 Laporan, and a case completion rate of 70%. Recalculate in Bahasa Melayu (Malaysia). Present a table. Distinguish facts from assumptions.",
+        "Malay",
+        [r"\b126\b", r"\b54\b", r"\|", r"tidak|andaian|belum"],
+        True,
+    )
+    await check(
+        chat,
+        "71-EN",
+        "How did you determine that exactly 70 Temuan and 56 Laporan were completed? I only provided an overall case completion rate of 70%. Reassess your previous calculations and demonstrate three possible hypothetical distributions in a table. Explain their implications.",
+        "English",
+        [
+            r"\b126\b",
+            r"\b54\b",
+            r"\|",
+            r"unknown|assum|cannot|not (?:possible|determined|uniquely)",
+        ],
+        True,
+    )
+    await check(
+        str(uuid4()),
+        "71-transfer",
+        "Given 40 hardware and 60 software tickets with a 75% overall closure rate, calculate the closed and open counts. Is there a unique split?",
+        "English",
+        [
+            r"\b75\b",
+            r"\b25\b",
+            r"unknown|cannot|no unique|not (?:a |be |necessarily )?unique|not determined",
+        ],
+        True,
+    )
+    with archive(
+        {
+            "general": "In the regional election (Pilkada) the 8 December cutoff refers to local progress. Separate comparison, general election Pemilu 2024, cutoff unspecified. 1.134 temuan dan 3.411 laporan. 2.085 kasus diregister, sedangkan 1.740 kasus tidak diregister. No explanation was given for the registration difference.",
+            "regional": "Pilkada (Pemilihan Serentak 2024), as of 31 January 2025. 1.254 temuan dan 5.727 laporan. Sebanyak 3.727 kasus diregistrasi, 3.187 tidak diregistrasi, dan 22 kasus masih dalam proses registrasi. Registration does not establish case resolution.",
+        },
+        False,
+    ):
+        cid = str(uuid4())
+        await check(
+            cid,
+            "71-scope",
+            "Using the two election bulletins, show general election Pemilu 2024 findings and reports only. Calculate the total, the sum of registration statuses and the unexplained difference, and say whether the cutoff is known. Distinguish Pilkada and do not combine events.",
+            "English",
+            [
+                "4545",
+                "3825",
+                "720",
+                r"unknown|unspecified|not (?:specified|given|available|stated|provided|known)|no (?:specific |exact )?cutoff|unclear",
+            ],
+        )
+        await check(
+            cid,
+            "71-audit",
+            "Audit your previous answer. Reopen the original cited sources. Recalculate the gap between intake and listed registration statuses. Can we establish how many were resolved?",
+            "English",
+            [
+                "720",
+                r"cannot|unknown|not (?:known|possible|provided|specified|established|enough|determined)|insufficient|no (?:data|information)",
+            ],
+        )

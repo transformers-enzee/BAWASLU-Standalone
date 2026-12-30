@@ -157,6 +157,7 @@ async def chat(body: contract.Request, request: Request, ctx=Depends(auth)):
     purge()
     active[key] = "preparing"
     task = None
+    diagnostics = {}
     try:
         if token in pending:
             _, scope, t = pending[token]
@@ -186,7 +187,9 @@ async def chat(body: contract.Request, request: Request, ctx=Depends(auth)):
             active[key] = value
 
         task = asyncio.create_task(
-            engine.run(body, history, private, profile_context(g), started, stage)
+            engine.run(
+                body, history, private, profile_context(g), started, stage, diagnostics
+            )
         )
         while not task.done():
             if await request.is_disconnected():
@@ -223,14 +226,54 @@ async def chat(body: contract.Request, request: Request, ctx=Depends(auth)):
     except (engine.ProviderError, TimeoutError) as err:
         lang = body.output or contract.language(body.question)
         reason = "timeout" if isinstance(err, TimeoutError) else str(err)
+        trace = diagnostics.get("trace", {})
+        summary = {
+            k: trace[k]
+            for k in (
+                "task",
+                "version",
+                "context_turns",
+                "model",
+                "answer_model",
+                "calls",
+                "rejections",
+                "supplied",
+                "discovered",
+                "reviews",
+                "timings",
+            )
+            if k in trace
+        }
         log.warning(
-            "AI7 request=%s failure=%s elapsed_ms=%d",
+            "AI7 request=%s failure=%s elapsed_ms=%d diagnostics=%s",
             body.id,
             reason,
             1000 * (time.monotonic() - started),
+            json.dumps(summary),
         )
         detail = engine.fail(lang)
-        if reason == "NO_CREDENTIALS":
+        if reason == "REVIEW_INCOMPLETE":
+            detail = contract.message(
+                lang,
+                "The answer failed validation. Please retry or narrow the question.",
+                "Jawaban gagal divalidasi. Coba lagi atau persempit pertanyaan.",
+                "Jawapan gagal disahkan. Cuba lagi atau kecilkan skop soalan.",
+            )
+        elif reason.startswith("PROVIDER_") or reason == "INCOMPLETE":
+            detail = contract.message(
+                lang,
+                "The model could not finish the request. Please retry.",
+                "Model gagal menyelesaikan permintaan. Coba lagi.",
+                "Model gagal melengkapkan permintaan. Cuba lagi.",
+            )
+        elif reason == "DISCOVERY_FAILED":
+            detail = contract.message(
+                lang,
+                "Web search failed. Please retry.",
+                "Pencarian web gagal. Coba lagi.",
+                "Carian web gagal. Cuba lagi.",
+            )
+        elif reason == "NO_CREDENTIALS":
             detail = contract.message(
                 lang,
                 "Model is not configured.",
@@ -244,7 +287,9 @@ async def chat(body: contract.Request, request: Request, ctx=Depends(auth)):
                 "Waktu habis. Coba pertanyaan yang lebih spesifik.",
                 "Masa tamat. Cuba soalan yang lebih khusus.",
             )
-        raise HTTPException(504 if reason == "timeout" else 503, detail) from None
+        raise HTTPException(
+            504 if reason == "timeout" else 503, f"{detail} (ID {body.id.hex[:8]})"
+        ) from None
     finally:
         if task and not task.done():
             task.cancel()

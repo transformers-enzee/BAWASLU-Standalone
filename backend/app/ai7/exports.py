@@ -13,10 +13,50 @@ TYPES = {
 }
 
 
+def grid(rows, i):
+    """Recognize rectangular pipe tables without dropping ambiguous content."""
+
+    def cells(row):
+        return [
+            v.strip().replace(r"\|", "|") for v in re.split(r"(?<!\\)\|", row[1:-1])
+        ]
+
+    if i + 2 >= len(rows) or not all(
+        r.startswith("|") and r.endswith("|") for r in rows[i : i + 3]
+    ):
+        return None
+    head, rule = map(cells, rows[i : i + 2])
+    if (
+        not 2 <= len(head) <= 16
+        or len(head) != len(rule)
+        or not all(re.fullmatch(r":?-+:?", x) for x in rule)
+    ):
+        return None
+    data = [head]
+    for line in rows[i + 2 :]:
+        if not line.startswith("|") or not line.endswith("|"):
+            break
+        values = cells(line)
+        if len(values) != len(head):
+            return None
+        data.append(values)
+    return data
+
+
 def lines(t, trail):
     for b in t["blocks"]:
         rows = [s.strip() for s in b["text"].splitlines() if s.strip()]
+        skip = 0
+        heading = None
         for i, row in enumerate(rows):
+            if i < skip:
+                continue
+            data = grid(rows, i)
+            if data:
+                skip = i + len(data) + 1
+                heading = None
+                yield 0, data, b["refs"] if skip == len(rows) else []
+                continue
             heading = re.match(r"^(#{1,4})\s+(.+)", row)
             yield (
                 (len(heading[1]), heading[2], [])
@@ -95,7 +135,14 @@ def create(t, kind, trail):
 
         add(sheet, [title, heads[2]])
         for _, line, refs in rows:
-            add(sheet, [line, " • ".join(sources[r]["title"] for r in refs)])
+            names = " • ".join(sources[r]["title"] for r in refs)
+            if isinstance(line, list):
+                tab = wb.create_sheet("Table " + str(len(wb.worksheets)))
+                add(sheet, [tab.title, names])
+                for row in line:
+                    add(tab, row)
+            else:
+                add(sheet, [line, names])
         for i, (label, points) in enumerate(tables(t), 1):
             tab = wb.create_sheet("Data " + str(i))
             add(tab, [label, heads[1], heads[2]])
@@ -103,7 +150,9 @@ def create(t, kind, trail):
                 src = sources[point["source"]]
                 add(tab, [point["label"], point["value"], src["title"]])
                 if point.get("bound"):
-                    tab.cell(tab.max_row, 2).number_format = f'"{point["bound"]} "General'
+                    tab.cell(
+                        tab.max_row, 2
+                    ).number_format = f'"{point["bound"]} "General'
                 if src.get("url"):
                     tab.cell(tab.max_row, 3).hyperlink = src["url"]
         refs = wb.create_sheet(heads[2])
@@ -130,6 +179,15 @@ def create(t, kind, trail):
         doc = Document()
         doc.add_heading(title, 0)
         for level, line, refs in rows:
+            if isinstance(line, list):
+                tbl = doc.add_table(rows=0, cols=len(line[0]))
+                tbl.style = "Table Grid"
+                for row in line:
+                    for cell, value in zip(tbl.add_row().cells, row):
+                        cell.text = value.replace("**", "")
+                if not refs:
+                    continue
+                line = ""
             p = doc.add_heading(level=level) if level else doc.add_paragraph()
             _docx_cited(p, line + "".join(f" [[{r}]]" for r in refs), sources)
         for label, points in tables(t):
@@ -175,9 +233,33 @@ def create(t, kind, trail):
                 text += ' <font color="#176B70" size="9">' + name + "</font>"
             return Paragraph(text, style)
 
-        story = [para(title, level=1)] + [
-            para(line, refs, level) for level, line, refs in rows
-        ]
+        story = [para(title, level=1)]
+        for level, line, refs in rows:
+            if isinstance(line, list):
+                # Split wide tables horizontally, retaining the row key on each panel.
+                for start in range(1, len(line[0]), 4):
+                    panel = [
+                        [para(v) for v in [row[0], *row[start : start + 4]]]
+                        for row in line
+                    ]
+                    story.append(
+                        Table(
+                            panel,
+                            colWidths=[460 / len(panel[0])] * len(panel[0]),
+                            repeatRows=1,
+                            splitInRow=1,
+                            style=TableStyle(
+                                [
+                                    ("BACKGROUND", (0, 0), (-1, 0), "#D5EFEC"),
+                                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                ]
+                            ),
+                        )
+                    )
+                if not refs:
+                    continue
+                line = ""
+            story.append(para(line, refs, level))
         for label, points in tables(t):
             story.append(para(label, level=2))
             cells = [[para(h) for h in heads]] + [

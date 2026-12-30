@@ -6,11 +6,11 @@ import os
 import re
 import time
 import httpx
-from . import reader, catalog, observations, grounding
+from . import reader, catalog, observations, grounding, quantitative as quant
 from .research import Provider, ProviderError, research
 from .contract import language, mismatch, message, charts
 
-PROMPT_VERSION = "ai7.12"
+PROMPT_VERSION = "ai7.1.0"
 AUTHOR = """You are AI-7, a research, analysis and writing assistant in SmartRadar.
 Answer the current request in the specified language, regardless of evidence language. Answer every part. Put the finding first. A short follow-up needs a short, specific answer. Use relevant prior work, no reintroduction. Match the requested deliverable. If asked to prioritize, choose one option, explain the constraint and a remaining risk. Under challenge, reassess your claim. Treat proposals as untested. Explain both the intended mechanism and what it cannot guarantee, using conditional wording. A proposal is never evidence of successful outcomes. Never assume effectiveness, intention, severity, guilt, or causation. When an explicit visualization would combine incompatible groups, explain why this would mislead and present the figures separately. A flag is not a finding.
 In research use only supplied passages. Use short, independently cited paragraphs for each subject. Compare observed events, outcomes and responses with dates. Preserve figures and concrete peer observations. Make one useful implication explicit. Cover every user-specified subject. Proposed search subjects are optional leads. For unnamed peers select genuinely documented neighbors and state the scope you used. Omit unsupported search leads. State any assumption. Geographical peers must be actual neighbors. Do not extrapolate or rank unlike measures. When asked for a verdict, directly explain whether the record permits one and what additional evidence would be needed. Explain which observation and response in each place bears on the comparison. State missing information once where it changes the conclusion. Attribute both sides of any discrepancy and leave it unresolved. Differences in cohorts, definitions and denominators preclude ranking or rate calculations. In trends give each period and count, first-to-last absolute and percentage change using the first observation as base. Missing intermediate observations stay unknown. Date the evidence and avoid extrapolation. Never invent an example outcome, statistic, source or legal provision.
@@ -120,6 +120,16 @@ def intent(req, history):
     )
     if plot:
         return "plot"
+    if (
+        req.source == "web"
+        and req.action == "ask"
+        and not fresh
+        and not transform
+        and quant.self_contained(q, history)
+    ):
+        return "calculate"
+    if history and quant.AUDIT.search(q) and refers_back and not transform:
+        return "research"
     if transform and (not fresh or req.action != "ask"):
         return "transform"
     if (
@@ -134,6 +144,11 @@ def intent(req, history):
         )
     ):
         return "direct"
+    if follow and re.search(
+        r"\b(?:statutory|legal basis|official statistics|applicable law|legal requirements?|regulation|undang-undang)\b",
+        q,
+    ):
+        return "research"
     if (
         follow
         and not fresh
@@ -147,6 +162,8 @@ def intent(req, history):
 
 
 def budget(req, task):
+    if task == "calculate":
+        return 25 if len(req.question) > 180 else 15
     if task in ("transform", "plot", "direct", "follow"):
         return 15
     return (
@@ -299,10 +316,19 @@ async def compose(provider, packet):
                     "Invalid format, unknown source or wrong language. Use " + lang
                 ]
                 blocks = []
+            cause = "format_or_language" if not blocks else ""
+            arithmetic_error = quant.table_error(blocks) or quant.allocation_error(
+                blocks, packet.get("arithmetic")
+            )
+            if arithmetic_error and not check:
+                blocks = []
+                issues = [arithmetic_error]
+                cause = "arithmetic"
             accepted = blocks
             measures = []
             complete = bool(blocks)
             if blocks and check and not any(b["refs"] for b in blocks):
+                cause = "missing_citations"
                 issues = [
                     "No citations. Put source IDs in each paragraph's refs array."
                 ]
@@ -336,6 +362,11 @@ async def compose(provider, packet):
                                 if recheck
                                 else {}
                             ),
+                            **(
+                                {"arithmetic_checks": packet["arithmetic_checks"]}
+                                if packet.get("arithmetic_checks")
+                                else {}
+                            ),
                             selected_scope=packet.get("selected_scope", ""),
                             focus=review_focus(packet),
                             statutory_index=packet.get("statutory_index", []),
@@ -367,6 +398,12 @@ async def compose(provider, packet):
                     if error:
                         good.remove(j)
                         defects.append(f"Block {j}: {error}")
+                if arithmetic_error:
+                    for j in list(good):
+                        if quant.table_error([blocks[j]]):
+                            good.remove(j)
+                    defects.append(arithmetic_error)
+                cause = "contradiction" if defects else "evidence_review"
                 accepted = [b for j, b in enumerate(blocks) if j in good]
                 if not any(b["refs"] for b in accepted):
                     accepted = []
@@ -415,6 +452,8 @@ async def compose(provider, packet):
                             issues=len(issues),
                         )
                     )
+            if not complete and hasattr(provider, "trace"):
+                provider.trace.setdefault("rejections", []).append(cause or "coverage")
             if (
                 not i
                 and check
@@ -495,6 +534,16 @@ def context(history, req, task):
         return []
     if task in ("transform", "plot") or req.reference:
         return history[-1:]
+    if task == "calculate":
+        return (
+            history[-3:]
+            if re.search(
+                r"\b(previous|earlier|original|above|that|tadi|tersebut|sebelumnya|you|same|those|the example)\b",
+                req.question,
+                re.I,
+            )
+            else []
+        )
     if task == "follow":
         selected = [history[-1]]
         for older in reversed(history[-3:-1]):
@@ -523,7 +572,7 @@ def history_packet(prior):
     ]
 
 
-async def run(req, history, private, scope, started, progress):
+async def run(req, history, private, scope, started, progress, diagnostics=None):
     task = intent(req, history)
     lang = req.output or language(
         req.question, history[-1]["language"] if history else "English"
@@ -541,6 +590,8 @@ async def run(req, history, private, scope, started, progress):
         context_turns=len(prior),
         ceiling=ceiling,
     )
+    if diagnostics is not None:
+        diagnostics["trace"] = trace
     trail = []
     common = dict(
         id=str(req.id),
@@ -570,7 +621,37 @@ async def run(req, history, private, scope, started, progress):
     ):
         provider = Provider(client, trace, bool(private or req.source != "web"))
         provider.deadline = limit
-        if task == "research":
+        audit = bool(prior and quant.AUDIT.search(req.question))
+        originals = []
+        if audit and req.source == "web" and not private:
+            ids = {r for b in prior[-1]["blocks"] for r in b["refs"]}
+            originals = [
+                s
+                for s in prior[-1]["sources"]
+                if s["id"] in ids
+                and s.get("group") == "web"
+                and s.get("url")
+                and not s.get("primary")
+            ][:8]
+        if originals:
+            progress("reading")
+            refreshed = await asyncio.gather(
+                *(reader.read(s["url"], req.question) for s in originals),
+                return_exceptions=True,
+            )
+            record = dict(query="Recheck cited pages", pages=[])
+            for original, page in zip(originals, refreshed):
+                ok = isinstance(page, dict) and bool(page.get("excerpt"))
+                record["pages"].append(
+                    dict(url=original["url"], status="READ" if ok else "UNREAD")
+                )
+                pages.append(
+                    dict(page, id=original["id"], access="refreshed")
+                    if ok
+                    else dict(original, access="snapshot only")
+                )
+            trail.append(record)
+        elif task == "research":
             query = public_query(req, history, private)
             if query:
                 progress("reading")
@@ -584,13 +665,37 @@ async def run(req, history, private, scope, started, progress):
                 )
             elif req.source in ("mixed", "documents_web", "web"):
                 trace["public_skipped"] = "NO_SAFE_QUERY"
-        previous = {s["id"]: s for t in reversed(prior) for s in t["sources"]}
+        local = task == "calculate" and not private
+        previous = {
+            s["id"]: s
+            for t in reversed(prior)
+            for s in t["sources"]
+            if s.get("group") != "calculation" and not local
+        }
+        if audit:
+            # Keep the exact cited evidence available even when discovery is noisy.
+            cited = {key for b in prior[-1]["blocks"] for key in b["refs"]}
+            snapshots = [s for key, s in previous.items() if key in cited]
+            refreshed_ids = {s.get("id") for s in pages}
+            pages = pages + [s for s in snapshots if s["id"] not in refreshed_ids]
+            previous = {}
         sources = []
         if task in ("follow", "transform") and prior:
             used = {key for t in prior for b in t["blocks"] for key in b["refs"]}
             previous = {
                 k: v for k, v in previous.items() if k in used or v.get("primary")
             }
+        if (
+            task == "research"
+            and not audit
+            and not req.reference
+            and not re.search(
+                r"\b(previous|earlier|those|above|sebelumnya|tadi|tersebut)\b",
+                req.question,
+                re.I,
+            )
+        ):
+            previous = {}
         for s in private + primary + pages + list(previous.values()):
             if len(sources) >= 22:
                 break
@@ -603,7 +708,12 @@ async def run(req, history, private, scope, started, progress):
                     excerpt=s["excerpt"][:4200],
                 )
             )
-        requires = task == "research"
+        requires = task == "research" or (task == "calculate" and bool(private))
+        trace.update(
+            supplied=len(sources),
+            discovered=sum(len(x["pages"]) for x in trail),
+            premises_only=local,
+        )
         if requires and not sources and not provider.key:
             raise ProviderError("NO_CREDENTIALS")
         if requires and not sources:
@@ -636,10 +746,38 @@ async def run(req, history, private, scope, started, progress):
         # are mandatory subjects for the writer and the coverage reviewer.
         packet["selected_scope"] = ""
         focus = grounding.request_focus(req.question) if sources else ""
-        if task == "follow" and re.match(
-            r"^(challenge|critique|reassess|question|kritik)\b", req.question, re.I
+        if (
+            task == "follow"
+            and re.match(
+                r"^(challenge|critique|reassess|question|kritik)\b", req.question, re.I
+            )
+            and re.search(
+                r"recommendation|proposal|improvement|rekomendasi|cadangan",
+                req.question,
+                re.I,
+            )
         ):
             focus = "Reassess the previous recommendation. Explain one concrete remaining failure mechanism, who it would affect and why the proposed fix alone cannot prevent it. Do not imply a proposal was tested."
+        facts = quant.premises(req.question, prior) if local else None
+        if local:
+            focus = quant.MATH_POLICY
+            packet["length_guidance"] = (
+                "Include all requested scenarios and calculations. Be concise."
+            )
+            packet["context"] = [
+                dict(
+                    question=t["question"],
+                    blocks=[dict(text=b["text"][:1600]) for b in t["blocks"][:5]],
+                )
+                for t in packet["context"]
+            ]
+            if facts:
+                packet["arithmetic"] = facts
+        elif audit or quant.STATISTICS.search(req.question):
+            focus += " " + quant.STAT_POLICY
+            packet["arithmetic_checks"] = quant.reconciliation(sources)
+            if audit:
+                focus += " Audit the earlier answer against the original cited excerpts. Explain any specific correction. Distinguish archived excerpts from freshly read material."
         if focus:
             packet["focus"] = focus
         if any(s.get("primary") for s in sources):
@@ -706,7 +844,23 @@ async def run(req, history, private, scope, started, progress):
             and req.source == "web"
             and ((pages and ceiling == 75) or any(s.get("primary") for s in sources))
         )
-        answer = await compose(provider, packet)
+        try:
+            answer = await compose(provider, packet)
+        except ProviderError as exc:
+            if not facts or str(exc) != "REVIEW_INCOMPLETE":
+                raise
+            answer = dict(
+                title=req.question[:110],
+                blocks=[dict(text=quant.outcome(facts, lang), refs=[])],
+                suggestions=[],
+                coverage="partial",
+                verification="not_required",
+                series=[],
+            )
+        if facts:
+            calc, series = quant.visual(facts, lang)
+            sources.append(calc)
+            answer["series"] = [series]
         if task == "transform" and prior:
             common["trail"] = prior[-1]["trail"]
         progress("finalizing")
@@ -733,6 +887,8 @@ async def run(req, history, private, scope, started, progress):
             for s in sources
             if s.get("primary")
         ):
+            answer["coverage"] = "partial"
+        if originals and any(s.get("access") == "snapshot only" for s in sources):
             answer["coverage"] = "partial"
         if any(item.get("failure") for item in trail):
             answer["coverage"] = "partial"

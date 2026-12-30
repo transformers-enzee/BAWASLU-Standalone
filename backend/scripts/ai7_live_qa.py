@@ -246,6 +246,10 @@ async def main():
             raise SystemExit("Live preflight failed. Remaining requests withheld.")
         if args.profile in {"comparison", "charts", "edges", "legal"}:
             await run_frozen(casebook, ask, report, save, args.repeat, args.profile)
+            if args.profile == "edges":
+                from scripts.ai7_trial_cases import ai71_trials
+
+                await ai71_trials(ask, report, save)
         elif args.profile == "history":
             from scripts.ai7_trial_cases import history_samples
 

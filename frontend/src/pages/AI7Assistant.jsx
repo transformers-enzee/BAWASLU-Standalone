@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef, Component } from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   PanelLeft,
   Plus,
@@ -62,22 +63,27 @@ async function api(path, method = "GET", payload, signal, download = false) {
   return data;
 }
 const href = (s) => (/^https:\/\//i.test(s.url || "") ? s.url : undefined);
-function Cite({ source: s }) {
+function Cite({ source: s, number }) {
   if (!s) return null;
   const label = [s.title, s.locator, s.published_at]
     .filter(Boolean)
     .join(" · ");
+  const text = number ? "[" + number + "]" : label;
   return href(s) ? (
     <a
       className="a7cite"
       target="_blank"
       rel="noopener noreferrer"
+      title={label}
+      aria-label={number ? number + ". " + label : label}
       href={href(s)}
     >
-      {label} ↗
+      {text} ↗
     </a>
   ) : (
-    <span className="a7cite">{label}</span>
+    <span className="a7cite" title={label}>
+      {text}
+    </span>
   );
 }
 class PlotGuard extends Component {
@@ -90,7 +96,9 @@ class PlotGuard extends Component {
   }
 }
 function displayValue(point) {
-  const number = point.value.toLocaleString(undefined, { maximumSignificantDigits: 17 });
+  const number = point.value.toLocaleString(undefined, {
+    maximumSignificantDigits: 17,
+  });
   return [point.bound, number].filter(Boolean).join(" ");
 }
 function Visual({ series: g, sources }) {
@@ -102,14 +110,15 @@ function Visual({ series: g, sources }) {
       <figcaption>{label}</figcaption>
       {g.points.length === 1 ? (
         <p className="a7figure">
-          {displayValue(g.points[0])}{" "}
-          <small>{g.points[0].label}</small>
+          {displayValue(g.points[0])} <small>{g.points[0].label}</small>
         </p>
       ) : (
         <PlotGuard>
           <div
             role="img"
-            aria-label={g.points.map((p) => p.label + " " + displayValue(p)).join(", ")}
+            aria-label={g.points
+              .map((p) => p.label + " " + displayValue(p))
+              .join(", ")}
           >
             <ResponsiveContainer width="100%" height={226}>
               <Chart
@@ -207,22 +216,43 @@ function Answer({
   if (t.unavailable)
     return <p>Source access changed. This answer is unavailable.</p>;
   const sources = Object.fromEntries(t.sources.map((s) => [s.id, s]));
+  const references = [];
+  const numbers = new Map();
+  const refNumbers = t.blocks.map(({ refs }) => {
+    const indices = new Set();
+    for (const id of refs) {
+      const s = sources[id];
+      if (!s) continue;
+      const key = JSON.stringify([href(s) || id, s.locator || ""]);
+      if (!numbers.has(key)) numbers.set(key, references.push(s));
+      indices.add(numbers.get(key));
+    }
+    return [...indices];
+  });
+  const cited = new Set(t.blocks.flatMap((b) => b.refs));
+  const trailSources = [
+    ...references,
+    ...t.sources.filter((s) => !cited.has(s.id)),
+  ];
   async function copy() {
     try {
       if (!t.unsaved && (t.source !== "web" || t.attachments?.length))
         await api("/history/" + t.chat_id + "/" + t.id + "/access");
-      const plain = t.blocks
-        .map(
-          (b) =>
-            b.text +
-            "\n" +
-            b.refs
-              .map((id) => {
-                let s = sources[id];
-                return [s.title, s.locator, href(s)].filter(Boolean).join(" ");
-              })
-              .join("\n"),
-        )
+      const plain = [
+        ...t.blocks.map((b, i) =>
+          [b.text, refNumbers[i].map((n) => "[" + n + "]").join(" ")]
+            .filter(Boolean)
+            .join("\n"),
+        ),
+        references
+          .map((s, i) =>
+            ["[" + (i + 1) + "]", s.title, s.locator, href(s)]
+              .filter(Boolean)
+              .join(" "),
+          )
+          .join("\n"),
+      ]
+        .filter(Boolean)
         .join("\n\n");
       await navigator.clipboard.writeText(
         plain +
@@ -268,9 +298,11 @@ function Answer({
         <small>
           {t.coverage === "partial"
             ? "Partial coverage"
-            : t.verification === "reviewed"
-              ? "Sources reviewed"
-              : "Conversation"}{" "}
+            : t.trace?.premises_only
+              ? "From supplied information"
+              : t.verification === "reviewed"
+                ? "Sources reviewed"
+                : "Conversation"}{" "}
           · {t.language}
         </small>
       </header>
@@ -278,18 +310,36 @@ function Answer({
         {t.blocks.map((b, i) => (
           <div key={i}>
             <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              components={{
+                table: ({ children }) => (
+                  <div
+                    className="a7table"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Data table"
+                  >
+                    <table>{children}</table>
+                  </div>
+                ),
+              }}
               skipHtml
-              disallowedElements={["img", "a"]}
+              disallowedElements={["img", "a", "input"]}
               unwrapDisallowed
             >
               {b.text}
             </ReactMarkdown>
-            {b.refs.map((id) => (
-              <Cite key={id} source={sources[id]} />
+            {refNumbers[i].map((n) => (
+              <Cite key={n} source={references[n - 1]} number={n} />
             ))}
           </div>
         ))}
       </div>
+      {t.visual_error && (
+        <small role="status">
+          The chart could not be displayed. The answer is still available.
+        </small>
+      )}
       {visible &&
         t.series.map((g, i) => <Visual key={i} series={g} sources={sources} />)}
       {t.trace?.public_skipped && (
@@ -300,7 +350,7 @@ function Answer({
       )}
       {(t.sources.length > 0 || t.trail.length > 0) && (
         <details className="a7trail">
-          <summary>Research Trail · {t.sources.length} sources</summary>
+          <summary>Research Trail · {trailSources.length} sources</summary>
           {t.trail.map((s, i) => (
             <section key={i}>
               <b>{s.query}</b> {s.failure}
@@ -311,9 +361,10 @@ function Answer({
               ))}
             </section>
           ))}
-          {t.sources.map((s) => (
+          {trailSources.map((s, i) => (
             <section key={s.id}>
               <small>
+                {i < references.length ? "[" + (i + 1) + "] " : ""}
                 {s.group} · {s.id}
               </small>{" "}
               <Cite source={s} />

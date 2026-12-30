@@ -839,9 +839,9 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
             if not any(s.get("primary") for s in sources):
                 packet["unverified_authority"] = message(
                     lang,
-                    "Applicable authority and deadlines are not established by the cited evidence. Verify them before any consequential step.",
-                    "Dasar kewenangan dan tenggat belum ditetapkan oleh bukti yang dikutip. Verifikasi sebelum tindakan yang berdampak.",
-                    "Kuasa dan tempoh belum ditetapkan oleh bukti yang dirujuk. Sahkan sebelum tindakan yang membawa kesan.",
+                    "Verify authority and deadlines against the applicable operative rule, its version and trigger before any consequential step.",
+                    "Verifikasi kewenangan dan tenggat berdasarkan aturan yang berlaku, versi, dan pemicunya sebelum tindakan yang berdampak.",
+                    "Sahkan kuasa dan tempoh berdasarkan peraturan yang berkuat kuasa, versi dan pencetusnya sebelum tindakan yang membawa kesan.",
                 )
             packet["length_guidance"] = (
                 "Use up to 350 words for 1-3 concise, complete actions and any requested draft."

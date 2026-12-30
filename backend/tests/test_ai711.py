@@ -421,3 +421,8 @@ def test_unverified_authority_is_a_trusted_disclosure_not_a_model_invention():
     assert spec["schema"]["properties"]["actions"]["items"]["properties"]["authority"][
         "enum"
     ] == [note]
+
+
+def test_asking_for_evidence_to_assess_robustness_is_not_a_claim_of_robustness():
+    text = "To determine the composition of unregistered cases and assess supervision robustness, a breakdown by intake type (laporan/temuan) and reasons for exclusion is required. This information is not present in the cited evidence."
+    assert not visual.inference_error(dict(text=text, refs=["W"]), [SOURCE])

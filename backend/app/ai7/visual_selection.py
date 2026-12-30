@@ -86,7 +86,7 @@ def inference_error(block, sources):
         ):
             continue
         if re.search(
-            r"robust (?:supervision|oversight|but selective|process)|(?:supervision|oversight|process).{0,35}robust|effective filtering|relies? (?:heavily )?on|reliance on|dependence on|strong public participation|pengawasan efektif|pengawasan.*kuat",
+            r"robust (?:supervision|oversight|but selective|process)|(?:supervision|oversight|process).{0,35}robust\b|effective filtering|relies? (?:heavily )?on|reliance on|dependence on|strong public participation|pengawasan efektif|pengawasan.*kuat",
             sentence,
             re.I,
         ):

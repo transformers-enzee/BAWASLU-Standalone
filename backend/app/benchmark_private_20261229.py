@@ -282,6 +282,29 @@ def store_files(override=None):
                   if path.is_file() and path.name != "manifest.json")
 
 
+def seal_permissions(override=None):
+    """Restore the store's owner-only modes: every directory 0700, every file 0600.
+
+    An artifact copied into the store by hand arrives with the caller's umask, so the store
+    becomes readable by others; the verifier treats that as an integrity problem, and this is
+    the same walk it performs, applied as a repair instead of a report.
+    """
+    root = directory(override)
+    directories = files = 0
+    for path in root.rglob("*"):
+        if not path.stat().st_mode & 0o077:
+            continue
+        os.chmod(path, 0o700 if path.is_dir() else 0o600)
+        if path.is_dir():
+            directories += 1
+        else:
+            files += 1
+    if root.stat().st_mode & 0o077:
+        os.chmod(root, 0o700)
+        directories += 1
+    return {"directories": directories, "files": files}
+
+
 def refresh_manifest(mirror=None, override=None):
     """Recompute every artifact digest, preserving the store's own provenance fields.
 
@@ -313,6 +336,9 @@ def refresh_manifest(mirror=None, override=None):
     path = root / "manifest.json"
     path.write_text(json.dumps(current, indent=1, sort_keys=False) + "\n", encoding="utf-8")
     os.chmod(path, 0o600)
+    # Recording new artifacts also restores the store's owner-only modes, so a hand-made copy
+    # can never leave the store readable by others once it is recorded.
+    seal_permissions(override)
     return current
 
 

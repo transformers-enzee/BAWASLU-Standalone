@@ -225,7 +225,8 @@ def write_private(package, directory=None):
         raise SystemExit("Refusing to write calibration post text into the repository: %s"
                          % target)
     path = target / STORE_PACKAGE_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
     path.write_text(json.dumps(package, indent=2, ensure_ascii=False), encoding="utf-8")
     os.chmod(path, 0o600)
     return {"path": str(path), "bytes": path.stat().st_size, "sha256": _sha(path)}
@@ -236,7 +237,8 @@ def write_negative_controls(controls, directory=None):
     if target.resolve() == _repository_root() or _repository_root() in target.resolve().parents:
         raise SystemExit("Refusing to write negative controls into the repository: %s" % target)
     path = target / NEGATIVE_CONTROL_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
     payload = {
         "dataset_id": DATASET_ID,
         "calibration_version": CALIBRATION_VERSION,
@@ -259,7 +261,8 @@ def write_overlays(overlays, directory=None):
     if target.resolve() == _repository_root() or _repository_root() in target.resolve().parents:
         raise SystemExit("Refusing to write reference overlays into the repository: %s" % target)
     path = target / OVERLAY_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
     path.write_text(json.dumps({str(key): value for key, value in overlays.items()}, indent=2,
                                ensure_ascii=False), encoding="utf-8")
     os.chmod(path, 0o600)

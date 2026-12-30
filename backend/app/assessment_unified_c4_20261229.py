@@ -45,6 +45,7 @@ from .assessment_candidate_involvement_20261229 import (
     INVOLVEMENT_VERSION, candidate_block, validate_candidate_block,
 )
 from .assessment_methodology_20261207 import ER, BR, VIOLATIONS
+from .assessment_registry_identity_20261230 import AUTHORITATIVE
 from .assessment_outcome_c4_20261229 import (
     FAILED, NOT_APPLICABLE, OUTCOME_VERSION, STATUSES, area, candidate_area, critical_missing,
     event_area, geography_area, instruction_injection, missing_information, registry_hint,
@@ -118,7 +119,11 @@ def violation_labels():
                            "definition": row.get("definition_en") or row.get("definition"),
                            "exclusion": row.get("exclusion_en") or row.get("exclusion"),
                            "status": row.get("status"),
+                           # The catalog this label was read from, and the executable R03
+                           # vocabulary it describes. A proposal cites both, so a reader never
+                           # has to guess which of the two versions a row means.
                            "registry_version": registry_version,
+                           "r03_registry_version": AUTHORITATIVE,
                            "evidence_requirements": list(
                                row.get("evidence_requirements") or ())}
                for row in records}

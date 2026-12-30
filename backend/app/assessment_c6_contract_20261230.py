@@ -288,6 +288,8 @@ def phase1_view(record, snapshot=None):
             or CLAIM_VERSION,
             "registry_version": (record.get("versions") or {}).get("registry_version"),
             "registry_digest": (record.get("versions") or {}).get("registry_digest"),
+            "r03_registry_version": (record.get("versions") or {}).get("r03_registry_version"),
+            "r03_registry_status": (record.get("versions") or {}).get("r03_registry_status"),
             "framework": (record.get("versions") or {}).get("framework"),
         },
     }

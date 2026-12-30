@@ -40,6 +40,7 @@ import json
 import re
 
 from . import assessment_c6_contract_20261230 as contract
+from . import assessment_registry_identity_20261230 as registry_identity
 from .assessment_layer1_20261209 import _json_content
 from .assessment_methodology_20261207 import VIOLATIONS
 
@@ -528,15 +529,24 @@ def execute(record, *, send=None, authorization=None, candidate_rows=(), budget=
             triggers.append(entry)
             continue
         if trigger == "P203":
-            phase1_registry = view["versions"].get("registry_version")
+            # Phase 1's own record carries the composed snapshot identity (draft.3) and, since
+            # the identity reconciliation, the authoritative vocabulary (draft.1). Both resolve
+            # to the same vocabulary; an empty or foreign label resolves to neither, and a
+            # category decision is then refused instead of run against an unvalidated registry.
+            declared = (view["versions"].get("r03_registry_version")
+                        or view["versions"].get("registry_version"))
+            identity = registry_identity.resolve(declared)
             current = (snapshot.get("R03") or {}).get("version")
-            if phase1_registry and phase1_registry != current:
+            if not identity["compatible"] or identity["version"] != current:
+                reason = (identity["reason"] if not identity["compatible"] else
+                          "Phase 1 screened against %s and this execution carries %s"
+                          % (declared, current))
                 entry.update({"status": contract.DEFERRED,
-                              "reason_code": "REGISTRY_VERSION_MISMATCH",
-                              "reason": "Phase 1 screened against %s and this execution carries "
-                                        "%s" % (phase1_registry, current)})
+                              "reason_code": identity["reason_code"], "reason": reason})
                 diagnostics.append({"code": "C6_PHASE2_REGISTRY_MISMATCH", "trigger": trigger,
-                                    "phase1": phase1_registry, "current": current})
+                                    "declared": declared, "current": current,
+                                    "authoritative": identity["version"],
+                                    "detail": reason})
                 triggers.append(entry)
                 continue
 
@@ -637,7 +647,10 @@ def execute(record, *, send=None, authorization=None, candidate_rows=(), budget=
         "diagnostics": diagnostics,
         "registry": {"version": (snapshot.get("R03") or {}).get("version"),
                      "status": (snapshot.get("R03") or {}).get("status"),
-                     "phase1_registry_version": view["versions"].get("registry_version")},
+                     "phase1_registry_version": view["versions"].get("registry_version"),
+                     "phase1_r03_registry_version":
+                         view["versions"].get("r03_registry_version"),
+                     "identity": registry_identity.identity()},
         "rule": contract.RULE,
         "phase1_repeated": False,
         "second_ai_verifier": False,

@@ -31,6 +31,7 @@ error leaves every Phase 1 value exactly as it was.
 import copy
 
 from . import assessment_c6_contract_20261230 as contract
+from . import assessment_registry_identity_20261230 as registry_identity
 from . import assessment_relevance_20261230 as overall
 from .assessment_methodology_20261207 import VIOLATIONS
 from .assessment_review_c4_20261229 import review_block
@@ -122,6 +123,8 @@ def _screening(record, deltas, snapshot):
                        contract.NEEDS_CONTEXT if needs else contract.NONE)
     block["phase2_applied"] = bool(changes)
     block["registry_version"] = (snapshot.get("R03") or {}).get("version")
+    block["registry_identity"] = registry_identity.identity()
+    block["phase1_registry_version"] = (record.get("versions") or {}).get("registry_version")
     return block, changes
 
 
@@ -358,6 +361,7 @@ def consolidate(record, execution, *, authorized_review=None, view=None):
             "consolidation": contract.CONSOLIDATION_VERSION,
             "overall_relevance": overall.OVERALL_VERSION,
             "registry": (snapshot.get("R03") or {}).get("version"),
+            "registry_identity": registry_identity.identity(),
         },
     }
     validate_consolidated(result)

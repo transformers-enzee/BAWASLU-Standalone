@@ -47,6 +47,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import assessment_registry_identity_20261230 as registry_identity
 from . import assessment_relevance_20261230 as overall
 from . import benchmark_private_20261229 as store
 from . import benchmark_v6_calibration_20261230 as calibration
@@ -112,7 +113,8 @@ def registry_records():
     violations = {row["id"]: {"label": row["label"], "definition": row["definition"],
                               "exclusion": row.get("exclusion", ""), "status": row["status"]}
                   for row in bundle["registries"]["R03"]["records"]}
-    return {"version": bundle["version"], "status": "DRAFT_NOT_APPROVED",
+    return {"version": bundle["version"], "status": registry_identity.STATUS,
+            "identity": registry_identity.identity(),
             "criteria": records, "violations": violations}
 
 
@@ -966,9 +968,12 @@ def validate_decisions(payload, package, package_sha256, directory=None):
                              "belong to the authoritative review bundle" % key)
     versions = payload.get("reference_versions") or {}
     registry = registry_records()
-    if versions.get("registry_version") != registry["version"]:
-        raise ValueError("registry version mismatch: decisions were made against %r"
-                         % (versions.get("registry_version"),))
+    # A decisions file may name any compatible label of the same R03 vocabulary (the catalog or
+    # the composed snapshot as well as the executable bundle); it may not name a foreign one.
+    declared = registry_identity.resolve(versions.get("registry_version"))
+    if not declared["compatible"] or declared["version"] != registry["version"]:
+        raise ValueError("registry version mismatch: decisions were made against %r (%s)"
+                         % (versions.get("registry_version"), declared["reason"]))
     if versions.get("criteria_version") != criteria.CRITERIA_VERSION:
         raise ValueError("criteria version mismatch: decisions were made against %r"
                          % (versions.get("criteria_version"),))

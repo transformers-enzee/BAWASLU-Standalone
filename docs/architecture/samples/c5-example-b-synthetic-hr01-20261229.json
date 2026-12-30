@@ -531,6 +531,7 @@
         "label": "Money Politics",
         "registry_status": "DRAFT_NOT_APPROVED",
         "registry_version": "20261207-draft.2",
+        "r03_registry_version": "20261207-draft.1",
         "evidence_requirements": [
           "Exact source excerpt or reference to available original media",
           "Specific in-scope conduct and contextual connection",
@@ -585,6 +586,7 @@
         "exclusion": "Ordinary lawful transactions without electoral inducement",
         "registry_status": "DRAFT_NOT_APPROVED",
         "registry_version": "20261207-draft.2",
+        "r03_registry_version": "20261207-draft.1",
         "evidence_requirements": [
           "Exact source excerpt or reference to available original media",
           "Specific in-scope conduct and contextual connection",
@@ -882,7 +884,16 @@
     "phase2_plan": "C4_PHASE2_PLAN_20261229_1",
     "framework": "BAWASLU-AIA-FRAMEWORK-20261221",
     "registry_version": "",
-    "registry_digest": ""
+    "registry_digest": "",
+    "r03_registry_version": "20261207-draft.1",
+    "r03_registry_status": "DRAFT_NOT_APPROVED",
+    "registry_identity": {
+      "version": "REGISTRY_IDENTITY_20261230_1",
+      "authoritative": "20261207-draft.1",
+      "catalog": "20261207-draft.2",
+      "snapshot": "20261207-draft.3",
+      "status": "DRAFT_NOT_APPROVED"
+    }
   },
   "legal_status": "NOT_ASSESSED",
   "violation_established": false,

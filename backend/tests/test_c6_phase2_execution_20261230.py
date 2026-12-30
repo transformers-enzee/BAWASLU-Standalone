@@ -18,6 +18,7 @@ from app import assessment_c6_runner_20261230 as runner
 from app import assessment_consolidation_20261230 as consolidation
 from app import assessment_phase2_exec_20261230 as phase2
 from app import assessment_unified_c5_20261229 as unified
+from app.assessment_registry_cache_20261207 import DraftRegistryCache
 
 AUTH = {"matter_id": "MATTER-C6-OFFLINE-1", "approved_by": "OFFLINE_TEST_AUTHORIZATION",
         "detailed_violation_scope": True}
@@ -63,7 +64,17 @@ def case(key):
 
 
 def record(key):
-    return T.run(case(key))
+    """A real Phase 1 record, produced with the production registry cache.
+
+    The cache matters: without it the record carries no registry identity at all, and the P203
+    registry gate has nothing to validate. A production run always pins the snapshot, so the
+    trace has to as well.
+    """
+    out = T.layer.run(T.base(case(key))["post"],
+                      T._Authored(T.answer(case(key)), candidate_rows=T.ROWS),
+                      cache=DraftRegistryCache())
+    assert out["ok"] is True, out.get("detail") or out.get("error")
+    return out["record"]
 
 
 def undetermined_case():
@@ -195,12 +206,35 @@ def test_p203_rejects_a_duplicate_category_in_one_answer():
 
 def test_p203_refuses_a_registry_version_mismatch():
     rec = record("C5-01")
-    rec["versions"]["registry_version"] = "OTHER-REGISTRY-1"
+    rec["versions"]["r03_registry_version"] = "OTHER-REGISTRY-1"
     sender = Sender({"P203": payload("P203", [])})
     execution = phase2.execute(rec, send=sender, authorization=AUTH)
     assert execution["provider_calls_executed"] == 0
     assert sender.calls == []
     assert execution["triggers"][2]["reason_code"] == "REGISTRY_VERSION_MISMATCH"
+
+
+def test_p203_runs_on_a_record_whose_identity_is_the_composed_snapshot():
+    """The regression this milestone fixes: a real Phase 1 record stamps draft.3, not draft.1."""
+    rec = record("C5-01")
+    assert rec["versions"]["registry_version"] == "20261207-draft.3"
+    assert rec["versions"]["r03_registry_version"] == "20261207-draft.1"
+    execution = phase2.execute(rec, send=Sender({"P203": payload("P203", [delta(
+        "screening.types.V08", "NEEDS_CONTEXT", "dugaan politik uang")])}), authorization=AUTH)
+    assert execution["triggers"][2]["status"] == contract.EXECUTED
+    assert execution["registry"]["phase1_registry_version"] == "20261207-draft.3"
+    assert execution["registry"]["version"] == "20261207-draft.1"
+
+
+def test_p203_refuses_a_record_with_no_registry_identity():
+    rec = record("C5-01")
+    rec["versions"]["registry_version"] = ""
+    rec["versions"]["r03_registry_version"] = None
+    sender = Sender({"P203": payload("P203", [])})
+    execution = phase2.execute(rec, send=sender, authorization=AUTH)
+    assert execution["provider_calls_executed"] == 0
+    assert sender.calls == []
+    assert execution["triggers"][2]["reason_code"] == "REGISTRY_IDENTITY_MISSING"
 
 
 def test_p203_needs_the_detailed_violation_scope():

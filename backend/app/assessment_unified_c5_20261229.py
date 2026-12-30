@@ -37,6 +37,7 @@ from .assessment_candidate_involvement_20261229 import candidate_block
 from .assessment_context_c4_20261225 import WIRE_CONTRACT as C4_WIRE_CONTRACT
 from .assessment_context_c4_20261225 import validate_phase1_c4
 from .assessment_outcome_c4_20261229 import FAILED, area, roll_up
+from . import assessment_registry_identity_20261230 as registry_identity
 from .assessment_phase2_plan_c4_20261229 import PLAN_VERSION, plan, validate_plan
 from .assessment_review_c4_20261229 import (
     FRAMEWORK, REVIEW_RECOMMENDATION_VERSION, review_block, validate_review,
@@ -232,6 +233,12 @@ def assemble(result, source, *, actors=None, claims=None, candidates=None, answe
             "framework": FRAMEWORK["document_id"],
             "registry_version": result.get("registry_version"),
             "registry_digest": result.get("registry_digest"),
+            # The cache identity above is the composed review snapshot (draft.3). Phase 2
+            # validates a category against the executable R03 vocabulary, so the record names
+            # that authoritative version separately and both phases resolve to the same one.
+            "r03_registry_version": registry_identity.AUTHORITATIVE,
+            "r03_registry_status": registry_identity.STATUS,
+            "registry_identity": registry_identity.identity(),
         },
         "legal_status": "NOT_ASSESSED",
         "violation_established": False,

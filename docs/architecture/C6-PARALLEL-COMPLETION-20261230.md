@@ -31,7 +31,17 @@ through the compatibility adapter.
 Phase 2 runs only for a material, evidenced uncertainty with an authorization: one request per
 trigger, no retry, no repeated Phase 1, no second verifier, and no legal conclusion. A correction
 without a verbatim source excerpt is rejected with a reason and never retried. Registry codes are
-resolved registry-first; the registry in use is `20261207-draft.1` (`DRAFT_NOT_APPROVED`).
+resolved registry-first; the executable R03 vocabulary is `20261207-draft.1` (`DRAFT_NOT_APPROVED`).
+
+**Registry identity (corrected 2026-12-30).** The sentence above is right about the vocabulary but
+it hid a defect. A Phase 1 record also carries the composed review snapshot identity
+(`20261207-draft.3`) and each C5 proposal carries the catalog it was labelled from
+(`20261207-draft.2`), and the earlier P203 gate compared the snapshot identity to the bundle
+version, so a real Phase 1 record always deferred as `REGISTRY_VERSION_MISMATCH`; the traces in
+section 4 passed only because their records carried no identity at all. `20261207-draft.1`,
+`-draft.2` and `-draft.3` now resolve through `assessment_registry_identity_20261230` to one
+authoritative vocabulary, an empty or foreign label is refused, and both phases stamp the same
+version. See `docs/architecture/C6-FINAL-VALIDATION-GATE-20261230.md` §1.
 
 The runner is the only supported entry point: `runner.assess(...)` calls the Phase 1 assembler, the
 contract view, the Phase 2 executor and the consolidator in that order, and `runner.validate(...)`

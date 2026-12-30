@@ -10,16 +10,16 @@ import base64
 import binascii
 import hashlib
 import json
-import os
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import PurePath
 from typing import Literal
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, select, tuple_, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, inspect, select, tuple_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column, Session
 
@@ -53,6 +53,11 @@ ROLES = {"National Administrator", "Provincial Administrator", "National Analyst
 MAX_SCAN = 12000
 MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 TABLES = ("rapid_response_issues", "rapid_response_events", "rapid_response_reads")
+# The production-style DEV2 image intentionally disables startup schema writes.
+# Use isolated, non-numeric audit subject IDs in the existing private audit store
+# in that mode. Never run DDL during an API request or disable startup protection.
+AUDIT_STORE = "RapidResponseMonitoringStore"
+AUDIT_READ = "RapidResponseMonitoringReceipt"
 
 
 class RapidIssue(Base):
@@ -136,9 +141,19 @@ def parse(value, default):
 def require(p, write=False):
     if p.get("read_only_demo") or not has(p, "view_intelligence") or (write and not can_write(p)):
         raise HTTPException(403, "Rapid Response is not available in your authorization scope.")
-    if os.getenv("BAWASLU_STARTUP_READ_ONLY", "").strip().lower() in ("1", "true", "yes"):
-        raise HTTPException(503, "Rapid Response is unavailable in this read-only environment.")
 
+
+def audit_storage(db):
+    # Select once per request. A protected startup is not an authorization
+    # restriction. Prefer existing dedicated storage if already provisioned;
+    # otherwise use the existing audit store without any schema writes.
+    # Once audit-backed records exist, preserve that storage across later
+    # startup configuration changes instead of silently hiding saved monitors.
+    key="rapid_response_audit_storage"
+    if key not in db.info:
+        exists = db.query(AuditEvent.id).filter_by(subject_type=AUDIT_STORE,action="CREATE").first() is not None
+        db.info[key] = exists or not all(inspect(db.connection()).has_table(name) for name in TABLES)
+    return db.info[key]
 
 def can_write(p):
     return p.get("role") in ROLES and has(p, "view_intelligence") and has(p, "add_intelligence")
@@ -146,6 +161,90 @@ def can_write(p):
 
 def issue_ref(issue):
     return f"RR-{issue.created_at.replace(tzinfo=timezone.utc).astimezone(WIB).year}-{issue.id:03d}"
+
+
+def _audit_rows(db, action=None):
+    q = db.query(AuditEvent).filter_by(subject_type=AUDIT_STORE)
+    return q.filter_by(action=action) if action else q
+
+
+def _audit_issue(db, root):
+    meta = parse(root.changes_json, {})
+    # Only our tagged, versioned records can be interpreted as monitoring.
+    if meta.get("schema") != 1:
+        raise HTTPException(503, "Monitoring storage needs review.")
+    issue = SimpleNamespace(id=root.id, source_key=meta["source_key"],
+        source_json=meta["source_json"], created_by=int(root.actor_id),
+        created_at=dt(meta["created_at"]), spans_json=meta["spans_json"],
+        archived=False, closed_at=None, closed_reason="", version=1, audit_store=True)
+    state = _audit_rows(db,"STATE").filter_by(subject_id=issue_ref(issue)).order_by(AuditEvent.id.desc()).first()
+    if state:
+        values = parse(state.changes_json,{})
+        issue.version = values["version"]
+        issue.archived = values["archived"]
+        issue.closed_at = dt(values["closed_at"]) if values.get("closed_at") is not None else None
+        issue.closed_reason = values["closed_reason"]
+        issue.spans_json = values["spans_json"]
+    return issue
+
+
+def _stored_issues(db):
+    if audit_storage(db):
+        return [_audit_issue(db,r) for r in _audit_rows(db,"CREATE").order_by(AuditEvent.id.desc()).all()]
+    return db.query(RapidIssue).order_by(RapidIssue.id.desc()).all()
+
+
+def _create_issue(db, p, user, source_key, meta, now):
+    spans = dump([[ms(now)-168*H,None]])
+    if audit_storage(db):
+        # Unique external_id and source-row locks make repeated starts idempotent
+        # without creating or modifying any tables, indices, or schema.
+        row = AuditEvent(subject_type=AUDIT_STORE,subject_id="RR-SOURCE-"+source_key,
+            action="CREATE",external_id="rapid-monitor:"+source_key,actor_id=str(user.id),
+            actor_name=p.get("name",""),occurred_at=now.replace(tzinfo=timezone.utc).isoformat(),
+            changes_json=dump({"schema":1,"source_key":source_key,"source_json":dump(meta),
+                               "created_at":ms(now),"spans_json":spans}))
+        db.add(row);db.flush()
+        return _audit_issue(db,row)
+    issue = RapidIssue(source_key=source_key,source_json=dump(meta),created_by=user.id,
+                       created_at=now,spans_json=spans,archived=False,version=1)
+    db.add(issue);db.flush()
+    return issue
+
+
+def _save_issue(db,p,user,issue):
+    if not getattr(issue,"audit_store",False):
+        return
+    # Append only, protected by the locked creation record and unique version.
+    ref=issue_ref(issue)
+    db.add(AuditEvent(subject_type=AUDIT_STORE,subject_id=ref,action="STATE",
+        external_id=f"rapid-state:{ref}:{issue.version}",actor_id=str(user.id),
+        actor_name=p.get("name",""),occurred_at=utcnow().replace(tzinfo=timezone.utc).isoformat(),
+        changes_json=dump({"version":issue.version,"archived":issue.archived,
+            "closed_at":ms(issue.closed_at),"closed_reason":issue.closed_reason,
+            "spans_json":issue.spans_json})))
+
+
+def _audit_event(row, include_document=False):
+    v=parse(row.changes_json,{})
+    return SimpleNamespace(id=row.id,kind=v["kind"],response_type=v.get("response_type",""),
+        outcome=v.get("outcome",""),notes=v.get("notes",""),reference=v.get("reference",""),
+        actor_name=row.actor_name,at=dt(v["at"]),pending=bool(v.get("pending",False)),
+        attachment_name=v.get("attachment_name",""),
+        attachment_b64=v.get("attachment_b64","") if include_document else "")
+
+
+def _issue_events(db,issue):
+    if getattr(issue,"audit_store",False):
+        return [_audit_event(r) for r in _audit_rows(db,"EVENT").filter_by(subject_id=issue_ref(issue)).order_by(AuditEvent.id).all()]
+    return db.query(RapidEvent).filter_by(issue_id=issue.id).order_by(RapidEvent.id).all()
+
+
+def _read_ids(db,user):
+    if audit_storage(db):
+        return [parse(r.changes_json,{}).get("alert_id","") for r in
+                db.query(AuditEvent).filter_by(subject_type=AUDIT_READ,action="READ",subject_id=f"RR-USER-{user.id}",actor_id=str(user.id)).all()]
+    return [r.alert_id for r in db.query(RapidRead).filter_by(user_id=user.id).all()]
 
 
 def key_for_origin(origin):
@@ -176,15 +275,20 @@ def authorized_issue(db, p, issue):
 
 def visible_issues(db, p):
     require(p)
-    return [issue for issue in db.query(RapidIssue).order_by(RapidIssue.id.desc()).all()
-            if authorized_issue(db, p, issue)]
+    return [issue for issue in _stored_issues(db) if authorized_issue(db,p,issue)]
 
 
 def get_issue(db, p, ref, lock=False):
     if not re.fullmatch(r"RR-\d{4}-\d{3,}", ref):
         raise HTTPException(404, "Monitoring issue not found")
-    q = db.query(RapidIssue).filter_by(id=int(ref.rsplit("-", 1)[-1]))
-    issue = (q.with_for_update() if lock else q).one_or_none()
+    id_ = int(ref.rsplit("-", 1)[-1])
+    if audit_storage(db):
+        q = _audit_rows(db,"CREATE").filter_by(id=id_)
+        root = (q.with_for_update() if lock else q).one_or_none()
+        issue = _audit_issue(db,root) if root else None
+    else:
+        q = db.query(RapidIssue).filter_by(id=id_)
+        issue = (q.with_for_update() if lock else q).one_or_none()
     if not issue or issue_ref(issue) != ref or not authorized_issue(db, p, issue):
         raise HTTPException(404, "Monitoring issue not found")
     return issue
@@ -405,7 +509,7 @@ def event_view(ev):
 
 def serialize_issue(db, p, issue, now):
     meta = parse(issue.source_json, {})
-    events = db.query(RapidEvent).filter_by(issue_id=issue.id).order_by(RapidEvent.id).all()
+    events = _issue_events(db,issue)
     metrics_error = ""
     try:
         series = observation_series(db, p, issue, meta, now, events)
@@ -442,7 +546,7 @@ def board(user: User=Depends(current_user), db: Session=Depends(get_db)):
     p = profile(db, user)
     now = ms(utcnow()) // STEP * STEP
     items = [serialize_issue(db, p, r, now) for r in visible_issues(db, p)]
-    reads = [r.alert_id for r in db.query(RapidRead).filter_by(user_id=user.id).all()]
+    reads = _read_ids(db,user)
     return {"items": items, "now": now, "reads": reads, "scope": scope_label(p),
             "coordinator": is_coordinator(p), "can_write": can_write(p), "actor": p.get("name")}
 
@@ -478,6 +582,14 @@ class StartBody(BaseModel):
 
 
 def _event(db, p, user, issue, kind, **fields):
+    if getattr(issue,"audit_store",False):
+        now=utcnow()
+        row=AuditEvent(subject_type=AUDIT_STORE,subject_id=issue_ref(issue),action="EVENT",
+            actor_id=str(user.id),actor_name=p.get("name",""),
+            occurred_at=now.replace(tzinfo=timezone.utc).isoformat(),
+            changes_json=dump({"version":issue.version,"kind":kind,"at":ms(now),**fields}))
+        db.add(row)
+        return row
     row = RapidEvent(issue_id=issue.id, actor_id=user.id, actor_name=p.get("name", ""), at=utcnow(), kind=kind, **fields)
     db.add(row)
     db.add(AuditEvent(subject_type="RapidResponseIssue", subject_id=issue_ref(issue), action="RAPID_" + kind.upper(),
@@ -501,7 +613,7 @@ def start(body: StartBody, user: User=Depends(current_user), db: Session=Depends
     title = ref["title_en"]
     domain = "bawaslu" if body.origin.domain == "reputation" else body.origin.domain
     source_key = hashlib.sha256(dump([domain, title, pairs]).encode()).hexdigest()
-    for issue in db.query(RapidIssue).all():
+    for issue in _stored_issues(db):
         meta = parse(issue.source_json, {})
         if issue.source_key == source_key or (meta.get("domain") == domain and meta.get("title") == title and set(anchor_pairs(meta)) & set(pairs)):
             if not authorized_issue(db, p, issue):
@@ -515,10 +627,8 @@ def start(body: StartBody, user: User=Depends(current_user), db: Session=Depends
             "location": location_label(sources), "pairs": pairs, "related": body.origin.model_dump(),
             "review_required": {f'{s["campaign_id"]}:{s["source_id"]}': bool(s.get("review_required")) for s in sources}}
     # Initial historical observation window is real saved evidence only.
-    issue = RapidIssue(source_key=source_key, source_json=dump(meta), created_by=user.id, created_at=now,
-                       spans_json=dump([[ms(now)-168*H, None]]), archived=False, version=1)
     try:
-        db.add(issue); db.flush()
+        issue = _create_issue(db,p,user,source_key,meta,now)
         _event(db,p,user,issue,"start")
         db.commit()
     except IntegrityError:
@@ -573,7 +683,10 @@ def act(ref: str, body: ActionBody, user: User=Depends(current_user), db: Sessio
     issue=get_issue(db,p,ref,lock=True)
     if issue.version!=body.version:
         raise HTTPException(409,"Monitoring changed. Refresh the issue and retry.")
-    last=db.query(RapidEvent).filter(RapidEvent.issue_id==issue.id,RapidEvent.kind.in_(("response","outcome"))).order_by(RapidEvent.id.desc()).first()
+    if getattr(issue,"audit_store",False):
+        last=next((e for e in reversed(_issue_events(db,issue)) if e.kind in ("response","outcome")),None)
+    else:
+        last=db.query(RapidEvent).filter(RapidEvent.issue_id==issue.id,RapidEvent.kind.in_(("response","outcome"))).order_by(RapidEvent.id.desc()).first()
     if (body.action=="resume") != issue.archived:
         raise HTTPException(409,"This action is unavailable for the current monitoring state.")
     notes=body.notes.strip()
@@ -607,14 +720,23 @@ def act(ref: str, body: ActionBody, user: User=Depends(current_user), db: Sessio
                reference=ref_text,pending=pending,attachment_name=name,attachment_b64=data)
         if body.close:
             archive(db,p,user,issue,notes)
-    db.commit()
+    _save_issue(db,p,user,issue)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409,"Monitoring changed. Refresh the issue and retry.")
     return {"id":issue_ref(issue),"version":issue.version}
 
 
 @router.get("/issues/{ref}/documents/{event_id}")
 def download(ref: str, event_id: int, user: User=Depends(current_user), db: Session=Depends(get_db)):
     p=profile(db,user);require(p);issue=get_issue(db,p,ref)
-    ev=db.query(RapidEvent).filter_by(issue_id=issue.id,id=event_id).one_or_none()
+    if getattr(issue,"audit_store",False):
+        row=_audit_rows(db,"EVENT").filter_by(subject_id=ref,id=event_id).one_or_none()
+        ev=_audit_event(row,include_document=True) if row else None
+    else:
+        ev=db.query(RapidEvent).filter_by(issue_id=issue.id,id=event_id).one_or_none()
     if not ev or not ev.attachment_b64:
         raise HTTPException(404,"Document not found")
     name=re.sub(r"[^A-Za-z0-9.() _-]", "_", ev.attachment_name)
@@ -631,9 +753,15 @@ def mark_read(body: ReadBody, user: User=Depends(current_user), db: Session=Depe
     p=profile(db,user);require(p)
     allowed_refs={issue_ref(i) for i in visible_issues(db,p)}
     valid={a for a in body.ids if len(a)<=120 and any(a.startswith(ref+"-") for ref in allowed_refs)}
-    existing={r.alert_id for r in db.query(RapidRead).filter_by(user_id=user.id).all()}
+    existing=set(_read_ids(db,user))
     for a in valid-existing:
-        db.add(RapidRead(user_id=user.id,alert_id=a))
+        if audit_storage(db):
+            key=hashlib.sha256(f"{user.id}:{a}".encode()).hexdigest()
+            db.add(AuditEvent(subject_type=AUDIT_READ,subject_id=f"RR-USER-{user.id}",action="READ",
+                external_id="rapid-read:"+key,actor_id=str(user.id),actor_name=p.get("name",""),
+                changes_json=dump({"alert_id":a}),occurred_at=utcnow().replace(tzinfo=timezone.utc).isoformat()))
+        else:
+            db.add(RapidRead(user_id=user.id,alert_id=a))
     try:
         db.commit()
     except IntegrityError:

@@ -5,6 +5,7 @@ import json
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import inspect
 from app import rapid_response as rr
 from app.access import default_permissions
 from app.models import (AccessGrant, CampaignEvidence, EvidenceAssessment,
@@ -12,9 +13,18 @@ from app.models import (AccessGrant, CampaignEvidence, EvidenceAssessment,
 from test_casework_workflow import dataset
 
 
-@pytest.fixture
-def system(monkeypatch):
+@pytest.fixture(params=["dedicated", "protected-startup"])
+def system(monkeypatch, request):
     db = dataset()
+    if request.param == "protected-startup":
+        # Replicate the DEV2 Docker default, where startup skips schema creation.
+        monkeypatch.setenv("BAWASLU_STARTUP_READ_ONLY","1")
+        # No new Rapid Response tables exist on the protected database.
+        for table in reversed((rr.RapidIssue.__table__,rr.RapidEvent.__table__,rr.RapidRead.__table__)):
+            table.drop(db.get_bind())
+        assert not any(inspect(db.get_bind()).has_table(name) for name in rr.TABLES)
+    else:
+        monkeypatch.delenv("BAWASLU_STARTUP_READ_ONLY",raising=False)
     officer = db.query(AccessGrant).filter_by(user_id=4).one()
     officer.access_role = "National Analyst"
     officer.permissions_json = json.dumps({**default_permissions("National Analyst"),
@@ -33,6 +43,8 @@ def system(monkeypatch):
                 "actions":[{"en":"Verify source"}]})
     monkeypatch.setattr(rr,"_priority_sources",sources)
     yield db,fixed
+    if request.param == "protected-startup":
+        assert not any(inspect(db.get_bind()).has_table(name) for name in rr.TABLES)
     db.close()
 
 
@@ -126,3 +138,48 @@ def test_collection_updates_and_unknown_sentiment(system,monkeypatch):
     rr.mark_read(rr.ReadBody(ids=[alert_id]),user(db,4),db)
     assert alert_id in rr.board(user(db,4),db)["reads"]
     assert alert_id not in rr.board(user(db,1),db)["reads"]
+
+
+def test_monitor_issue_catalog_and_permissions(system,monkeypatch):
+    db,now=system
+    def priorities(session,p,domain):
+        return {"priorities":[{"title":{"en":"Source-backed priority"},"locations":["Riau"],
+          "origin":{"domain":domain,"signature":"current"},"sources":[{"key":"90:11"}]}]}
+    monkeypatch.setattr(rr,"priority_catalog",priorities)
+    for uid in (1,4):
+        data=rr.board(user(db,uid),db)
+        assert data["can_write"] is True
+        catalog=rr.catalog("electoral",user(db,uid),db)["sources"]
+        assert len(catalog)==1 and catalog[0]["existing_id"] is None
+    ref=start(db)["id"]
+    assert rr.catalog("electoral",user(db,4),db)["sources"][0]["existing_id"]==ref
+    grant=db.query(AccessGrant).filter_by(user_id=4).one()
+    grant.permissions_json=json.dumps({**default_permissions("National Analyst"),"add_intelligence":False})
+    db.commit()
+    assert rr.board(user(db,4),db)["can_write"] is False
+    rejected(db,lambda:rr.catalog("electoral",user(db,4),db),403)
+    rejected(db,lambda:action(db,ref,4,1,"end",notes="Not authorized"),403)
+
+
+def test_read_only_demo_is_not_an_operational_account():
+    p={"role":"National Administrator","status":"Active","permissions":default_permissions("National Administrator"),"read_only_demo":True}
+    with pytest.raises(HTTPException) as err:
+        rr.require(p)
+    assert err.value.status_code==403
+
+
+def test_monitor_persists_across_requests(system):
+    from sqlalchemy.orm import Session
+    db,_=system
+    ref=start(db)["id"]
+    action(db,ref,4,1,"response",response_type="Information verification",
+           outcome="Information verified",notes="Verified in isolated QA")
+    with Session(db.get_bind()) as fresh:
+        result=rr.board(user(fresh,1),fresh)
+        assert result["can_write"]
+        assert result["items"][0]["id"]==ref
+        assert result["items"][0]["records"][0]["outcome"]=="Information verified"
+        assert result["items"][0]["version"]==2
+        if rr.audit_storage(fresh):
+            rows=fresh.query(rr.AuditEvent).filter_by(subject_type=rr.AUDIT_STORE).all()
+            assert rows and all(row.subject_id.startswith("RR-") for row in rows)

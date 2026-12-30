@@ -426,3 +426,21 @@ def test_unverified_authority_is_a_trusted_disclosure_not_a_model_invention():
 def test_asking_for_evidence_to_assess_robustness_is_not_a_claim_of_robustness():
     text = "To determine the composition of unregistered cases and assess supervision robustness, a breakdown by intake type (laporan/temuan) and reasons for exclusion is required. This information is not present in the cited evidence."
     assert not visual.inference_error(dict(text=text, refs=["W"]), [SOURCE])
+
+
+def test_aggregate_counts_do_not_support_an_often_due_to_explanation():
+    block = dict(
+        text="More than half of the alleged violations were registered for further handling, but a substantial portion was not registered, often due to not meeting formal or material requirements.",
+        refs=["W"],
+    )
+    assert visual.inference_error(block, [SOURCE])
+    assert not visual.inference_error(
+        dict(block, text="The source does not explain why cases were not registered."),
+        [SOURCE],
+    )
+    explained = dict(
+        SOURCE,
+        excerpt=SOURCE["excerpt"]
+        + " The excluded cases did not meet formal requirements.",
+    )
+    assert not visual.inference_error(block, [explained])

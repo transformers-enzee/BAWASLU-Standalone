@@ -79,6 +79,27 @@ def inference_error(block, sources):
     if not intake_candidates(cited):
         return ""
     for sentence in re.split(r"(?<=[.!?])\s+|\n", block["text"]):
+        reason_claim = re.search(
+            r"(?:unregistered|not registered|non.registration|excluded|tidak diregistrasi).{0,120}(?:due to|because|owing to|lack|insufficient|karena)",
+            sentence,
+            re.I,
+        )
+        if reason_claim and not re.search(
+            r"cannot|unknown|not (?:known|established|provided)|does not (?:explain|establish)|tidak diketahui",
+            sentence,
+            re.I,
+        ):
+            if re.search(
+                r"formal|material|evidence|bukti|syarat", sentence, re.I
+            ) and not any(
+                re.search(
+                    r"formal|formil|materi[ai]l|evidence|bukti|syarat|tidak memenuhi",
+                    source["excerpt"],
+                    re.I,
+                )
+                for source in cited
+            ):
+                return "The cited record gives registration counts, not reasons. Remove the unsupported explanation for non-registration, including hedges such as often or may. Say that the reasons require a case-level breakdown."
         if re.search(
             r"cannot|can.t|does not|do not|not establish|no evidence|unsupported|unjustified|unfounded|not (?:fully |directly |necessarily )?supported|not (?:fully )?established|tidak|belum|bukan|insufficient|unproven",
             sentence,

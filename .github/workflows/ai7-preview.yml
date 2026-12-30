@@ -1,13 +1,13 @@
 name: AI7 visibility preview only
+# TEMPORARY COST-CONTAINMENT PAUSE: no automatic model/API execution.
 on:
-  push:
-    branches: [feat/dev3-ai-knowledge]
-    paths: ['.github/workflows/ai7-preview.yml']
+  workflow_dispatch:
 permissions:
   contents: read
   packages: write
 jobs:
   publish:
+    if: false # Paused pending OpenAI billing investigation
     if: github.event.before == '79aa80cea90ca77cb298f4b0721d0ef6b62f572a' && contains(github.event.head_commit.message, '[ai7-visibility-preview]')
     runs-on: ubuntu-24.04
     timeout-minutes: 35

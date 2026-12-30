@@ -82,6 +82,29 @@ async def main():
             ],
         )
         storage.Base.metadata.create_all(engine)
+        # Diagnostic record for the isolated, synthetic QA process only.
+        from app.ai7.research import Provider
+        from contextvars import ContextVar
+
+        events = ContextVar("qa_events", default=None)
+        original = Provider.call
+
+        async def instrumented(provider, stage, instructions, packet, **options):
+            out = await original(provider, stage, instructions, packet, **options)
+            log = events.get()
+            if log is not None and stage.startswith("review"):
+                log.append(
+                    {
+                        "stage": stage,
+                        "accepted": out.get("accepted"),
+                        "complete": out.get("complete"),
+                        "issues": out.get("issues"),
+                        "blocks": packet["blocks"],
+                    }
+                )
+            return out
+
+        Provider.call = instrumented
         tokens = [identifier() for _ in range(4)]
         owners = []
         with SessionLocal() as db:
@@ -131,6 +154,8 @@ async def main():
                 group=group,
                 eligible=False,
             )
+            diagnostics = []
+            context_token = events.set(diagnostics)
             start = time.monotonic()
             try:
                 async with httpx.AsyncClient(
@@ -198,6 +223,9 @@ async def main():
             except Exception as err:
                 rec["eligible"] = False
                 rec["error"] = type(err).__name__
+            events.reset(context_token)
+            if not rec["eligible"] or len(diagnostics) > 1:
+                rec["reviews"] = diagnostics
             print(
                 case,
                 group,

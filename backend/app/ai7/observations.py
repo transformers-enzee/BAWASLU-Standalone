@@ -184,13 +184,11 @@ def supported_points(measures, calendar, sources, blocks, lang):
         re.I,
     )
     excluded = {key for b in blocks if conflict.search(b["text"]) for key in b["refs"]}
-    computed = eligible_calendars(calendar, blocks)
+    computed = eligible_calendars(calendar, blocks) or singles(sources, blocks, lang)
     seen = {p["source"] for p in computed}
     result = computed + [
         p
         for p in measures
         if isinstance(p.get("source"), str) and p["source"] not in seen
     ]
-    if not result:
-        result = singles(sources, blocks, lang)
     return [p for p in result if p["source"] not in excluded]

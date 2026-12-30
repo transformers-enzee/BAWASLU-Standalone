@@ -491,3 +491,18 @@ def test_public_scope_discovery_is_parallel_and_balanced():
     assert len(recorded) == 3
     assert "parallel0" in urls[0] and "parallel1" in urls[1]
     assert provider.subqueries == ["Region A news", "Region B news"]
+
+
+def test_malformed_group_cannot_hide_a_literal_single_statistic():
+    from app.ai7.observations import supported_points
+
+    s = dict(id="W", title="Agency", excerpt="Annual 2024 report. 34 closed files.")
+    b = dict(text="The agency recorded 34 closed files.", refs=["W"])
+    malformed = dict(source="W", unit="", kind="single", value=34)
+    data = supported_points([malformed], [], [s], [b], "English")
+    assert contract.charts(data, [s])[0]["points"][0]["value"] == 34
+
+
+def test_adjacent_chunks_preserve_exact_quotes():
+    passage = "a" * 895 + " interrupted service and completed repairs. " + "z" * 4000
+    assert "interrupted service" in reader.select(passage, "interrupted service")

@@ -76,9 +76,13 @@ def select(text, question, limit=3800):
     chunks = [text[i : i + 900] for i in range(0, len(text), 900)]
     score = lambda i: len(tokens & set(re.findall(r"\w+", chunks[i].lower())))
     order = sorted(range(1, len(chunks)), key=score, reverse=True)
-    return "\n…\n".join(
-        chunks[i] for i in sorted([0] + order[: max(0, limit // 900 - 1)])
-    )[:limit]
+    indices = sorted([0] + order[: max(0, limit // 900 - 1)])
+    result = chunks[0]
+    for prev, current in zip(indices, indices[1:]):
+        if current != prev + 1:
+            result += "\n…\n"
+        result += chunks[current]
+    return result[:limit]
 
 
 async def read(url, question="", attachment=False):

@@ -9,13 +9,13 @@ permissions:
   packages: write
 jobs:
   publish:
-    if: github.event.before == '5f4d3a620a39b0e767daa5c3670d40b2137da32e' && contains(github.event.head_commit.message, '[publish-verified-ai7]')
+    if: github.event.before == 'f15649d7093c552fa7aa23dbe5305f7324449285' && contains(github.event.head_commit.message, '[publish-verified-ai7]')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      SOURCE_SHA: 5f4d3a620a39b0e767daa5c3670d40b2137da32e
-      RUN: '52671306248'
-      REGRESSION: '52671306207'
+      SOURCE_SHA: f15649d7093c552fa7aa23dbe5305f7324449285
+      RUN: '52704970138'
+      REGRESSION: '52704970181'
       IMAGE: ghcr.io/transformers-enzee/bawaslu-standalone
     services:
       postgres:
@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5f4d3a620a39b0e767daa5c3670d40b2137da32e
+          ref: f15649d7093c552fa7aa23dbe5305f7324449285
           persist-credentials: false
       - name: Check successful validation and full backend on this revision
         env:

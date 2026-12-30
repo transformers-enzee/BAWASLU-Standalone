@@ -136,6 +136,8 @@ box-shadow:0 2px 8px rgba(16,24,40,.07)}
 transition:width .18s ease}
 .progress .ptext{font-size:12px;color:var(--muted);margin-top:5px}
 .toolbar .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.storage-warning{margin-top:10px;padding:10px 12px;border:1px solid #f0b8b2;background:#fdeceb;
+color:#8a1c13;border-radius:8px;font-size:12.5px;line-height:1.45}
 button{font:600 13px/1 inherit;padding:9px 13px;border-radius:7px;border:1px solid #101828;
 background:#101828;color:#fff;cursor:pointer}
 button.secondary{background:#fff;color:#101828}
@@ -260,6 +262,15 @@ SCRIPT = r"""
  var EXPECTED=JSON.parse(document.getElementById('expected').textContent);
  var mem={};
  try{var saved=JSON.parse(localStorage.getItem(KEY)||'{}');for(var k in saved)mem[k]=saved[k];}catch(e){}
+ // Some viewers (sandboxed frames, opaque origins) silently block storage. Say so loudly
+ // instead of losing a session's decisions on the next reload.
+ var STORAGE_OK=(function(){try{var probe='v6-review:probe';
+  localStorage.setItem(probe,'1');localStorage.removeItem(probe);return true}catch(e){return false}})();
+ if(!STORAGE_OK){var warning=document.getElementById('storage-warning');
+  if(warning){warning.hidden=false;warning.innerHTML='<strong>This viewer cannot save your '+
+   'decisions.</strong> Everything you decide stays in this tab and is lost when it reloads '+
+   'or closes. Open this file in a normal browser tab, or use <em>Save progress</em> before '+
+   'closing and <em>Load progress</em> to restore it.';}}
  function get(key){return mem[key]||{}}
  function put(key,patch){var v=get(key);for(var k in patch)v[k]=patch[k];mem[key]=v;
   try{localStorage.setItem(KEY,JSON.stringify(mem))}catch(e){}}
@@ -411,6 +422,76 @@ SCRIPT = r"""
     'each is recorded as its own decision.';}
   });
  });
+ function progressPayload(){
+  var rows=[];
+  EXPECTED.forEach(function(key){
+   var d=get(key);
+   if(!d.decision)return;
+   var parts=key.split('|');
+   rows.push({case_public_id:parts[0],field:parts[1],decision:d.decision,
+    corrected_value:d.corrected_value||'',note:d.note||'',source:d.source||'INDIVIDUAL'});
+  });
+  return {kind:'V6_REVIEW_PROGRESS',review_bundle_sha256:body.dataset.bundle,
+   package_sha256:body.dataset.package,
+   saved_at:new Date().toISOString().replace(/\.\d+Z$/,'Z'),
+   decided:rows.length,expected:EXPECTED.length,decisions:rows};
+ }
+ document.getElementById('save-progress').addEventListener('click',function(){
+  var gate=document.getElementById('gate');
+  var payload=progressPayload();
+  if(!payload.decided){
+   gate.classList.add('show');
+   gate.textContent='Nothing to save yet: no field carries a decision.';
+   return;
+  }
+  var blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='v6-review-progress.json';document.body.appendChild(a);a.click();
+  a.remove();setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
+  gate.classList.remove('show');
+  gate.classList.add('show');
+  gate.textContent='Saved '+payload.decided+' of '+payload.expected+' decided field(s) to '+
+   'v6-review-progress.json. The consolidated export stays gated until all '+
+   payload.expected+' are decided.';
+ });
+ document.getElementById('load-progress').addEventListener('click',function(){
+  document.getElementById('progress-file').click();
+ });
+ document.getElementById('progress-file').addEventListener('change',function(){
+  var input=this,file=input.files&&input.files[0];
+  if(!file)return;
+  var gate=document.getElementById('gate');
+  var reader=new FileReader();
+  reader.onload=function(){
+   var data;
+   try{data=JSON.parse(reader.result)}catch(e){
+    gate.classList.add('show');gate.textContent='That file is not readable JSON.';return;
+   }
+   if(data.review_bundle_sha256&&data.review_bundle_sha256!==body.dataset.bundle){
+    gate.classList.add('show');
+    gate.textContent='That progress file belongs to review bundle '+
+     data.review_bundle_sha256.slice(0,16)+'; this page is '+body.dataset.bundle.slice(0,16)+
+     '. Decisions were not loaded.';
+    return;
+   }
+   var applied=0;
+   (data.decisions||[]).forEach(function(row){
+    var key=row.case_public_id+'|'+row.field;
+    if(EXPECTED.indexOf(key)<0)return;
+    put(key,{decision:row.decision,corrected_value:row.corrected_value||'',
+     note:row.note||'',source:row.source||'INDIVIDUAL'});
+    applied++;
+   });
+   Object.keys(SYNC).forEach(function(key){SYNC[key]()});
+   paint();
+   var c=counts();
+   gate.classList.add('show');
+   gate.textContent='Loaded '+applied+' decision(s) from '+file.name+'; '+c.done+' of '+c.total+
+    ' fields are now decided.';
+  };
+  reader.readAsText(file);
+  input.value='';
+ });
  document.getElementById('export').addEventListener('click',function(){
   var gate=document.getElementById('gate');
   var c=counts();
@@ -455,6 +536,11 @@ SCRIPT = r"""
   a.download='v6-calibration-decisions.json';document.body.appendChild(a);a.click();
   a.remove();setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
  });
+ if(!STORAGE_OK){
+  window.addEventListener('beforeunload',function(e){
+   if(counts().done){e.preventDefault();e.returnValue='';}
+  });
+ }
  paint();
 })();
 """
@@ -708,8 +794,12 @@ def render_html(bundle, bundle_sha256):
                '<div class="ptext"><span id="count">0 of 0 fields decided</span> · '
                '<span id="cases-done">0 of 5 cases complete</span></div></div>'
                '<div class="actions"><button id="export">Export all five reviews</button>'
+               '<button class="secondary" id="save-progress" type="button">Save progress</button>'
+               '<button class="secondary" id="load-progress" type="button">Load progress</button>'
+               '<input type="file" id="progress-file" accept="application/json" hidden>'
                '<button class="secondary" type="button" onclick="window.print()">Print</button>'
-               '</div><div class="gate" id="gate"></div></div>')
+               '</div><div class="storage-warning" id="storage-warning" hidden></div>'
+               '<div class="gate" id="gate"></div></div>')
     out.append(_summary_html(bundle))
     out.append('<nav class="cases"><strong>Jump to:</strong> ')
     for index, case in enumerate(bundle["cases"], 1):

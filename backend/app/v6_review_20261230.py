@@ -47,11 +47,12 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import assessment_relevance_20261230 as overall
 from . import benchmark_private_20261229 as store
-from . import benchmark_v6_calibration_20261229 as calibration
-from . import v6_criteria_20261229 as criteria
+from . import benchmark_v6_calibration_20261230 as calibration
+from . import v6_criteria_20261230 as criteria
 
-REVIEW_VERSION = "BAWASLU_V6_REVIEW_20261229_2"
+REVIEW_VERSION = "BAWASLU_V6_REVIEW_20261230_3"
 STORE_DIR = "review/v6-review"
 PAGE_NAME = "v6-calibration-review.html"
 COMPANION_NAME = "v6-calibration-review.json"
@@ -75,11 +76,12 @@ FIELD_LABELS = {
     "unknowns": "Unknown and insufficient information",
     "phase2": "Conditional Phase 2 decision",
     "human_review": "HR01–HR03 recommendation",
+    "jurisdiction": "Electoral jurisdiction",
 }
 
-ASSESSMENT_FIELDS = ("geography", "province_regency", "candidate_identity", "screening",
-                     "r03_categories", "claim_attribution", "dates", "unknowns", "phase2",
-                     "human_review")
+ASSESSMENT_FIELDS = ("jurisdiction", "geography", "province_regency", "candidate_identity",
+                     "screening", "r03_categories", "claim_attribution", "dates", "unknowns",
+                     "phase2", "human_review")
 
 AMBIGUOUS_ATTRIBUTION = ("AMBIGUOUS", "INFERRED", "IMPLICIT", "MULTIPLE", "PARTIAL",
                          "MIXED", "UNKNOWN")
@@ -200,6 +202,10 @@ def _summary(path, block, registry):
         proposed = proposed or {}
         gates = ", ".join("%s=%s" % (k, proposed.get(k)) for k in ("P201", "P202", "P203", "P204"))
         return "%s · execution allowed: %s" % (gates, proposed.get("execution_allowed"))
+    if path == "jurisdiction":
+        proposed = proposed or {}
+        return "%s · mandate %s · %s" % (proposed.get("primary"), proposed.get("mandate"),
+                                         proposed.get("note", ""))
     if path == "human_review":
         proposed = proposed or {}
         return "%s · reasons: %s · automatic referral: %s" % (
@@ -282,11 +288,15 @@ def _attention(path, block, case):
     return level, reasons
 
 
-def _criterion_field(code, record, proposal):
+def _criterion_field(code, record, proposal, stated_state=None):
     """One ER/BR criterion, always with a state, a basis and its evidence."""
     level = None
     reasons = []
-    if proposal["state"] == criteria.UNDETERMINED:
+    if stated_state and stated_state != proposal["state"]:
+        level, reasons = ATTENTION_HIGH, [
+            "the package states %s here but the corrected rule reads %s"
+            % (stated_state, proposal["state"])]
+    elif proposal["state"] == criteria.UNDETERMINED:
         level, reasons = ATTENTION_MEDIUM, [
             "relevance criterion requires developer judgment: %s" % (
                 proposal.get("settling_evidence") or "no supporting span was found")]
@@ -339,26 +349,38 @@ def _field(path, label, block, registry, group, evidence_kind):
 def case_fields(case, registry):
     reference = case["proposed_reference"]
     relevance = reference.get("relevance") or {}
-    authored = ((relevance.get("proposed") or {}).get("criteria") or {})
-    proposals = criteria.derive_all(case, registry["criteria"], authored)
+    stated = (relevance.get("proposed") or {}).get("criteria") or {}
+    proposals, jurisdiction_result = criteria.derive_all(case, registry["criteria"])
+    derived = criteria.overall_relevance(proposals)
 
-    fields = [_field("relevance", FIELD_LABELS["relevance"], relevance, registry,
-                     "Relevance", "PROPOSED_AI")]
+    relevance_block = dict(relevance)
+    relevance_block["proposed"] = dict(relevance.get("proposed") or {})
+    relevance_block["proposed"]["label"] = derived["label"]
+    relevance_block["derived"] = derived
+    relevance_block["consistency"] = overall.check(
+        (relevance.get("proposed") or {}).get("label"), stated)
+    fields = [_field("relevance", FIELD_LABELS["relevance"], relevance_block, registry,
+                     "Relevance", "DERIVED_FROM_CRITERIA")]
     for code, record in registry["criteria"].items():
-        fields.append(_criterion_field(code, record, proposals[code]))
+        fields.append(_criterion_field(code, record, proposals[code], stated.get(code)))
+    jurisdiction_block = {"status": criteria.PROPOSED, "proposed": jurisdiction_result,
+                          "confidence": "MEDIUM",
+                          "note": "read from the post's own jurisdiction markers"}
     for key in ASSESSMENT_FIELDS:
-        fields.append(_field(key, FIELD_LABELS[key], reference.get(key, {}), registry,
-                             "Assessment", "PROPOSED_AI"))
+        block = jurisdiction_block if key == "jurisdiction" else reference.get(key, {})
+        fields.append(_field(key, FIELD_LABELS[key], block, registry, "Assessment",
+                             "DERIVED_BY_RULE" if key == "jurisdiction" else "PROPOSED_AI"))
     for field in fields:
         if field["path"] == "r03_categories":
             rows = ((reference.get("r03_categories") or {}).get("proposed") or {}).get("proposed") or []
             field["registry_records"] = [
                 dict(code=row.get("code"), **(registry["violations"].get(row.get("code")) or {}))
                 for row in rows]
-    return fields, proposals
+    return fields, proposals, jurisdiction_result, derived, stated
 
 
-def _case_flags(case, proposals, provenance):
+def _case_flags(case, proposals, provenance, jurisdiction_result=None, derived=None,
+                stated=None):
     """Case-level reasons a reviewer should slow down, stated as facts about this case."""
     flags = []
     affirmative = sum(1 for item in proposals.values() if item["state"] == criteria.YES)
@@ -366,21 +388,37 @@ def _case_flags(case, proposals, provenance):
         flags.append({"flag": "INSUFFICIENT_SOURCE_EVIDENCE",
                       "detail": "only %d of 12 criteria have a supporting span in the post"
                                 % affirmative})
-    if not criteria.domain_present(case.get("text") or ""):
+    if jurisdiction_result and jurisdiction_result.get("primary") == "UNKNOWN":
         flags.append({"flag": "NO_ELECTORAL_ANCHOR",
-                      "detail": "the post carries no electoral-domain anchor in its own wording"})
+                      "detail": "the post carries no jurisdiction marker this rule recognises"})
     if provenance and provenance.get("status") not in (None, "VERIFIED"):
         flags.append({"flag": "PROVENANCE_" + str(provenance.get("status")),
                       "detail": "sampling provenance is not fully verified for this case"})
+    if stated and derived:
+        disagreements = [code for code, state in stated.items()
+                         if code in proposals and state != proposals[code]["state"]]
+        if disagreements:
+            flags.append({"flag": "PACKAGE_STATE_DISAGREES_WITH_RULE",
+                          "detail": "%d criterion state(s) differ from the corrected rule: %s"
+                                    % (len(disagreements), ", ".join(sorted(disagreements)))})
+    if jurisdiction_result and jurisdiction_result.get("in_bawaslu_scope") is False:
+        flags.append({"flag": "OUTSIDE_SUPERVISORY_MANDATE",
+                      "detail": "%s: %s" % (jurisdiction_result["primary"],
+                                            jurisdiction_result.get("note"))})
+    if derived and derived["label"] == overall.IRRELEVANT:
+        flags.append({"flag": "NO_ELECTORAL_OR_INSTITUTIONAL_RELEVANCE",
+                      "detail": "all twelve criteria are NO, so this case is a control for "
+                                "extraction rather than for relevance"})
     return flags
 
 
-def build_bundle(package, package_sha256, registry=None, provenance=None, previous=None):
+def build_bundle(package, package_sha256, registry=None, provenance=None, previous=None,
+                 revision=None):
     registry = registry or registry_records()
     cases, tallies = [], None
     for case in package["cases"]:
         reference = case["proposed_reference"]
-        fields, proposals = case_fields(case, registry)
+        fields, proposals, jurisdiction_result, derived, stated = case_fields(case, registry)
         tally = criteria.counts(proposals)
         tallies = tally if tallies is None else {k: tallies[k] + tally[k] for k in tally}
         evidence = _excerpts(case)
@@ -404,7 +442,10 @@ def build_bundle(package, package_sha256, registry=None, provenance=None, previo
             "fields": fields,
             "criteria": proposals,
             "criteria_counts": tally,
-            "flags": _case_flags(case, proposals, case_provenance),
+            "jurisdiction": jurisdiction_result,
+            "overall_relevance": derived,
+            "flags": _case_flags(case, proposals, case_provenance, jurisdiction_result, derived,
+                                 stated),
             "reference_provenance": reference.get("provenance"),
             "sampling_provenance": case_provenance,
         })
@@ -428,6 +469,7 @@ def build_bundle(package, package_sha256, registry=None, provenance=None, previo
         "reference_status": package["reference_status"],
         "reviewer": package.get("reviewer"),
         "supersedes": previous,
+        "revision": revision,
         "registry": {"version": registry["version"], "status": registry["status"]},
         "criteria_summary": tallies,
         "attention": attention,
@@ -713,8 +755,9 @@ def render_html(bundle, bundle_sha256):
                html.escape(bundle["registry"]["version"]), html.escape(bundle["package_status"]),
                html.escape(bundle["reference_status"])),
            '<header><h1>V6 calibration — private developer review</h1>',
-           '<p>%s · %s · package %s · bundle %s</p></header>' % (
+           '<p>%s · %s · revision %s · package %s · bundle %s</p></header>' % (
                html.escape(bundle["calibration_version"]), html.escape(bundle["dataset_id"]),
+               html.escape(str(bundle.get("revision"))),
                html.escape(bundle["package_sha256"][:16]), html.escape(bundle_sha256[:16])),
            '<main>',
            '<div class="banner"><strong>Every proposed value below is an AI-assisted proposal, '
@@ -730,7 +773,9 @@ def render_html(bundle, bundle_sha256):
                    'color:#334155">This review version <strong>supersedes %s</strong> '
                    '(companion digest %s). Decisions exported from the superseded page are '
                    'refused.</div>' % (
-                       html.escape(str(previous.get("review_version", ""))),
+                       html.escape(str(previous.get("review_version", "")) + (
+                           " revision %s" % previous["revision"]
+                           if previous.get("revision") else "")),
                        html.escape(str(digest)[:24])))
     out.append('<div class="legend"><span class="tag source">direct source evidence</span>'
                '<span class="tag registry">registry-derived</span>'
@@ -783,8 +828,8 @@ def render_html(bundle, bundle_sha256):
     return "\n".join(out)
 
 
-def build(package, package_sha256, registry=None, provenance=None, previous=None):
-    bundle = build_bundle(package, package_sha256, registry, provenance, previous)
+def build(package, package_sha256, registry=None, provenance=None, previous=None, revision=None):
+    bundle = build_bundle(package, package_sha256, registry, provenance, previous, revision)
     companion = json.dumps(bundle, indent=2, ensure_ascii=False)
     bundle_sha256 = hashlib.sha256(companion.encode("utf-8")).hexdigest()
     return {"bundle": bundle, "html": render_html(bundle, bundle_sha256),
@@ -823,7 +868,9 @@ def write_bundle(package, package_sha256, directory=None, provenance=None):
                     "companion_sha256": last["companion_sha256"],
                     "page_sha256": last["page_sha256"],
                     "package_sha256": last["package_sha256"]}
-    built = build(package, package_sha256, registry=None, provenance=provenance, previous=previous)
+    revision = len(history) + 1
+    built = build(package, package_sha256, registry=None, provenance=provenance,
+                  previous=previous, revision=revision)
     folder = resolved / STORE_DIR
     folder.mkdir(parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
@@ -835,7 +882,7 @@ def write_bundle(package, package_sha256, directory=None, provenance=None):
         written[name] = {"path": str(path), "bytes": path.stat().st_size,
                          "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
     entry = {
-        "recorded_at": _stamp(), "review_version": REVIEW_VERSION,
+        "recorded_at": _stamp(), "review_version": REVIEW_VERSION, "revision": revision,
         "package_sha256": package_sha256,
         "companion_sha256": written[COMPANION_NAME]["sha256"],
         "page_sha256": written[PAGE_NAME]["sha256"],
@@ -861,6 +908,45 @@ def _parse_stamp(value):
         return datetime.fromisoformat(text)
     except ValueError:
         raise ValueError("unreadable export timestamp: %r" % value)
+
+
+def _final_relevance(rows, bundle):
+    """The reviewer's own criterion decisions, and the outcome they require."""
+    index = {(row.get("case_public_id"), row.get("field")): row for row in rows}
+    verdicts = []
+    for case in bundle["cases"]:
+        states = {}
+        for field in case["fields"]:
+            if not field["path"].startswith("relevance."):
+                continue
+            code = field["path"].split(".", 1)[1]
+            row = index.get((case["public_id"], field["path"])) or {}
+            decision = row.get("decision")
+            if decision == "CONFIRM":
+                states[code] = field["proposed"]
+            elif decision == "CORRECT":
+                value = (row.get("corrected_value") or "").strip().upper()
+                if value not in overall.STATES:
+                    raise ValueError("a corrected criterion must be YES, NO or UNDETERMINED: %s"
+                                     % field["path"])
+                states[code] = value
+            else:
+                states[code] = criteria.UNDETERMINED
+        overall_row = index.get((case["public_id"], "relevance")) or {}
+        decision = overall_row.get("decision")
+        if decision == "CORRECT":
+            stated = (overall_row.get("corrected_value") or "").strip().upper()
+        elif decision == "CONFIRM":
+            proposed = next(field["proposed"] for field in case["fields"]
+                            if field["path"] == "relevance")
+            stated = proposed.get("label") if isinstance(proposed, dict) else proposed
+        else:
+            stated = overall.UNDETERMINED
+        verdict = overall.check(stated, states)
+        verdicts.append({"case_public_id": case["public_id"], "stated": stated,
+                         "required": verdict["expected"]["label"],
+                         "consistent": verdict["consistent"], "reason": verdict["reason"]})
+    return verdicts
 
 
 def validate_decisions(payload, package, package_sha256, directory=None):
@@ -915,8 +1001,16 @@ def validate_decisions(payload, package, package_sha256, directory=None):
                              % row.get("field"))
         if row["decision"] == "UNRESOLVED" and not (row.get("note") or "").strip():
             raise ValueError("an unresolved field needs a reason: %s" % row.get("field"))
+    verdicts = _final_relevance(rows, build_bundle(package, package_sha256))
+    contradictions = [row for row in verdicts if not row["consistent"]]
+    if contradictions:
+        raise ValueError("the decisions would export a contradictory relevance outcome: %s"
+                         % "; ".join("%s stated %s but %s"
+                                     % (row["case_public_id"], row["stated"], row["reason"])
+                                     for row in contradictions))
     return {"reviewer": reviewer, "exported_at": exported_at, "rows": rows,
-            "authoritative": authoritative, "expected": len(expected)}
+            "authoritative": authoritative, "expected": len(expected),
+            "relevance": verdicts}
 
 
 def record_decisions(payload, package, package_sha256, directory=None):

@@ -20,30 +20,25 @@ ROOT = BACKEND.parent
 
 POSTS = {
     "CANDIDATE_SUPPORTED": (
-        "Kepala Badan Pengawas Pemilu menyebut ada pasal yang diduga diselundupkan untuk "
-        "meloloskan pencalonan seorang calon wakil presiden. Pasal itu tidak ada dalam draf "
-        "awal yang diserahkan kepada dewan, menurut keterangan dalam sidang yang digelar "
-        "pekan lalu. Simak penjelasan lengkapnya dalam tayangan berikut ini."),
+        "Penyelenggara kota mengumumkan tahapan pendaftaran calon untuk pemilihan mendatang. "
+        "Seorang kandidat mendaftarkan berkasnya di kantor penyelenggara dan menerima tanda "
+        "terima resmi. Berkas itu akan diverifikasi sebelum penetapan daftar calon."),
     "CANDIDATE_NOT_INVOLVED": (
-        "Presiden memilih dua calon wakil presiden pengganti untuk mengisi kekosongan kursi. "
-        "Kedua nama akan melalui proses verifikasi sebelum sidang paripurna digelar pekan "
-        "ini. Keduanya dijadwalkan mengikuti pemeriksaan berkas di sekretariat negara pada "
-        "hari kerja berikutnya, tanpa catatan pelanggaran apa pun."),
+        "Seorang tokoh menghadiri acara organisasi kepemudaan di kota contoh. Dalam acara itu "
+        "ia menyampaikan sambutan singkat tentang pendidikan. Panitia menyebut kehadirannya "
+        "sebagai undangan biasa, tanpa kaitan dengan kegiatan pemilihan."),
     "R03_CATEGORY": (
-        "Petugas desa diduga membagikan uang tunai kepada warga menjelang pemungutan suara di "
-        "dua kelurahan, menurut laporan warga yang diterima pengawas pemilu setempat. Laporan "
-        "itu menyebut pembagian dilakukan di lima titik pada malam sebelum hari pemungutan "
-        "suara, dan pengawas telah meminta keterangan dari pihak terkait."),
+        "Petugas lingkungan diduga membagikan bantuan kepada warga menjelang hari pemungutan "
+        "suara di dua kelurahan. Laporan warga menyebut pembagian dilakukan di lima titik dan "
+        "pengawas setempat telah meminta keterangan dari pihak terkait."),
     "AMBIGUOUS_ALLEGATION": (
-        "Muncul berbagai isu yang patut menjadi perhatian bersama: dugaan keterlibatan oknum "
-        "perangkat desa, dugaan praktik serangan fajar, dan isu bantuan sosial. Jika ada "
-        "dugaan pelanggaran, dokumentasikan dan sampaikan melalui jalur pengaduan. Desa "
-        "membutuhkan demokrasi yang jujur, transparan, dan bermartabat."),
+        "Warga membahas sejumlah isu yang beredar di lingkungan mereka: dugaan keterlibatan "
+        "petugas, dugaan bantuan yang tidak tepat sasaran, dan isu lain yang belum jelas. "
+        "Warga diminta menyalurkan laporan melalui saluran resmi yang tersedia."),
     "MULTI_GEOGRAPHY_OR_ALIAS": (
-        "Mantan gubernur Jawa Barat itu kini menghadapi persoalan setelah kekalahannya dalam "
-        "pilkada Jakarta. Namanya terseret dalam kasus dugaan korupsi bank daerah, dan ia "
-        "telah diperiksa sebagai saksi di Jakarta. Perjalanan politiknya kini berada dalam "
-        "situasi sulit, menurut sejumlah pengamat yang dihubungi."),
+        "Seorang pejabat daerah menghadiri rapat koordinasi di ibu kota provinsi. Ia juga "
+        "disebut dalam laporan pemeriksaan sebuah lembaga negara, menurut keterangan yang "
+        "dikutip media. Pejabat lain menilai laporan itu belum berkaitan dengan tugasnya."),
 }
 
 

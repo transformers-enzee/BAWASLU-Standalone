@@ -18,8 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.db import SessionLocal  # noqa: E402
 from app.models import EvidenceAssessment, SocialListeningResult  # noqa: E402
 from app import benchmark_private_20261229 as store  # noqa: E402
-from app import benchmark_v6_calibration_20261229 as calibration  # noqa: E402
-from app import v6_review_20261229 as review  # noqa: E402
+from app import benchmark_v6_calibration_20261230 as calibration
+from app import benchmark_v6_calibration_20261229 as calibration_v1  # noqa: E402
+from app import v6_review_20261230 as review  # noqa: E402
 
 COLLECTION_CUTOFF = "2026-12-29"
 
@@ -54,10 +55,10 @@ def provenance_for(db, case, exposed, package):
            "checked against %d exposed result ids" % len(exposed["result_ids"]))
     worst = 0.0
     for text in exposed["texts"]:
-        worst = max(worst, calibration.similarity(case["text"], text))
-    _check(checks, "no near duplicate of an exposed post", worst < calibration.NEAR_DUPLICATE_THRESHOLD,
+        worst = max(worst, calibration_v1.similarity(case["text"], text))
+    _check(checks, "no near duplicate of an exposed post", worst < calibration_v1.NEAR_DUPLICATE_THRESHOLD,
            "highest shingle overlap with an exposed text is %.3f (threshold %.2f)"
-           % (worst, calibration.NEAR_DUPLICATE_THRESHOLD))
+           % (worst, calibration_v1.NEAR_DUPLICATE_THRESHOLD))
     assessed = db.query(EvidenceAssessment).filter(EvidenceAssessment.result_id == rid).count()
     _check(checks, "no prior C4/C5 assessment", assessed == 0,
            "%d stored assessment row(s) for this result" % assessed)
@@ -76,7 +77,7 @@ def main():
     package = calibration.load_private()
     path = store.directory() / calibration.STORE_PACKAGE_PATH
     package_sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    exposed = calibration.exposed_corpus()
+    exposed = calibration_v1.exposed_corpus()
     db = SessionLocal()
     try:
         provenance = {case["public_id"]: provenance_for(db, case, exposed, package)

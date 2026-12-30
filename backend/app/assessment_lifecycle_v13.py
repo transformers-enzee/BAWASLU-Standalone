@@ -98,10 +98,16 @@ class AssessmentStore:
             raise ValueError('Invalid version or input key')
         with self.engine.begin() as c:
             existing=self._row(c,scope,source,revision)
+            last=None
+            if not existing:
+                last=self._latest(c,scope,source)
+                # At READ COMMITTED a competing claim can become visible
+                # between statements. Reuse it only for the same input.
+                if last and last['revision']==revision:
+                    existing=last
             if existing:
                 if existing['input_key']!=key:raise ValueError('Revision input changed; explicit new revision required')
                 return dict(existing),False
-            last=self._latest(c,scope,source)
             if last:
                 if last['state']!='COMPLETE' or revision!=last['revision']+1 or previous_run_id!=last['run_id']:
                     raise ValueError('New revision must reference latest complete run; held/claimed runs require manual reconciliation')

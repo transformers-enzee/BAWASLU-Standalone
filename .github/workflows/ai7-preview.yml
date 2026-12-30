@@ -1,0 +1,150 @@
+name: AI7 visibility preview only
+on:
+  push:
+    branches: [feat/dev3-ai-knowledge]
+    paths: ['.github/workflows/ai7-preview.yml']
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    if: github.event.before == '79aa80cea90ca77cb298f4b0721d0ef6b62f572a' && contains(github.event.head_commit.message, '[ai7-visibility-preview]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      SOURCE_SHA: ${{ github.sha }}
+      IMAGE: ghcr.io/transformers-enzee/bawaslu-standalone
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: ai7_smoke
+          POSTGRES_PASSWORD: candidateOnly
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build isolated preview only
+        run: |
+          set -eu
+          docker build --target ai7-runtime --platform linux/amd64 --label "org.opencontainers.image.revision=$SOURCE_SHA" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --build-arg "BAWASLU_BUILD_COMMIT=$SOURCE_SHA" --build-arg "BAWASLU_BUILD_VERSION=ai7-preview-${SOURCE_SHA:0:12}" --tag "$IMAGE:ai7-preview-$SOURCE_SHA" .
+      - name: Start isolated runtime and verify health, access controls and a saved turn
+        env:
+          OPENAI_API_KEY: ${{ secrets.AI7_QA_OPENAI_API_KEY }}
+        run: |
+          set -eu
+          test -n "$OPENAI_API_KEY"
+          docker run --name candidate --network host -d -e OPENAI_API_KEY -e EXPECTED_REVISION="$SOURCE_SHA" -e DATABASE_URL=postgresql+psycopg://postgres:candidateOnly@127.0.0.1:5432/ai7_smoke -e BAWASLU_DUAL_LAYER=0 -e BAWASLU_AUTO_AI_SCREENING_ENABLED=false -e BAWASLU_AI_WORKER_ENABLED=false -e BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED=false "$IMAGE:ai7-preview-$SOURCE_SHA"
+
+          docker cp database/ai7_private.sql candidate:/tmp/private.sql
+          docker exec candidate sh -ec 'command -v pdftotext && command -v tesseract && tesseract --list-langs | grep -x ind'
+          docker exec -i candidate python - <<'PY'
+          """Smoke test inside the CI-only candidate, on disposable PostgreSQL."""
+          import json,os,time,uuid
+          from pathlib import Path
+          import httpx
+          from app.ai5.persistence import AI5SavedChat
+          from app.db import Base,SessionLocal,engine
+          from app.models import AccessGrant,SessionToken,User
+
+          assert engine.url.database=='ai7_smoke' and engine.url.host=='127.0.0.1'
+          assert os.environ["BAWASLU_STARTUP_READ_ONLY"]=="1"
+          assert os.environ["BAWASLU_AI7_ENABLED"]=="true"
+          assert Path("/app/frontend_dist/index.html").exists()
+          assert Path("app/ai7/references/id-bawaslu-2022-7.json").exists()
+          Base.metadata.create_all(engine,tables=[m.__table__ for m in [User,AccessGrant,SessionToken,AI5SavedChat]])
+          with engine.connect() as conn:
+              conn.connection.driver_connection.execute(Path("/tmp/private.sql").read_text())
+              conn.commit()
+          def uid():return str(uuid.uuid4())
+          headers=[]
+          with SessionLocal() as db:
+              for i in range(2):
+                  u=User(full_name='QA',email=f'test{i}@example.invalid',password_hash="unusable")
+                  db.add(u)
+                  db.flush()
+                  db.add(AccessGrant(user_id=u.id,access_role="National Analyst",geographic_scope="Nationwide",status="Active",permissions_json=json.dumps({"view_intelligence":True})))
+                  k=uid()
+                  db.add(SessionToken(user_id=u.id,token=k))
+                  headers.append({"Authorization":"Bearer "+k})
+              db.commit()
+          with httpx.Client(base_url='http://127.0.0.1:8000/api/',timeout=22) as c:
+              for _ in range(45):
+                  try:
+                      if c.get('health').status_code==200:break
+                  except httpx.TransportError:pass
+                  time.sleep(1)
+              assert c.get('health').json()['commit']==os.environ['EXPECTED_REVISION']
+              settings=c.get('public-settings').json()['public_settings']
+              assert settings['ai7_enabled'] and not settings['dania_enabled'] and not settings['ai6_enabled']
+              for p in ['ai-5/saved','ai-7/history','ai-7/readiness']:
+                  assert c.get(p).status_code in (401,403)
+                  assert c.get(p,headers=headers[0]).status_code==200
+              for p in ['ai-6/readiness','dania-ai/saved']:
+                  assert c.get(p,headers=headers[0]).status_code==404
+              assert c.get('ai-7/readiness',headers=headers[0]).json()['configured']
+              req=dict(chat_id=uid(),id=uid(),question="Translate 'Selamat pagi' into English.")
+              assert c.post('ai-7/chat',headers=headers[0],json=dict(req,mode="management")).status_code==403
+              out=c.post('ai-7/chat',headers=headers[0],json=req).raise_for_status().json()
+              assert out["saved"] and "good morning" in str(out['turn']['blocks']).lower()
+              assert out['turn']['trace']['build']==os.environ['EXPECTED_REVISION']
+              path='ai-7/history/'+req['chat_id']
+              assert c.get(path,headers=headers[1]).status_code==404
+              assert c.get(path,headers=headers[0]).json()['turns'][0]['blocks']==out['turn']['blocks']
+              print("Revision, defaults, access control, legacy endpoints, private schema, live turn and history passed.")
+
+          Path('/tmp/browser-token').write_text(headers[0]['Authorization'].split()[1])
+          PY
+      - name: Verify the signed-in navigation and composer in the packaged UI
+        working-directory: frontend
+        run: |
+          set -eu
+          npm ci --no-audit --no-fund
+          docker cp candidate:/tmp/browser-token "$RUNNER_TEMP/browser-token"
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright'
+          import {readFileSync} from 'node:fs'
+          const browser = await chromium.launch({channel:'chrome'})
+          try {
+            const page = await browser.newPage({viewport:{width:1440,height:1050}})
+            page.on('response', r => {if (r.status() >= 400) console.log(new URL(r.url()).pathname,r.status())})
+            await page.addInitScript(t=>localStorage.setItem('bawaslu_access_token',t),
+              readFileSync(process.env.RUNNER_TEMP+'/browser-token','utf8'))
+            await page.goto('http://127.0.0.1:8000/ai-7')
+            const link=page.locator('a[href="/ai-7"]:visible').first()
+            try {
+              await link.waitFor({timeout:15000})
+              await link.click()
+              await page.getByLabel('Message AI-7').waitFor({timeout:10000})
+              console.log('Signed-in AI-7 menu and chat composer visible')
+            } finally {
+              await page.screenshot({path:'ai7-visibility.png'})
+            }
+          } finally {await browser.close()}
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visibility
+          path: frontend/ai7-visibility.png
+          retention-days: 7
+      - name: Stop isolated runtime
+        if: always()
+        run: docker stop candidate || true
+      - name: Publish the exact smoke-tested ID and verify by immutable reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          tag="$IMAGE:ai7-preview-$SOURCE_SHA"
+          expected=$(docker image inspect "$tag" --format '{{.Id}}')
+          docker push "$tag" | tee "$RUNNER_TEMP/push.log"
+          digest=$(grep -oE 'digest: sha256:[a-f0-9]{64}' "$RUNNER_TEMP/push.log" | tail -1 | cut -d' ' -f2)
+          test -n "$digest"
+          docker pull --platform linux/amd64 "$IMAGE@$digest"
+          docker image inspect "$IMAGE@$digest" | jq -e --arg id "$expected" --arg sha "$SOURCE_SHA" '.[0] | .Id==$id and .Os=="linux" and .Architecture=="amd64" and .Config.Labels["org.opencontainers.image.revision"]==$sha'
+          echo "$IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"

@@ -30,6 +30,25 @@ class LifecycleTests(unittest.TestCase):
         self.store=AssessmentStore(self.engine)
     def tearDown(self):self.engine.dispose()
 
+    def test_claim_committed_between_read_snapshots(self):
+        # Model READ COMMITTED: the exact revision lookup missed the winner,
+        # but the following statement can already see its committed row.
+        from unittest.mock import patch
+        winner, claimed = self.store.claim(SCOPE, 'race', 1, 'a' * 64)
+        self.assertTrue(claimed)
+        lookup = self.store._row
+        for key in ('a' * 64, 'b' * 64):
+            misses = [True]
+            def first_read_misses(*args):
+                return None if misses and misses.pop() else lookup(*args)
+            with patch.object(self.store, '_row', side_effect=first_read_misses):
+                if key == winner['input_key']:
+                    row, acquired = self.store.claim(SCOPE, 'race', 1, key)
+                    self.assertEqual((row['run_id'], acquired), (winner['run_id'], False))
+                else:
+                    with self.assertRaisesRegex(ValueError, 'input changed'):
+                        self.store.claim(SCOPE, 'race', 1, key)
+
     def test_candidate_tracking_full_fixture_handoff_and_no_replay(self):
         calls=[]
         r=CandidateResolver([{'id':'candidate:1','name':'Example Person','aliases':[],

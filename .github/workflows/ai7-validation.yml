@@ -4,6 +4,7 @@ on:
     branches: [feat/dev3-ai-knowledge]
     paths:
       - 'backend/app/ai7/**'
+      - 'backend/app/assessment_lifecycle_v13.py'
       - 'backend/tests/test_ai7*.py'
       - 'backend/scripts/ai7_*.py'
       - 'frontend/src/pages/AI7Assistant.jsx'

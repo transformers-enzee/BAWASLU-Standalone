@@ -185,3 +185,58 @@ test("a compound download uses the correct saved versions without a model call",
     ]);
   expect(others).toEqual([]);
 });
+
+test("a complete partition displays exact counts in a compact chart", async ({
+  page,
+}) => {
+  await page.route("**/api/ai-7/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/readiness"))
+      return route.fulfill({ json: { configured: true } });
+    if (!path.endsWith("/chat")) return route.fulfill({ json: [] });
+    const turn = {
+      ...route.request().postDataJSON(),
+      title: "Case completion",
+      language: "English",
+      coverage: "complete",
+      trace: { premises_only: true },
+      blocks: [{ text: "126 completed, 54 open.", refs: [] }],
+      sources: [
+        {
+          id: "CALC",
+          group: "calculation",
+          title: "Calculation",
+          excerpt: "180 cases",
+        },
+      ],
+      series: [
+        {
+          metric: "Status",
+          unit: "cases",
+          population: "180",
+          period: "Scenario",
+          kind: "donut",
+          points: [
+            { label: "Completed", value: 126, source: "CALC" },
+            { label: "Open", value: 54, source: "CALC" },
+          ],
+        },
+      ],
+      trail: [],
+      show_visual: true,
+      suggestions: [],
+    };
+    return route.fulfill({ json: { turn, saved: true } });
+  });
+  await page.goto("/e2e/ai7-fixture.html");
+  const q = page.getByLabel("Message AI-7");
+  await q.fill("Show the proportions.");
+  await q.press("Enter");
+  await expect(page.locator(".recharts-pie-sector")).toHaveCount(2);
+  await expect(page.locator(".recharts-legend-wrapper")).toContainText(
+    "Completed · 126",
+  );
+  await expect(page.locator(".recharts-legend-wrapper")).toContainText(
+    "Open · 54",
+  );
+});

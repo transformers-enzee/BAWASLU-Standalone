@@ -34,6 +34,13 @@ def self_contained(q, history):
     )
     if EXTERNAL.search(task):
         return False
+    if (
+        history
+        and CALC.search(q)
+        and re.search(r"\b(previous|that|earlier|tadi|sebelumnya|itu)\b", q, re.I)
+    ):
+        if any(HYPOTHESIS.search(b["text"]) for b in history[-1].get("blocks", [])):
+            return True
     if HYPOTHESIS.search(q):
         return bool(
             CALC.search(q)
@@ -134,7 +141,15 @@ def premises(q, prior):
             r"\b(?:instead|new figures|change to|replace|corrected inputs)\b", q, re.I
         )
     )
-    current = None if challenged and not HYPOTHESIS.search(q) else allocation(q)
+    current = allocation(q)
+    if (
+        challenged
+        and re.search(
+            r"\b(?:why|how did|assumed?|justify|exactly|mengapa|kenapa)\b", q, re.I
+        )
+        and not re.search(r"\b(?:given|involving|suppose|using)\b", q, re.I)
+    ):
+        current = None
     if current:
         return current
     if (
@@ -152,6 +167,14 @@ def premises(q, prior):
         # Only prior explicit examples can supply inputs. Never recover a third
         # party statistic or silently override a new percentage.
         question = turn["question"]
+        if not PAIR.search(question):
+            for block in turn.get("blocks", []):
+                if HYPOTHESIS.search(block["text"]) and not block.get("refs"):
+                    result = allocation(block["text"])
+                    if result and all(
+                        int(x) == result["percent"] for x in RATE.findall(q)
+                    ):
+                        return result
         if HYPOTHESIS.search(question) or turn.get("trace", {}).get("premises_only"):
             result = allocation(question)
             if result and all(int(x) == result["percent"] for x in RATE.findall(q)):
@@ -202,6 +225,7 @@ def visual(facts, lang):
     ]
     return source, dict(
         kind="bar",
+        partition=True,
         metric=label,
         unit=message(lang, "count", "jumlah", "bilangan"),
         population=str(facts["total"]),
@@ -248,9 +272,9 @@ def table_error(blocks):
 
 
 STAT_POLICY = """Check evidence at the passage level. For each figure bind the event, jurisdiction, population, unit, processing stage, denominator and cutoff. Distinguish national general elections (Pemilu) and regional elections (Pilkada, Pemilihan). An article can discuss both. Never transfer a date between paragraphs or treat publication as a cutoff. Exclude unrelated datasets. Compare only equivalent measures. Distinguish allegations, intake, registration, disposition, confirmation and completion. Reconcile totals and categories including non-violations, check for overlaps, and flag exact unexplained differences without assigning status. A repeated release is not independent corroboration. State where independent support is missing. Keep the explanation concise, name alternatives to causal interpretations, and tie any requested recommendation to an observed limitation. Use a single complete Markdown table per block when requested, with a header and separator on distinct lines. Keep unlike dimensions in separate tables. Do not duplicate the conclusion or describe how to draw charts."""
-MATH_POLICY = """Use only stated premises. Preserve the original example and replace earlier assistant errors with a clear correction. Label invented examples hypothetical. Do not assert real-world outcomes. Use the supplied arithmetic checks where applicable. Always state completed and remaining counts in plain digits when arithmetic is supplied. Explicitly state the split is unknown unless unique. A single aggregate rate does not establish equal category rates. Distinguish known totals, feasible bounds, unknowns and illustrative allocations. If asked for scenarios, show distinct feasible splits and explain their implications. Do not infer effectiveness or causes from volumes. Label assumptions, mention conflicting or insufficient inputs, and justify any recommendation. Use one complete Markdown table block with separate lines when requested, no plotting instructions. Use empty refs."""
+MATH_POLICY = """Use only stated premises. Preserve the original example and replace earlier assistant errors with a clear correction. Label invented examples hypothetical. Do not assert real-world outcomes. Use the supplied arithmetic checks where applicable. Always state completed and remaining counts in plain digits when arithmetic is supplied. Explicitly state the split is unknown unless unique. A single aggregate rate does not establish equal category rates. Distinguish known totals, feasible bounds, unknowns and illustrative allocations. Only include scenarios when requested, using one row per feasible split, with counts and a concrete implication for each. Avoid restating the table in prose. When challenged, state the assumption that would justify the earlier allocation and whether it was provided. Do not infer effectiveness or causes from volumes. Label assumptions, mention conflicting or insufficient inputs, and justify any recommendation. Use one complete Markdown table block with separate lines when requested, no plotting instructions. Use empty refs."""
 # Keep each record local to one source and one contiguous status breakdown.
-COUNT = r"(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{1,10})(?!\d|[.,]\d)"
+COUNT = r"(?<![\d.,])(\d{1,3}(?:[.,]\d{3}){1,3}|\d{1,10})(?!\d|[.,]\d)"
 STATUS = re.compile(
     COUNT
     + r"\s+(?:(?:kasus|cases?|reports?|laporan)\s+)?(?:(?:were|are|telah|masih|dalam|the)\s+)*(tidak diregistrasi|tidak diregister|not registered|unregistered|registered|diregistrasi|diregister|proses registrasi|pending registration)\b",
@@ -298,10 +322,33 @@ def reconciliation(sources):
                 statuses[kind] = count(n)
             if {"registered", "excluded"} <= statuses.keys():
                 total = sum(map(count, pair.groups()))
+                context = excerpt[max(0, pair.start() - 240) : pair.start()]
+                labels = re.findall(
+                    r"\b(pemilu|pilkada|pemilihan serentak|regional election|general election)\s*((?:19|20)\d\d)?",
+                    context,
+                    re.I,
+                )
+                event = ""
+                if labels:
+                    label, year = labels[-1]
+                    event = (
+                        (
+                            "Pemilu"
+                            if label.casefold() in ("pemilu", "general election")
+                            else "Pilkada"
+                        )
+                        + " "
+                        + year
+                    )
+                    event = event.strip()
                 checks.append(
                     dict(
                         source=s["id"],
                         intake=total,
+                        pair=list(map(count, pair.groups())),
+                        quote=pair.group(0),
+                        event=event,
+                        status_subtotal=sum(statuses.values()),
                         statuses=statuses,
                         difference=total - sum(statuses.values()),
                         rule="Conditional on shared scope and exclusive counts. Check scope first. Never label this difference pending.",
@@ -327,3 +374,101 @@ def allocation_error(blocks, facts):
     ):
         return "State that the category split is unknown. Only a hypothetical scenario can use equal rates."
     return ""
+
+
+def totals_in(text):
+    """Normalize thousands separators only in integer-count comparisons."""
+    return {int(v.replace(",", "").replace(".", "")) for v in re.findall(COUNT, text)}
+
+
+def with_subtotals(blocks, checks, lang):
+    """Add missing arithmetic only to the matching evidence, before review."""
+    result = list(blocks)
+    for check in checks:
+        ref = check["source"]
+        matching = [b for b in result if ref in b["refs"]]
+        numbers = totals_in(" ".join(b["text"] for b in matching))
+        parts = list(check["statuses"].values())
+        if not set(parts).issubset(numbers) or check["intake"] not in numbers:
+            continue
+        subtotal = sum(parts)
+        diff = check["intake"] - subtotal
+        if subtotal in numbers and (not diff or abs(diff) in numbers):
+            continue
+        title = message(
+            lang,
+            "Listed registration statuses",
+            "Status registrasi yang dicantumkan",
+            "Status pendaftaran yang disenaraikan",
+        )
+        line = title + " · " + " + ".join(map(str, parts)) + " = " + str(subtotal) + "."
+        if diff:
+            line += f" {check['intake']} − {subtotal} = {diff}. " + message(
+                lang,
+                "If these counts cover the same population without overlap, the difference is unexplained. It does not establish pending or resolved cases.",
+                "Jika cakupannya sama dan tidak tumpang tindih, selisih ini belum terjelaskan. Status penyelesaian tidak dapat disimpulkan.",
+                "Jika skopnya sama dan tiada pertindihan, perbezaan ini belum dijelaskan. Status penyelesaian tidak dapat ditentukan.",
+            )
+        result.append(dict(text=line, refs=[ref]))
+    return result
+
+
+def scope_error(block, checks):
+    """A pair of incompatible election records cannot form one time series."""
+    selected = [c for c in checks if c["source"] in block["refs"] and c["event"]]
+    if len({c["event"] for c in selected}) < 2:
+        return ""
+    values = totals_in(block["text"])
+    if not all(c["intake"] in values for c in selected):
+        return ""
+    if re.search(
+        r"\b(increased|grew|rose|declined|decreased|fell|meningkat|berkurang|menurun|updates over time|ongoing registration)\b",
+        block["text"],
+        re.I,
+    ) and not re.search(
+        r"\b(not|cannot|can't|no|tidak|bukan|cannot be)\b", block["text"], re.I
+    ):
+        return "These counts belong to different elections. Do not infer a time trend."
+    return ""
+
+
+def intake_visual(checks, blocks, lang):
+    """A sourced bar chart is safe for a single, explicitly cited intake pair."""
+    if any(
+        re.search(
+            r"\b(?:conflict(?:ing)?|disputed|contradictory|inconsistent intake|bertentangan|bercanggah)\b",
+            b["text"],
+            re.I,
+        )
+        for b in blocks
+    ):
+        return None
+    groups = []
+    for c in checks:
+        if not c["event"] or any(
+            x["event"] == c["event"] and x["pair"] != c["pair"] for x in checks
+        ):
+            continue
+        cited = " ".join(b["text"] for b in blocks if c["source"] in b["refs"])
+        if not set(c["pair"]).issubset(totals_in(cited)):
+            continue
+        if not re.search(r"\b(?:findings?|temuan)\b", cited, re.I) or not re.search(
+            r"\b(?:reports?|laporan)\b", cited, re.I
+        ):
+            continue
+        groups.append(c)
+    if len(groups) != 1:
+        return None
+    c = groups[0]
+    return dict(
+        kind="bar",
+        partition=True,
+        metric=message(lang, "Intake by origin", "Asal kasus", "Asal kes"),
+        unit=message(lang, "count", "jumlah", "bilangan"),
+        population=c["event"],
+        period=message(lang, "Source snapshot", "Data sumber", "Data sumber"),
+        points=[
+            dict(source=c["source"], label=label, value=value, quote=c["quote"])
+            for label, value in zip(("Temuan", "Laporan"), c["pair"])
+        ],
+    )

@@ -234,3 +234,93 @@ def test_calendar_identifiers_are_not_counts():
     question = "Plot North office monthly intake for Q1 2025 and calculate the January to March change."
     assert engine.intent(req(question), []) == "research"
     assert not quant.allocation("100 red and 80 blue, 70% of red completed.")
+
+
+def test_review_subtotals_exclude_other_event_and_keep_matching_visual():
+    records = [
+        dict(
+            id="A",
+            excerpt="Pemilu 2024. 1.134 temuan dan 3.411 laporan. 2.085 kasus diregister, 1.740 kasus tidak diregister.",
+        ),
+        dict(
+            id="B",
+            excerpt="Pemilihan Serentak 2024. 1.254 temuan dan 5.727 laporan. 3.727 kasus diregistrasi, 3.187 tidak diregistrasi, 22 kasus masih dalam proses registrasi.",
+        ),
+    ]
+    checks = quant.reconciliation(records)
+    current = [
+        dict(
+            text="1,134 findings and 3,411 reports totaling 4,545 cases. 2,085 registered and 1,740 unregistered.",
+            refs=["A"],
+        )
+    ]
+    result = quant.with_subtotals(current, checks, "English")
+    assert (
+        len(result) == 2 and "3825" in result[1]["text"] and "720" in result[1]["text"]
+    )
+    assert (
+        result[1]["refs"] == ["A"]
+        and quant.with_subtotals(result, checks, "English") == result
+    )
+    assert quant.scope_error(
+        dict(text="Cases increased from 4,545 to 6,981.", refs=["A", "B"]), checks
+    )
+    g = quant.intake_visual(checks, result, "English")
+    assert [p["value"] for p in g["points"]] == [1134, 3411] and g[
+        "population"
+    ] == "Pemilu 2024"
+    assert (
+        quant.intake_visual(
+            checks,
+            result + [dict(text="The intake is disputed.", refs=["A"])],
+            "English",
+        )
+        is None
+    )
+
+
+def test_prior_assistant_example_is_distinct_from_research():
+    prior = [
+        dict(
+            question="Where is the example?",
+            blocks=[
+                dict(
+                    text="Hypothetical example. 20 orders and 30 returns with a 60% overall completion rate.",
+                    refs=[],
+                )
+            ],
+        )
+    ]
+    q = "Calculate the totals from that example."
+    assert engine.intent(req(q), prior) == "calculate"
+    assert quant.premises(q, prior)["completed"] == 30
+    assert (
+        engine.intent(req("Verify the latest law applicable to that example."), prior)
+        == "research"
+    )
+
+
+def test_pie_chart_uses_only_known_totals(monkeypatch):
+    async def call(*args, **kwargs):
+        return {
+            "blocks": [
+                {
+                    "text": "126 completed and 54 open. The category split is unknown.",
+                    "refs": [],
+                }
+            ]
+        }
+
+    monkeypatch.setattr(engine.Provider, "call", call)
+    out = asyncio.run(
+        engine.run(
+            req(EXAMPLE + " Show a pie chart.", output="English"),
+            [],
+            [],
+            {},
+            time.monotonic(),
+            lambda x: None,
+        )
+    )
+    assert out["series"][0]["kind"] == "donut"
+    assert sum(p["value"] for p in out["series"][0]["points"]) == 180

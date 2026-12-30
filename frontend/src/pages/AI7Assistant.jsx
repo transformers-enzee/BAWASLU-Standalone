@@ -27,6 +27,9 @@ import {
   LineChart,
   Line,
   BarChart,
+  PieChart,
+  Pie,
+  Legend,
   Bar,
   CartesianGrid,
   XAxis,
@@ -92,7 +95,11 @@ class PlotGuard extends Component {
     return { failed: true };
   }
   render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? (
+      <small role="status">Chart unavailable. See the data below.</small>
+    ) : (
+      this.props.children
+    );
   }
 }
 function displayValue(point) {
@@ -121,42 +128,64 @@ function Visual({ series: g, sources }) {
               .join(", ")}
           >
             <ResponsiveContainer width="100%" height={226}>
-              <Chart
-                data={g.points}
-                margin={{ right: 22, top: 15, bottom: 8, left: 0 }}
-              >
-                <CartesianGrid vertical={false} stroke="#dfe8e7" />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 11 }}
-                  minTickGap={16}
-                />
-                <YAxis width={46} tick={{ fontSize: 11 }} />
-                <Tooltip
-                  formatter={(value, name, item) => [
-                    displayValue(item.payload ?? { value }),
-                    name,
-                  ]}
-                />
-                {line ? (
-                  <Line
+              {g.kind === "donut" ? (
+                <PieChart>
+                  <Pie
+                    data={g.points.map((p, i) => ({
+                      ...p,
+                      fill: ["#14766f", "#b65d36"][i % 2],
+                    }))}
                     dataKey="value"
-                    name={g.metric}
-                    stroke="#14766f"
-                    strokeWidth={3}
-                    dot={{ r: 4 }}
+                    nameKey="label"
+                    innerRadius="48%"
+                    outerRadius="76%"
                     isAnimationActive={false}
                   />
-                ) : (
-                  <Bar
-                    name={g.metric}
-                    dataKey="value"
-                    fill="#14766f"
-                    radius={[4, 4, 0, 0]}
-                    isAnimationActive={false}
+                  <Legend
+                    formatter={(name, entry) =>
+                      name + " · " + displayValue(entry.payload)
+                    }
                   />
-                )}
-              </Chart>
+                  <Tooltip />
+                </PieChart>
+              ) : (
+                <Chart
+                  data={g.points}
+                  margin={{ right: 22, top: 15, bottom: 8, left: 0 }}
+                >
+                  <CartesianGrid vertical={false} stroke="#dfe8e7" />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 11 }}
+                    minTickGap={16}
+                  />
+                  <YAxis width={46} tick={{ fontSize: 11 }} />
+                  <Tooltip
+                    formatter={(value, name, item) => [
+                      displayValue(item.payload ?? { value }),
+                      name,
+                    ]}
+                  />
+                  {line ? (
+                    <Line
+                      dataKey="value"
+                      name={g.metric}
+                      stroke="#14766f"
+                      strokeWidth={3}
+                      dot={{ r: 4 }}
+                      isAnimationActive={false}
+                    />
+                  ) : (
+                    <Bar
+                      name={g.metric}
+                      dataKey="value"
+                      fill="#14766f"
+                      radius={[4, 4, 0, 0]}
+                      isAnimationActive={false}
+                    />
+                  )}
+                </Chart>
+              )}
             </ResponsiveContainer>
           </div>
         </PlotGuard>

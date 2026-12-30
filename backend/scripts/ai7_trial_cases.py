@@ -316,7 +316,16 @@ async def verify_exports(client, headers, turn):
         if ext == "pdf":
             result[ext] = " ".join(x.extract_text() for x in PdfReader(f).pages)
         elif ext == "docx":
-            result[ext] = " ".join(p.text for p in Document(f).paragraphs)
+            doc = Document(f)
+            result[ext] = " ".join(
+                [p.text for p in doc.paragraphs]
+                + [
+                    c.text
+                    for table in doc.tables
+                    for row in table.rows
+                    for c in row.cells
+                ]
+            )
         else:
             wb = load_workbook(f)
             result[ext] = [list(row) for ws in wb.worksheets[1:-1] for row in ws.values]

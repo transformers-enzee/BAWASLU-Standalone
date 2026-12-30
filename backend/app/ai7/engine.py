@@ -309,6 +309,8 @@ async def compose(provider, packet):
                 blocks = observations.with_changes(
                     blocks, calendar, packet["question"], lang
                 )
+            if blocks and packet.get("arithmetic_checks"):
+                blocks = quant.with_subtotals(blocks, packet["arithmetic_checks"], lang)
             issues = []
             inconsistent_verdict = False
             if not blocks or mismatch(" ".join(b["text"] for b in blocks), lang):
@@ -394,7 +396,11 @@ async def compose(provider, packet):
                 )
                 defects = []
                 for j in sorted(good):
-                    error = grounding.contradiction(blocks[j], sources, lang)
+                    error = grounding.contradiction(
+                        blocks[j], sources, lang
+                    ) or quant.scope_error(
+                        blocks[j], packet.get("arithmetic_checks", [])
+                    )
                     if error:
                         good.remove(j)
                         defects.append(f"Block {j}: {error}")
@@ -510,6 +516,27 @@ async def compose(provider, packet):
             observations.supported_points(measures, calendar, sources, blocks, lang),
             sources,
         )
+        if packet.get("arithmetic_checks"):
+            checks = packet["arithmetic_checks"]
+            by_source = {c["source"]: c["event"] for c in checks if c["event"]}
+
+            def comparable(group):
+                return (
+                    len(
+                        {
+                            by_source[p["source"]]
+                            for p in group["points"]
+                            if p["source"] in by_source
+                        }
+                    )
+                    <= 1
+                )
+
+            answer["series"] = [g for g in answer["series"] if comparable(g)]
+            if not answer["series"]:
+                intake = quant.intake_visual(checks, blocks, lang)
+                if intake:
+                    answer["series"] = [intake]
     except Exception:
         answer.update(series=[], visual_error=True)
     if not complete:
@@ -621,7 +648,7 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
     ):
         provider = Provider(client, trace, bool(private or req.source != "web"))
         provider.deadline = limit
-        audit = bool(prior and quant.AUDIT.search(req.question))
+        audit = bool(task == "research" and prior and quant.AUDIT.search(req.question))
         originals = []
         if audit and req.source == "web" and not private:
             ids = {r for b in prior[-1]["blocks"] for r in b["refs"]}
@@ -668,7 +695,7 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
         local = task == "calculate" and not private
         previous = {
             s["id"]: s
-            for t in reversed(prior)
+            for t in prior
             for s in t["sources"]
             if s.get("group") != "calculation" and not local
         }
@@ -773,8 +800,20 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
             ]
             if facts:
                 packet["arithmetic"] = facts
+                if not re.search(
+                    r"\b(?:scenarios?|distributions?|possibilities|senario|skenario|kemungkinan)\b",
+                    req.question,
+                    re.I,
+                ):
+                    packet["arithmetic"] = {
+                        k: v for k, v in facts.items() if k != "possible_splits"
+                    }
         elif audit or quant.STATISTICS.search(req.question):
-            focus += " " + quant.STAT_POLICY
+            focus += (
+                " "
+                + quant.STAT_POLICY
+                + " Show each requested subtotal and the calculation of unexplained differences. Give distinct sources only when they independently support the same claim."
+            )
             packet["arithmetic_checks"] = quant.reconciliation(sources)
             if audit:
                 focus += " Audit the earlier answer against the original cited excerpts. Explain any specific correction. Distinguish archived excerpts from freshly read material."
@@ -861,6 +900,18 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
             calc, series = quant.visual(facts, lang)
             sources.append(calc)
             answer["series"] = [series]
+        # Only derived, mutually exclusive categories with a known denominator
+        # qualify for part-to-whole plots. Never convert arbitrary bars to pies.
+        if re.search(
+            r"\b(?:pie(?: chart)?|donut|doughnut|proportions?|composition|diagram lingkaran|carta pai|proporsi)\b",
+            req.question,
+            re.I,
+        ):
+            for group in answer["series"]:
+                if group.get("partition") and all(
+                    p["value"] > 0 for p in group["points"]
+                ):
+                    group["kind"] = "donut"
         if task == "transform" and prior:
             common["trail"] = prior[-1]["trail"]
         progress("finalizing")

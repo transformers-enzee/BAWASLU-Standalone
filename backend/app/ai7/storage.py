@@ -219,8 +219,10 @@ def prepare(db, user, g, req):
         and set(attachments) - set(history[-1].get("attachments", []))
     ):
         history = []
-    if intent(req, history) == "research" or (
-        (files or versions) and intent(req, history) == "direct" and not history
+    if (
+        intent(req, history) == "research"
+        or (files and intent(req, history) == "calculate")
+        or ((files or versions) and intent(req, history) == "direct" and not history)
     ):
         private = documents(db, user, g, versions, req.question)
         if versions and not private:

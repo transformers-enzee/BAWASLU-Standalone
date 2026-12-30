@@ -98,12 +98,19 @@ ROLES = ("ALLEGED_ACTOR", "SUBJECT_OF_ALLEGATION", "BENEFICIARY_OF_DECISION",
          "AFFECTED_INDIVIDUAL", "WITNESS_IN_INVESTIGATION", "ACTIVITY_PARTICIPANT",
          "SUBJECT_OF_DISCUSSION", "SUBJECT_OF_CRITICISM", "MENTIONED")
 
-# The six C4 geographic roles. ELECTION_LOCATION and HISTORICAL_OFFICE are V6 proposal-rule
-# refinements and are accepted here because a P202 correction may need to say that a place is
-# where an election was held rather than where conduct happened.
+# The C4 geographic roles, the V6 proposal-rule refinements, and the C7 additions. Adding a value
+# can never change a value already accepted, so the earlier contracts stay readable.
+#
+# HEARING_VENUE is C7's correction: a proceeding held at a place is where the proceeding happened,
+# never where the alleged conduct happened. Without it a court venue is read as an incident
+# location, and the venue's city is then taken as the electoral attribution.
+#
+# INSTITUTION_NAME and PUBLISHER_LOCATION are the names the V6 rules already emit; the contract
+# carried ``PUBLISHER`` only, so a V6-shaped correction was rejected as an invalid role.
 GEOGRAPHY_ROLES = ("INCIDENT_LOCATION", "AFFECTED_LOCATION", "ACTIVITY_LOCATION",
                    "INSTITUTIONAL_JURISDICTION", "MENTION_ONLY", "PUBLISHER",
-                   "ELECTION_LOCATION", "HISTORICAL_OFFICE")
+                   "ELECTION_LOCATION", "HISTORICAL_OFFICE", "HEARING_VENUE",
+                   "INSTITUTION_NAME", "PUBLISHER_LOCATION")
 
 # Execution statuses, most specific first in ``STATUS_PRECEDENCE``.
 EXECUTED = "EXECUTED"

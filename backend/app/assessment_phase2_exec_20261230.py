@@ -60,8 +60,11 @@ Rules:
 - A person is matched only to a registry identity whose name or alias appears in the evidence
   quote. Never invent a relationship, an involvement role or a responsibility.
 - A place role is one of INCIDENT_LOCATION, AFFECTED_LOCATION, ACTIVITY_LOCATION,
-  INSTITUTIONAL_JURISDICTION, MENTION_ONLY, PUBLISHER, ELECTION_LOCATION, HISTORICAL_OFFICE.
-  An institution's own name is never a geographic location of conduct.
+  INSTITUTIONAL_JURISDICTION, MENTION_ONLY, PUBLISHER, PUBLISHER_LOCATION, ELECTION_LOCATION,
+  HISTORICAL_OFFICE, HEARING_VENUE, INSTITUTION_NAME.
+  An institution's own name is never a geographic location of conduct. A place where a hearing,
+  trial or proceeding was held is HEARING_VENUE, never INCIDENT_LOCATION: the venue of a
+  proceeding is not where the alleged conduct happened.
 - A violation type must be one of the R03 codes supplied. V99 is allowed only with a stated
   taxonomy_gap. One correction per code. This is a screening proposal, never a legal finding.
 - A reference is VERIFIED only from a record the registry carries, named in provenance. If the

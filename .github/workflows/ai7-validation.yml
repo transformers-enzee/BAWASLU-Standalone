@@ -11,6 +11,7 @@ on:
       - 'frontend/src/pages/ai7.css'
       - 'frontend/e2e/ai7*'
       - 'database/ai7_private.sql'
+      - 'docs/ai7/Decision-Support.md'
       - '.github/workflows/ai7-validation.yml'
   workflow_dispatch:
     inputs:

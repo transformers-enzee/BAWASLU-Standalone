@@ -24,7 +24,7 @@ class Proposal(BaseModel):
     refs: list[str] = Field(min_length=1, max_length=8)
 
 
-def materialize(raw, lang, valid):
+def materialize(raw, lang, valid, checklist=False):
     """Malformed proposals never become unreviewed prose or saved tasks."""
     if not isinstance(raw, dict) or not isinstance(raw.get("actions"), list):
         return raw, []
@@ -69,7 +69,7 @@ def materialize(raw, lang, valid):
                 raise ValueError("unknown evidence")
             values = [
                 p.finding,
-                p.action,
+                ("- [ ] " if checklist else "") + p.action,
                 p.rationale,
                 p.owner,
                 p.prerequisite,

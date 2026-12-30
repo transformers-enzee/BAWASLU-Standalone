@@ -323,3 +323,70 @@ def test_proposed_authority_requires_verification_without_operative_source():
         ),
         [SOURCE],
     )
+
+
+def test_actual_origin_by_registration_evidence_is_not_suppressed():
+    source = dict(
+        SOURCE,
+        excerpt=SOURCE["excerpt"]
+        + " In the same population, 500 laporan were not registered. This subgroup is explicitly recorded.",
+    )
+    assert not visual.inference_error(
+        dict(text="Many laporan were not registered.", refs=["W"]), [source]
+    )
+
+
+def test_challenge_routes_to_prior_error_review_without_trusting_old_claim(monkeypatch):
+    from app.ai7.contract import Request
+    from uuid import uuid4
+
+    q = "How do you know that many of the unregistered cases were laporan, and what evidence supports calling the supervision process robust?"
+    old = dict(
+        id=str(uuid4()),
+        question=QUESTION,
+        mode="research",
+        source="web",
+        language="English",
+        blocks=[
+            dict(
+                text="Many laporan are filtered out, showing a robust but selective supervision process.",
+                refs=["W"],
+            )
+        ],
+        sources=[SOURCE],
+        trail=[],
+        versions=[],
+        reference=None,
+    )
+
+    async def compose(provider, data):
+        assert data["prior_errors"]
+        assert "Correct the earlier unsupported assertion" in data["focus"]
+        assert data["arithmetic_checks"][0]["difference"] == 45
+        assert "requires_separate_evidence" in data["record_limits"]
+        return dict(
+            title="Correction",
+            blocks=[dict(text="The prior inference is unsupported.", refs=["W"])],
+            series=[],
+            coverage="complete",
+            verification="reviewed",
+            suggestions=[],
+        )
+
+    monkeypatch.setattr(engine, "compose", compose)
+    request = Request(id=uuid4(), chat_id=uuid4(), question=q)
+    result = asyncio.run(
+        engine.run(request, [old], [], {}, time.monotonic(), lambda _: None)
+    )
+    assert result["trace"]["task"] == "follow"
+    assert result["trace"]["ceiling"] == 25
+
+
+def test_requested_checklist_has_checkable_markdown_in_reviewed_text():
+    rendered, errors = support.materialize(
+        dict(blocks=[], actions=[action()]), "English", {"W"}, checklist=True
+    )
+    assert (
+        not errors
+        and "- [ ] Prepare a reconciliation worksheet" in rendered["blocks"][0]["text"]
+    )

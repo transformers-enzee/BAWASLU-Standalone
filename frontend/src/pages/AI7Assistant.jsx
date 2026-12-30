@@ -533,6 +533,11 @@ function Answer({
           </div>
         ))}
       </div>
+      {t.visual_selection === "requested_comparison_unavailable" && (
+        <small role="status">{
+          ({English: "The requested comparison could not be verified from the available figures.", Indonesian: "Perbandingan yang diminta belum dapat diverifikasi dari angka yang tersedia.", Malay: "Perbandingan yang diminta tidak dapat disahkan daripada angka yang tersedia."})[t.language] || "The requested comparison could not be verified from the available figures."
+        }</small>
+      )}
       {t.visual_error && (
         <small role="status">
           The chart could not be displayed. The answer is still available.

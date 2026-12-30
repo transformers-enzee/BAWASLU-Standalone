@@ -312,7 +312,18 @@ async def compose(provider, packet):
                     and isinstance(raw.get("blocks"), list)
                 ):
                     raw = dict(raw, blocks=raw["blocks"] + [raw["synthesis"]])
-            rendered, proposal_errors = support.materialize(raw, lang, valid)
+            rendered, proposal_errors = support.materialize(
+                raw,
+                lang,
+                valid,
+                bool(
+                    re.search(
+                        r"checklist|daftar periksa|senarai semak",
+                        packet["question"],
+                        re.I,
+                    )
+                ),
+            )
             blocks = normalize(
                 rendered, valid, {s["id"]: s.get("title", "") for s in sources}
             )
@@ -832,7 +843,7 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
             packet["arithmetic_checks"] = quant.reconciliation(sources)
             if packet["arithmetic_checks"]:
                 packet["record_limits"] = {
-                    "unknown": [
+                    "requires_separate_evidence": [
                         "origin-by-registration breakdown",
                         "reasons for non-registration",
                         "supervision effectiveness",
@@ -841,7 +852,7 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
                         "current status or outcomes",
                         "internal departments and legal authority",
                     ],
-                    "next_step": "Verify compatible scope and cutoff, then reconcile existing records and request the missing breakdown or outcome records. Do not infer absent records imply absent organisational systems.",
+                    "next_step": "Check whether other cited passages supply the required breakdowns, reasons, outcomes or authority. Aggregate counts alone do not. Verify compatible scope and cutoff before reconciling records. Request only information still missing. Absence in an excerpt does not establish absent organisational systems.",
                     "success": "A documented reconciliation or explicit unresolved difference. More findings or reports is not itself success.",
                 }
         if prior and re.search(

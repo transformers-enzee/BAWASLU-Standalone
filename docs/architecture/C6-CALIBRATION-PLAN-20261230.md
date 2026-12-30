@@ -41,7 +41,8 @@ agreement with a proposal, not accuracy.
 | Registry identity reconciliation | `REGISTRY_IDENTITY_20261230_1` | `assessment_registry_identity_20261230` |
 | V6 criteria proposal | `BAWASLU_V6_CRITERIA_PROPOSAL_20261230_3` | `v6_criteria_20261230.CRITERIA_VERSION` |
 | V6 calibration package | `BAWASLU_V6_CALIBRATION_20261230_2` | `benchmark_v6_calibration_20261230` |
-| V6 review bundle | `BAWASLU_V6_REVIEW_20261230_3` revision 8 | `v6_review_20261230` |
+| V6 review bundle | `BAWASLU_V6_REVIEW_20261230_4` revision 9 | `v6_review_20261230` |
+| V6 review page | `v6_review_page_20261230` (presentation only) | `v6_review_page_20261230` |
 
 Revision 8 of the review bundle carries two reference corrections made before any paid call:
 ER06 is `NO` for the Constitutional Court hearing post (a hearing date is not the election
@@ -49,6 +50,15 @@ schedule, result or a voter-education announcement), and ER03 is `YES` for the D
 proposal (a proposal about who selects the regional head is electoral governance). The criteria
 proposal moved from `_2` to `_3` for those two rule corrections; the previous review revision is
 recorded as superseded.
+
+Revision 9 changes only how the same 120 fields are presented: five case reviews with the original
+post beside its assessment, scrutiny-ordered fields, per-case and global progress, and one
+"confirm remaining reviewed fields" action per case. That action may never confirm a field flagged
+for the reviewer's judgment, an unresolved criterion, overall relevance over unresolved criteria, a
+violation-category proposal, or a proposal citing evidence it does not carry; each field it
+confirms is still recorded as its own decision, marked `BULK_CONFIRM`. The package, the proposed
+references, the criteria rules, the decision schema, the digests and the import validation are
+unchanged, and no decision has been imported.
 
 No prompt, contract or registry may change between the first and last call. A change invalidates
 the run and it restarts as a new run identity.

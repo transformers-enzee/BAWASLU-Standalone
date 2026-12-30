@@ -16,6 +16,7 @@ from app import benchmark_v6_calibration_20261230 as calibration
 from app import v6_criteria_20261230 as criteria
 from app import v6_reference_builder_20261230 as builder
 from app import v6_review_20261230 as review
+from app import v6_review_page_20261230 as page
 
 PROPOSED = "PROPOSED_AI_ASSISTED"
 
@@ -390,3 +391,149 @@ def test_sampling_provenance_is_rendered_with_its_disclosure():
     built = review.build(package, _digest(package), provenance=provenance)
     assert "Sampling provenance" in built["html"]
     assert built["bundle"]["cases"][0]["sampling_provenance"]["status"] == "VERIFIED"
+
+
+# --- the five-case review surface ---------------------------------------------------------
+
+
+def test_the_page_presents_five_case_reviews_with_their_own_progress():
+    package = _package()
+    html = review.build(package, _digest(package))["html"]
+    assert html.count('<section class="case"') == 5
+    # one progress element in the overview card and one in the case header, per case
+    assert html.count("0 of 24 fields decided") == 10
+    assert "of 5 cases complete" in html
+    assert "fields decided" in html
+
+
+def test_each_case_puts_the_source_post_beside_its_assessment():
+    html = review.build(_package(1), "digest")["html"]
+    assert '<pre class="source">' in html
+    assert '<div class="col-review">' in html
+    assert "Overall relevance (derived from the twelve criteria)" in html
+    assert "direct evidence" in html
+
+
+def test_fields_are_ordered_by_scrutiny_and_the_supported_group_is_collapsed():
+    html = review.build(_package(1), "digest")["html"]
+    high = html.index('<details class="group g-high" open>')
+    medium = html.index('<details class="group g-medium" open>')
+    supported = html.index('<details class="group g-none">')
+    assert high < medium < supported
+    assert "Needs your judgment" in html and "Check these" in html
+
+
+def test_the_bulk_action_is_offered_per_case_and_names_its_provenance():
+    html = review.build(_package(), "digest")["html"]
+    assert html.count("Confirm remaining reviewed fields") == 5
+    assert "BULK_CONFIRM" in html
+    assert "I have reviewed these fields and confirm each one individually." in html
+
+
+def test_bulk_confirmation_never_covers_flagged_unresolved_or_evidenceless_fields():
+    package = _package(5, texts=[PEMILU, UNANCHORED, PILKADES, PEMILU, UNANCHORED])
+    bundle = review.build_bundle(package, _digest(package))
+    eligible = 0
+    for case in bundle["cases"]:
+        for field in case["fields"]:
+            ok, reason = page.bulk_confirmable(field, case)
+            if field.get("attention") == review.ATTENTION_HIGH \
+                    or field["path"] in page.BULK_EXCLUDED_PATHS \
+                    or (field["path"].startswith("relevance.")
+                        and field.get("proposed") == criteria.UNDETERMINED):
+                assert ok is False
+                assert reason
+            if field.get("basis") == criteria.TEXT and not field.get("evidence"):
+                assert ok is False
+            if ok:
+                eligible += 1
+                assert field.get("attention") != review.ATTENTION_HIGH
+                assert field.get("proposed") != criteria.UNDETERMINED
+    assert eligible > 0
+
+
+def test_overall_relevance_is_not_bulk_confirmed_over_unresolved_criteria():
+    package = _package(1, texts=[UNANCHORED])
+    bundle = review.build_bundle(package, _digest(package))
+    case = bundle["cases"][0]
+    overall_field = next(field for field in case["fields"] if field["path"] == "relevance")
+    unresolved = [field for field in case["fields"]
+                  if field["path"].startswith("relevance.")
+                  and field["proposed"] == criteria.UNDETERMINED]
+    assert unresolved
+    ok, reason = page.bulk_confirmable(overall_field, case)
+    assert ok is False
+    assert "unresolved criteria" in reason
+    # with no unresolved criterion left the overall field is only limited by its own flag
+    settled = {"fields": [{"path": "relevance.ER01", "proposed": criteria.YES}]}
+    field = {"path": "relevance", "evidence": ["synthetic span"], "attention": None,
+             "basis": "AUTHORED_PROPOSAL"}
+    assert page.bulk_confirmable(field, settled) == (True, "")
+
+
+def test_the_page_marks_each_field_as_bulk_eligible_or_excluded_with_a_reason():
+    html = review.build(_package(1), "digest")["html"]
+    assert 'data-eligible="1"' in html
+    assert 'data-eligible="0"' in html
+    assert 'data-reason="' in html
+    assert "Not included — these need your own decision:" in html
+
+
+def test_a_bulk_confirmation_is_recorded_as_its_own_auditable_decision(tmp_path):
+    package = _package(1)
+    digest = _digest(package)
+    payload, _ = _payload(tmp_path, package, digest)
+    payload["decisions"][0]["source"] = "BULK_CONFIRM"
+    field = payload["decisions"][0]["field"]
+    review.record_decisions(payload, package, digest, directory=tmp_path)
+    entries = review.audit_log(directory=tmp_path)
+    entry = next(item for item in entries if item["field"] == field)
+    assert entry["decision_source"] == "BULK_CONFIRM"
+    assert entry["decision"] == "CONFIRM"
+    assert entry["reference_effect"] == "RECORDED_ONLY_NOT_CONFIRMED"
+    others = [item for item in entries if item["field"] != field]
+    assert others and all(item["decision_source"] == "INDIVIDUAL" for item in others)
+
+
+def test_an_unknown_decision_source_is_refused(tmp_path):
+    package = _package(1)
+    digest = _digest(package)
+    payload, _ = _payload(tmp_path, package, digest)
+    payload["decisions"][0]["source"] = "AUTO_APPROVED"
+    with pytest.raises(ValueError) as error:
+        review.record_decisions(payload, package, digest, directory=tmp_path)
+    assert "decision source" in str(error.value)
+    assert review.audit_log(directory=tmp_path) == []
+
+
+def test_the_export_carries_the_source_of_every_decision():
+    html = review.build(_package(1), "digest")["html"]
+    assert "source:d.source||'INDIVIDUAL'" in html
+    assert "source:'BULK_CONFIRM'" in html
+    assert "source:'INDIVIDUAL'" in html
+
+
+def test_the_page_exposes_the_dom_contract_its_script_drives():
+    package = _package()
+    built = review.build(package, _digest(package))
+    html = built["html"]
+    for element_id in ('id="reviewer"', 'id="bar"', 'id="count"', 'id="cases-done"',
+                       'id="export"', 'id="gate"', 'id="expected"'):
+        assert element_id in html
+    # one bulk control set per case, and every field addressable by case and path
+    assert html.count('class="case-actions bulk"') == 5
+    for hook in ('class="bulk-open"', 'class="bulk-body"', 'class="bulk-list"',
+                 'class="bulk-excluded"', 'class="bulk-ack"', 'class="bulk-record"',
+                 'class="bulk-done"'):
+        assert html.count(hook) == 5
+    fields = [field for case in built["bundle"]["cases"] for field in case["fields"]]
+    assert len(fields) == 120
+    for case in built["bundle"]["cases"]:
+        for field in case["fields"]:
+            assert 'data-path="%s"' % field["path"] in html
+            assert 'data-case="%s"' % case["public_id"] in html
+    expected = json.loads(html.split('<script type="application/json" id="expected">')[1]
+                          .split("</script>")[0])
+    assert len(expected) == 120
+    assert len(set(expected)) == 120
+    assert "%s|relevance" % built["bundle"]["cases"][0]["public_id"] in expected

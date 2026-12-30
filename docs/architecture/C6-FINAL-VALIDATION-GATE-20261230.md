@@ -150,14 +150,14 @@ rebuild:
 
 ## 4. V6 review readiness
 
-Authoritative bundle: `BAWASLU_V6_REVIEW_20261230_3`, **revision 7**, `authoritative: true`,
-superseding revision 6.
+Authoritative bundle: `BAWASLU_V6_REVIEW_20261230_4`, **revision 9**, `authoritative: true`,
+superseding revision 8.
 
 | Item | Value |
 |---|---|
-| Package | `BAWASLU_AI_TEST_SET_V6`, `c954adf8535561701673772cf8bf6bd9fb0d73a2ac889f0f878cc40a69f32969` |
-| Companion digest | `0ad3bdce062c9085a3a965fe04c89c089d0faa54c46b6854bd2897829b64e69e` (matches the ledger) |
-| Page digest | `c7ea6c80555dbafac0cbd65f600341259eb68735d9ae1d886449aef8ccb876be` |
+| Package | `BAWASLU_AI_TEST_SET_V6`, `5dc1e55735db6570c22b59ae125434a93ac3aeba8808ece8b6b2f97d6698302d` |
+| Companion digest | `381415df45e415be5b0ecf32b04bb52f58d05167b1097d4217cff3bf6594f6df` (matches the ledger) |
+| Page digest | `821a72b5be2b5dc4febbcb143df716df936afdcdd4948d40d350be15159e0a62` |
 | Registry | `20261207-draft.1`, compatible with the authoritative vocabulary |
 | Package status | `PENDING_DEVELOPER_CONFIRMATION` |
 | Reference status | `PROPOSED_AI_ASSISTED` |

@@ -90,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [comparison, charts, edges, public]
+        profile: ${{ fromJSON(contains(github.event.head_commit.message, '[ai7-acceptance]') && '["public","comparison","charts","edges","direct","history","research","broad"]' || '["public","comparison","charts","edges"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

@@ -124,3 +124,73 @@ def reviewed_points(result, good, blocks):
                 and point.get("source") in blocks[j]["refs"]
             ):
                 yield point
+
+
+def singles(sources, blocks, lang):
+    """Fallback for a lone literal count and its period in a short cited record."""
+    values = []
+    for s in sources:
+        text = s["excerpt"]
+        if len(text) > 450:
+            continue
+        statement = " ".join(b["text"] for b in blocks if s["id"] in b["refs"])
+        dates = list(re.finditer(r"\b(?:Q[1-4]\s+)?(?:19|20)\d\d\b", text, re.I))
+        if len(dates) != 1:
+            continue
+        counts = list(
+            re.finditer(
+                r"(?<![\w.,-])\d+(?!\w|[.,]\d)",
+                text[: dates[0].start()]
+                + " " * len(dates[0][0])
+                + text[dates[0].end() :],
+            )
+        )
+        if len(counts) != 1:
+            continue
+        n = counts[0]
+        if re.search(
+            r"(?:article|section|pasal|no\.?|page|version|model|number|form)\s*$",
+            text[: n.start()],
+            re.I,
+        ):
+            continue
+        match = re.match(
+            r"\d+\s+([^\W\d_]+(?:[ -][^\W\d_]+){0,3})(?=[,.\n]|$)", text[n.start() :]
+        )
+        if not match or match[0].casefold() not in statement.casefold():
+            continue
+        label = match[1]
+        if label.casefold() in MONTH_NUMBER:
+            continue
+        values.append(
+            dict(
+                metric=label,
+                unit=message(lang, "count", "jumlah", "bilangan"),
+                population=s["title"][:140],
+                period=dates[0][0],
+                kind="single",
+                source=s["id"],
+                label=label,
+                value=int(n[0]),
+                quote=match[0],
+            )
+        )
+    return values if len(values) == 1 else []
+
+
+def supported_points(measures, calendar, sources, blocks, lang):
+    conflict = re.compile(
+        r"\b(conflict(?:ing|s)?|discrepanc(?:y|ies)|unresolved|contradict(?:ory|ion|ing)?|inconsistent|disputed|disagree|bertentangan|tidak konsisten|berselisih|bercanggah|tidak selaras|berbeza-beza)\b",
+        re.I,
+    )
+    excluded = {key for b in blocks if conflict.search(b["text"]) for key in b["refs"]}
+    computed = eligible_calendars(calendar, blocks)
+    seen = {p["source"] for p in computed}
+    result = computed + [
+        p
+        for p in measures
+        if isinstance(p.get("source"), str) and p["source"] not in seen
+    ]
+    if not result:
+        result = singles(sources, blocks, lang)
+    return [p for p in result if p["source"] not in excluded]

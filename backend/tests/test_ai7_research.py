@@ -416,3 +416,78 @@ def test_recommendation_reuses_prior_evidence():
         engine.intent(req(CASES["RESEARCH-04"]["turns"][1]), [dict(mode="research")])
         == "follow"
     )
+
+
+def test_count_fallback_and_disputed_numbers():
+    from app.ai7.observations import supported_points
+
+    s = dict(
+        id="W",
+        title="Registry",
+        excerpt="City Q2 2024 register. 18 closed applications.",
+    )
+    b = dict(text="There were 18 closed applications.", refs=["W"])
+    points = supported_points([], [], [s], [b], "English")
+    assert contract.charts(points, [s])[0]["kind"] == "figure"
+    assert not supported_points(
+        [],
+        [],
+        [dict(s, excerpt="Article 18 closed applications. Q2 2024.")],
+        [b],
+        "English",
+    )
+    assert not supported_points(
+        points,
+        [],
+        [s],
+        [dict(b, text="The sources disagree about the count.")],
+        "English",
+    )
+    assert not supported_points(
+        [], [], [s], [dict(b, text="The record is incomplete.")], "English"
+    )
+
+
+def test_source_display_survives_reference_cleanup():
+    blocks = engine.normalize(
+        {
+            "blocks": [
+                dict(
+                    text="According to S123456789, a device synced.",
+                    refs=["S123456789"],
+                )
+            ]
+        },
+        {"S123456789"},
+        {"S123456789": "Field audit"},
+    )
+    assert "Field audit" in blocks[0]["text"] and blocks[0]["refs"] == ["S123456789"]
+
+
+def test_public_scope_discovery_is_parallel_and_balanced():
+    recorded = []
+
+    async def backend(stage, system, packet, **kwargs):
+        recorded.append((stage, packet))
+        if stage == "scope":
+            return dict(
+                scope="Two neighboring jurisdictions",
+                queries=["Region A news", "Region B news", "person@example.org"],
+            )
+        return [
+            dict(
+                type="web_search_call",
+                status="completed",
+                action=dict(
+                    sources=[
+                        dict(url=f"https://example.org/{stage}/{i}") for i in range(3)
+                    ]
+                ),
+            )
+        ]
+
+    provider = SimpleNamespace(call=backend, parallel_search=True, trace={})
+    urls = asyncio.run(research.discover(provider, "Compare regional damage", 0))
+    assert len(recorded) == 3
+    assert "parallel0" in urls[0] and "parallel1" in urls[1]
+    assert provider.subqueries == ["Region A news", "Region B news"]

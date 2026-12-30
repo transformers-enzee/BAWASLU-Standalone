@@ -223,8 +223,15 @@ async def main():
         elif args.profile == "public":
             for case in ("RESEARCH-01", "RESEARCH-02", "LEGAL-01", "LANG-02"):
                 cid = identifier()
-                for q in questions[case]:
+                for j, q in enumerate(questions[case]):
+                    from scripts.ai7_trial_cases import public_findings
+
                     await ask(case, q, cid, 0, group="public", export=True)
+                    rec = report["results"][-1]
+                    rec["issues"] = public_findings(rec, case, j)
+                    if rec["issues"]:
+                        rec["eligible"] = False
+                    save()
         elif args.profile in {"load", "direct", "research", "broad"}:
             for group, q, threshold in [
                 ("direct", "Translate 'Selamat pagi' into English.", 8),

@@ -309,3 +309,37 @@ async def history_samples(book, ask, report, save, session, owners):
         max(report["history_p95"].values()) > report["history_p95"][1] * 1.20
     )
     save()
+
+
+def public_findings(rec, case, index):
+    """Test-only expectations. Never supplied to the author or reviewer."""
+    issues = validate(rec, case, index)
+    if rec.get("status") != 200 or not rec.get("answer"):
+        return issues or ["empty answer"]
+    body = " ".join(b["text"] for b in rec["answer"]).casefold()
+    if case == "RESEARCH-01":
+        if re.search(r"senegal|venezuela", body):
+            issues.append("unrelated comparison")
+        if not re.search(
+            r"malaysia|malay[s]?ia|filipina|philippines|timor|australia|singapur|papua nugini|brunei|thailand",
+            body,
+        ):
+            issues.append("no identifiable regional peer")
+    if case == "LEGAL-01":
+        if not any(
+            "perbawaslu_2022_7.pdf" in (s.get("url") or "")
+            for s in rec["sources"]
+            if s["id"] in {v for b in rec["answer"] for v in b["refs"]}
+        ):
+            issues.append("no primary text citation")
+        if index:
+            for n in (15, 16, 17, 36):
+                if not re.search(r"\b" + str(n) + r"\b", body) and not (
+                    n == 16 and re.search(r"15\s*[-–]\s*17", body)
+                ):
+                    issues.append(f"missing article {n}")
+        if re.search(
+            r"\b(?:7|seven|tujuh)\s+(?:working |business )?(?:hari|days)", body
+        ) and not re.search(r"\b(?:14|fourteen|empat belas)\b", body):
+            issues.append("missing conditional deadline")
+    return issues

@@ -510,6 +510,7 @@ function Answer({
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
               components={{
+                input: ({ checked }) => <input type="checkbox" checked={Boolean(checked)} disabled readOnly aria-label="Draft checklist item" />,
                 table: ({ children }) => (
                   <div
                     className="a7table"
@@ -522,7 +523,7 @@ function Answer({
                 ),
               }}
               skipHtml
-              disallowedElements={["img", "a", "input"]}
+              disallowedElements={["img", "a"]}
               unwrapDisallowed
             >
               {b.text}

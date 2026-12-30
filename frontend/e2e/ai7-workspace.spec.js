@@ -317,7 +317,7 @@ for (const width of [390, 1366]) {
       if(path==='/history')return route.fulfill({json:[turn]});
       if(path==='/chat'){
         const req=route.request().postDataJSON();requests.push(req);
-        return route.fulfill({json:{turn:{...turn,...req,id:'b7858733-8e47-4dd6-87b1-a8b8d75e7160',blocks:[{text:'**Proposed next action**\nPrepare a reconciliation worksheet.\n\n**Suggested role**\nReporting officer for review.\n\n**Verify first**\nConfirm the same cutoff and counting rules.\n\n**Completion evidence**\nReconciled records or documented unresolved differences.\n\n**Authority and deadlines**\nVerify before any official step.',refs:['S']}]},saved:true}});
+        return route.fulfill({json:{turn:{...turn,...req,id:'b7858733-8e47-4dd6-87b1-a8b8d75e7160',blocks:[{text:'**Proposed next action**\n- [ ] Prepare a reconciliation worksheet.\n\n**Suggested role**\nReporting officer for review.\n\n**Verify first**\nConfirm the same cutoff and counting rules.\n\n**Completion evidence**\nReconciled records or documented unresolved differences.\n\n**Authority and deadlines**\nVerify before any official step.\n\n<input type="text" value="untrusted">',refs:['S']}]},saved:true}});
       }
       return route.fulfill({json:{turns:[turn],files:[]}});
     });
@@ -341,6 +341,8 @@ for (const width of [390, 1366]) {
     expect(requests).toHaveLength(0);
     await composer.press('Enter');
     await expect(page.locator('.a7body').last()).toContainText('Prepare a reconciliation worksheet.');
+    await expect(page.locator('.a7body input[type=checkbox]')).toBeDisabled();
+    await expect(page.locator('.a7body input[type=text]')).toHaveCount(0);
     expect(requests).toHaveLength(1);
     expect(requests[0].reference).toBe(turn.id);
     expect(requests[0].source).toBe('documents');

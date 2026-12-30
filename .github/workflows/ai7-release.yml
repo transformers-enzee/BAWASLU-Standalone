@@ -8,8 +8,8 @@ permissions:
   packages: write
 jobs:
   publish:
-    if: false # Paused pending OpenAI billing investigation
-    if: github.event.before == 'f15649d7093c552fa7aa23dbe5305f7324449285' && contains(github.event.head_commit.message, '[publish-verified-ai7]')
+    # Keep publication paused while retaining the previous source guard.
+    if: false && github.event.before == 'f15649d7093c552fa7aa23dbe5305f7324449285' && contains(github.event.head_commit.message, '[publish-verified-ai7]')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:

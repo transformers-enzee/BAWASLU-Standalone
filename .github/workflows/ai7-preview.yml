@@ -7,8 +7,8 @@ permissions:
   packages: write
 jobs:
   publish:
-    if: false # Paused pending OpenAI billing investigation
-    if: github.event.before == '79aa80cea90ca77cb298f4b0721d0ef6b62f572a' && contains(github.event.head_commit.message, '[ai7-visibility-preview]')
+    # Keep publication paused while retaining the previous source guard.
+    if: false && github.event.before == '79aa80cea90ca77cb298f4b0721d0ef6b62f572a' && contains(github.event.head_commit.message, '[ai7-visibility-preview]')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:

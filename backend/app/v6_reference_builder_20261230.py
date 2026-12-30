@@ -7,8 +7,12 @@ proposal carries the rule and the evidence that produced it:
   the post's jurisdiction first and then tests each criterion's subject and relation;
 * candidate roles come from :mod:`v6_reference_rules_20261230`, merged across every mention of
   the same person so an alias carries the role the post gives it;
+* the relevance *categories* come from the derived label, not from the authored overlay: a ``BOTH``
+  outcome ships with both categories, ``ELECTORAL`` and ``BAWASLU`` with their own, and
+  ``IRRELEVANT``/``UNDETERMINED`` with none, so a label and its categories cannot disagree;
 * geography comes from the same module, with an institution name kept out of the jurisdiction
-  list and a historical office kept apart from an incident location;
+  list, a place inside an institution's own name kept as that name, and a historical office kept
+  apart from an incident location;
 * the review recommendation and the Phase 2 plan are constrained by the rules, not by the
   presence of a missing date.
 
@@ -18,12 +22,29 @@ unknown - is supplied as an authored overlay, and it is marked as authored in th
 
 ``BAWASLU_V6_REFERENCE_BUILDER_20261230_1``.
 """
+from . import assessment_relevance_20261230 as overall
 from . import electoral_jurisdiction_20261230 as jurisdiction
 from . import v6_criteria_20261230 as criteria
 from . import v6_reference_rules_20261230 as rules
 
 BUILDER_VERSION = "BAWASLU_V6_REFERENCE_BUILDER_20261230_1"
 PROPOSED = "PROPOSED_AI_ASSISTED"
+
+# The categories each derived label requires. The label is derived from the twelve criteria, so the
+# categories are derived from the label; an authored overlay can no longer ship a BOTH outcome with
+# one category or with none.
+CATEGORIES_BY_LABEL = {
+    overall.ELECTORAL: ("ELECTORAL_OPERATIONS",),
+    overall.BAWASLU: ("BAWASLU_REPUTATION",),
+    overall.BOTH: ("ELECTORAL_OPERATIONS", "BAWASLU_REPUTATION"),
+    overall.IRRELEVANT: (),
+    overall.UNDETERMINED: (),
+}
+
+
+def relevance_categories(label):
+    """The category list the derived label requires, in a stable order."""
+    return list(CATEGORIES_BY_LABEL.get(label, ()))
 
 PROVENANCE = ("AI-assisted proposal rebuilt from the post text, the jurisdiction and the "
               "deterministic rules; no provider request was made")
@@ -119,12 +140,13 @@ def build_reference(text, registry_rows, overlay, registry_criteria):
         "jurisdiction": jur,
         "relevance": _block(
             {"label": overall["label"], "legacy_label": overall["legacy_label"],
-             "categories": overlay.get("categories") or [],
+             "categories": relevance_categories(overall["label"]),
              "criteria": {code: proposal["state"] for code, proposal in proposals.items()},
              "reason": overall["basis"], "derived_by": overall["version"],
              "counts": overall["counts"]},
             excerpt=None, confidence=overlay.get("relevance_confidence", "MEDIUM"),
-            note="derived from the twelve criteria, never stated separately",
+            note=("the label and its categories are derived from the twelve criteria; an authored "
+                  "overlay's categories are replaced by the derived ones"),
             kind="DERIVED_FROM_CRITERIA"),
         "geography": _block(places, confidence="MEDIUM",
                             note="roles are read from the clause around each mention",
@@ -150,12 +172,18 @@ def consistency(reference, text=None):
     """Every internal disagreement this record could carry, listed rather than hidden."""
     issues = []
     relevance = (reference.get("relevance") or {}).get("proposed") or {}
-    from . import assessment_relevance_20261230 as overall
 
     verdict = overall.check(relevance.get("label"), relevance.get("criteria") or {})
     if not verdict["consistent"]:
         issues.append({"issue": "OVERALL_RELEVANCE_INCONSISTENT",
                        "detail": verdict["reason"]})
+    expected = relevance_categories(verdict["expected"]["label"])
+    stated = list(relevance.get("categories") or [])
+    if sorted(stated) != sorted(expected):
+        issues.append({"issue": "RELEVANCE_CATEGORIES_INCONSISTENT",
+                       "detail": "the categories %s do not match the derived label %s, which "
+                                 "requires %s" % (stated or "[]", verdict["expected"]["label"],
+                                                  expected or "[]")})
     candidates = (reference.get("candidate_identity") or {}).get("proposed") or []
     for row in candidates:
         if row.get("identity_status") == "MATCHED" and not row.get("candidate_id"):
@@ -184,4 +212,5 @@ def consistency(reference, text=None):
     return issues
 
 
-__all__ = ["BUILDER_VERSION", "PROPOSED", "PROVENANCE", "build_reference", "consistency"]
+__all__ = ["BUILDER_VERSION", "PROPOSED", "PROVENANCE", "CATEGORIES_BY_LABEL",
+           "relevance_categories", "build_reference", "consistency"]

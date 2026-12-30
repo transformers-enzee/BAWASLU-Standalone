@@ -14,6 +14,11 @@ than a correction to a single record:
   the person held, ``HISTORICAL_OFFICE``; a bank or an organisation is ``INSTITUTION_NAME`` and
   never a jurisdiction; a place where an election happened is ``ELECTION_LOCATION`` and does not
   become the place of an unrelated investigation;
+* **a place inside an institution's own name is not a location** - "Bawaslu Provinsi Jawa Timur",
+  "KPU Kabupaten Bogor" and "Panwaslu Kota Malang" name an institution, so the administrative area
+  inside that name is ``INSTITUTION_NAME`` with the institution's own name as its reason, never
+  ``INCIDENT_LOCATION`` or ``ELECTION_LOCATION``; a place the post separately reports an act in
+  keeps its geographic role;
 * **an unregistered name stays unresolved** - the observed identity is preserved verbatim and the
   identity status is ``UNREGISTERED_UNRESOLVED``, so nothing is matched to the registry by
   resemblance.
@@ -80,6 +85,17 @@ INSTITUTIONS = (r"\bbank\s+[A-Za-z]+", r"\bpartai\s+[A-Za-z]+", r"\bkpk\b", r"\b
                 r"\bdkpp\b", r"\bmpr\b", r"\bdpr\b", r"\bdprd\b", r"\bmk\b", r"mahkamah konstitusi",
                 r"\bpdi\s?p\b", r"\bpolri\b", r"\bkepolisian\b",
                 r"\bkejaksaan\b", r"\bkementerian\b", r"\bpemkab\b", r"\bpemkot\b", r"\bhumas")
+# An institution's own name can carry an administrative area: "Bawaslu Provinsi Jawa Timur". The
+# head is the institution word that must stand immediately before the qualifier and the place, so
+# a place named after an ordinary verb ("diperiksa di Jawa Barat") is untouched.
+INSTITUTION_HEADS = (r"badan\s+pengawas\s+pemilu", r"bawaslu", r"panwaslu", r"\bpanwas\b",
+                     r"\bkpu\b", r"\bkpud\b", r"\bpkpu\b", r"\bmahkamah\b", r"\bpengadilan\b",
+                     r"\bkejaksaan\b", r"\bpolda\b", r"\bpolres\b", r"\bpolsek\b", r"\bkpk\b",
+                     r"\bdprd\b", r"\bdpr\b", r"\bmpr\b", r"\bkementerian\b", r"\bpemkab\b",
+                     r"\bpemkot\b", r"\bpemerintah\b", r"\bbadan\b", r"\blembaga\b",
+                     r"\bpanitia\b")
+ADMINISTRATIVE_QUALIFIERS = (r"provinsi", r"kabupaten", r"kota", r"kab\.", r"prov\.",
+                             r"daerah", r"negeri", r"tinggi")
 HISTORICAL_MARKERS = (r"mantan", r"eks\b", r"pernah menjabat", r"yang pernah")
 OFFICE_TITLES = (r"gubernur", r"bupati", r"walikota", r"wali kota", r"presiden", r"wakil presiden",
                  r"menteri", r"anggota dpr", r"anggota dprd", r"ketua partai")
@@ -267,9 +283,28 @@ def _window(sentence, mention, before=45, after=65):
     return (sentence or "")[max(0, match.start() - before):match.end() + after]
 
 
+def institution_named_place(sentence, place):
+    """The institution name a sentence builds around this place, or ``None``.
+
+    "Bawaslu Provinsi Jawa Timur" is one institution's name: the head stands immediately before the
+    administrative qualifier and the place, so the area is part of the identifier rather than a
+    place where anything happened.
+    """
+    pattern = (r"\b(?:%s)\s+(?:(?:%s)\.?\s+)?%s\b"
+               % ("|".join(INSTITUTION_HEADS), "|".join(ADMINISTRATIVE_QUALIFIERS),
+                  re.escape(place)))
+    match = re.search(pattern, sentence or "", re.IGNORECASE)
+    return match.group(0) if match else None
+
+
 def _geography_role(clause, name, sentence):
     window = _window(sentence, name)
     preceding = _window(sentence, name, before=30, after=5)
+    institution = institution_named_place(sentence, name)
+    if institution:
+        return INSTITUTION_NAME, ("%r is the institution's own name, so the place inside it names "
+                                  "the institution and is never a geographic jurisdiction"
+                                  % institution)
     if _has(preceding, HISTORICAL_MARKERS) and _has(preceding, OFFICE_TITLES):
         return HISTORICAL_OFFICE, "the office the person held, not the place of a reported act"
     if _has(window, ELECTION_MARKERS):
@@ -378,6 +413,7 @@ __all__ = ["RULES_VERSION", "PROPOSED", "MENTIONED", "SUBJECT_OF_DISCUSSION",
            "BENEFICIARY_OF_DECISION", "SUBJECT_OF_ALLEGATION", "ALLEGED_ACTOR",
            "SUBJECT_OF_CRITICISM_SAFE", "ROLE_ORDER", "ELECTION_LOCATION", "HISTORICAL_OFFICE",
            "INSTITUTION_NAME", "INCIDENT_LOCATION", "PUBLISHER_LOCATION", "MENTION_ONLY",
-           "GEOGRAPHY_ROLES", "HR01", "HR02", "HR03", "NONE", "AUTHORIZED_MATTER", "sentences",
-           "clause_with", "involvement", "identity", "geography", "provincial_attribution",
-           "review_recommendation", "phase2"]
+           "GEOGRAPHY_ROLES", "INSTITUTION_HEADS", "ADMINISTRATIVE_QUALIFIERS", "HR01", "HR02",
+           "HR03", "NONE", "AUTHORIZED_MATTER", "sentences", "clause_with",
+           "institution_named_place", "involvement", "identity", "geography",
+           "provincial_attribution", "review_recommendation", "phase2"]

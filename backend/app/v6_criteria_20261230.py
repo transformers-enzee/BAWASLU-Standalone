@@ -18,6 +18,17 @@ sentence must also carry an electoral anchor. Then:
 * ``UNDETERMINED`` - the subject is mentioned but no relation resolves it, or the post does not
   say enough to identify its jurisdiction at all.
 
+A sentence is anchored when it carries a jurisdiction anchor (``pemilu``, ``pilkada``, ``tps``,
+``kpu``, …). Some relations are *inherently* electoral, though: "sengketa pencalonan",
+"perselisihan hasil", "gubernur dipilih DPRD", "revisi undang-undang pemilu" are
+electoral-governance statements with or without a second electoral token beside them, and demanding
+that token left a candidacy dispute ``UNDETERMINED`` and a selection-mechanism discussion ``NO``.
+Such a relation is therefore declared per rule in ``self_anchor``: a sentence that states one of
+those patterns supplies its own context and needs no separate anchor. Only rules that list them are
+affected, and the relation still has to be stated - the patterns are full phrases, never a bare
+keyword, so a personal "sengketa" or a passing mention of "DPRD" stays a mention rather than
+becoming support.
+
 Jurisdiction comes from :mod:`electoral_jurisdiction_20261230`. A Pilkades post, a constitutional
 succession, a general political discussion and a non-electoral criminal allegation are each named
 as such, and an electoral criterion is ``NO`` for them with that reason recorded - not because a
@@ -56,7 +67,9 @@ ER = tuple("ER%02d" % index for index in range(1, 7))
 BR = tuple("BR%02d" % index for index in range(1, 7))
 
 # ``subject`` names what the criterion is about; ``relation`` states that the post actually
-# connects to it. A YES needs both in one anchored sentence.
+# connects to it. A YES needs both in one sentence that carries electoral context, which is either
+# a jurisdiction anchor or - for a rule that declares them - one of the rule's ``self_anchor``
+# relations, i.e. a statement that is electoral governance in its own words.
 RULES = {
     "ER01": {
         "subject": [r"calon", r"kandidat", r"\btps\b", r"\bkpu\b", r"\bpkpu\b",
@@ -76,14 +89,53 @@ RULES = {
                      r"alat peraga kampanye", r"baliho|spanduk", r"tim kampanye",
                      r"deklarasi dukungan"],
         "anchor": True},
+    # ER03 is "electoral rules, governance or disputes". A dispute about a candidacy or a result,
+    # and a discussion of who selects the head of a region, are electoral governance in themselves,
+    # so the phrases that state them are listed in ``self_anchor`` as well as in ``relation``: the
+    # relation supplies the electoral context instead of waiting for a ``pemilu``/``pilkada`` token
+    # in the same sentence. The phrases stay multi-word and specific - "sengketa warisan" or a bare
+    # "DPRD" is a mention, not a relation.
     "ER03": {
         "subject": [r"peraturan", r"\bpkpu\b", r"aturan", r"regulasi", r"sengketa", r"putusan",
-                    r"kode etik", r"\bdkpp\b"],
+                    r"kode etik", r"\bdkpp\b", r"\bdprd\b", r"kepala daerah", r"undang-undang",
+                    r"mekanisme pemilihan", r"sistem pemilihan"],
         "relation": [r"(peraturan|pkpu|perbawaslu|regulasi|aturan)\s+"
                      r"(nomor|tahun|yang mengatur|tentang|daerah)",
                      r"(mengatur|diatur dalam)\s+(pencalonan|pemilu|pemilihan|tahapan)",
-                     r"penyusunan\s+(peraturan|pkpu|regulasi)", r"sengketa", r"gugatan",
-                     r"putusan", r"kode etik", r"mahkamah konstitusi", r"\bdkpp\b"],
+                     r"penyusunan\s+(peraturan|pkpu|regulasi)", r"sengketa", r"perselisihan",
+                     r"gugatan", r"putusan", r"kode etik", r"mahkamah konstitusi", r"\bdkpp\b",
+                     # who selects the head of a region is an electoral-governance question
+                     r"dipilih\s+(oleh\s+)?dprd\b",
+                     r"dprd\s+(memilih|menentukan|menetapkan)\s+"
+                     r"(kepala daerah|gubernur|bupati|walikota|wali kota|presiden)",
+                     r"pemilihan kepala daerah\s+(oleh|melalui)\s+dprd\b",
+                     r"(mekanisme|sistem)\s+(pemilihan|pemilu|pilkada)\b",
+                     r"(revisi|perubahan|amandemen)\s+(undang-undang|\buu\b)\s+"
+                     r"(pemilu|pilkada|pemilihan|kepala daerah)",
+                     r"(usulan|wacana|dorongan)\s+(perubahan|merevisi|mengubah)\s+"
+                     r"(mekanisme|sistem|undang-undang|\buu\b)"],
+        "self_anchor": [r"sengketa\s+(pencalonan|pemilu|pilkada|pemilihan|hasil|tahapan|proses)",
+                        r"perselisihan\s+(hasil|pemilu|pilkada|pemilihan|sengketa)",
+                        r"gugatan\s+(pencalonan|hasil|pemilu|pilkada|pemilihan)",
+                        r"putusan\s+(sengketa|pencalonan|pemilu|pilkada|pemilihan)",
+                        r"dipilih\s+(oleh\s+)?dprd\b",
+                        r"dprd\s+(memilih|menentukan|menetapkan)\s+"
+                        r"(kepala daerah|gubernur|bupati|walikota|wali kota|presiden)",
+                        r"pemilihan kepala daerah\s+(oleh|melalui)\s+dprd\b",
+                        r"(mekanisme|sistem)\s+pemilihan\s+(kepala daerah|gubernur|bupati|"
+                        r"walikota|wali kota)",
+                        r"(revisi|perubahan|amandemen)\s+(undang-undang|\buu\b)\s+"
+                        r"(pemilu|pilkada|pemilihan|kepala daerah)",
+                        r"(usulan|wacana|dorongan)\s+(perubahan|merevisi|mengubah)\s+"
+                        r"(mekanisme|sistem)\s+(pemilihan|pemilu|pilkada)"],
+        # A post the jurisdiction classifier already places inside an electoral process gives
+        # that context to a governance/dispute sentence of its own: a report of the court's
+        # ruling, the ethics council or the electoral regulation belongs to the election even
+        # when the sentence does not repeat "pemilu". These terms are specific to governance,
+        # so a personal "sengketa warisan" is still only a mention.
+        "post_context": [r"mahkamah konstitusi", r"\bmk\b", r"\bdkpp\b", r"gugatan",
+                         r"putusan", r"perselisihan", r"peraturan", r"\bpkpu\b",
+                         r"perbawaslu", r"undang-undang", r"\buu\b"],
         "anchor": True},
     "ER04": {
         "subject": [r"\bpemilu\b", r"\bpilkada\b", r"pemilihan", r"calon", r"penyelenggara",
@@ -150,7 +202,11 @@ SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 SPAN_LIMIT = 260
 
 _COMPILED = {code: {"subject": [re.compile(p, re.IGNORECASE) for p in rule.get("subject", [])],
-                    "relation": [re.compile(p, re.IGNORECASE) for p in rule["relation"]]}
+                    "relation": [re.compile(p, re.IGNORECASE) for p in rule["relation"]],
+                    "self_anchor": [re.compile(p, re.IGNORECASE)
+                                    for p in rule.get("self_anchor", [])],
+                    "post_context": [re.compile(p, re.IGNORECASE)
+                                     for p in rule.get("post_context", [])]}
              for code, rule in RULES.items()}
 
 
@@ -180,7 +236,27 @@ def _anchored(sentence):
     return any(pattern.search(sentence) for pattern in jurisdiction.ANCHOR)
 
 
-def evidence(text, code):
+def _contextual(sentence, code, jur=None):
+    """Whether the sentence places a relation inside an electoral context.
+
+    The general case is a jurisdiction anchor. A rule that declares ``self_anchor`` relations is
+    satisfied by one of them on its own, because the relation is an electoral-governance statement
+    by its own words (see :data:`RULES`). A rule that declares ``post_context`` terms is also
+    satisfied by one of those when the post's own jurisdiction is inside the electoral mandate:
+    a post about a Pemilu dispute does not have to repeat "pemilu" in the sentence that reports
+    the court's ruling, and the jurisdiction classifier has already established the context for
+    the whole post.
+    """
+    if _anchored(sentence):
+        return True
+    if any(pattern.search(sentence) for pattern in _COMPILED[code]["self_anchor"]):
+        return True
+    if jur and jur.get("in_bawaslu_scope") and RULES[code].get("post_context"):
+        return any(pattern.search(sentence) for pattern in _COMPILED[code]["post_context"])
+    return False
+
+
+def evidence(text, code, jur=None):
     """The spans that support, undercut or merely mention one criterion.
 
     ``relations`` are sentences that carry the criterion's relation inside the context the rule
@@ -192,7 +268,7 @@ def evidence(text, code):
     anchored_required = bool(RULES[code].get("anchor"))
     relations, subjects, unanchored = [], [], []
     for sentence in sentences(text):
-        anchored = _anchored(sentence)
+        anchored = _contextual(sentence, code, jur)
         relation = next((pattern for pattern in rules["relation"] if pattern.search(sentence)), None)
         subject = next((pattern for pattern in rules["subject"] if pattern.search(sentence)), None)
         if relation and (anchored or not anchored_required):
@@ -225,7 +301,7 @@ def derive(code, text, registry_criteria, jur, authored_value=None, authored_not
     """One criterion's state, with the jurisdiction and the evidence that decided it."""
     label = (registry_criteria.get(code) or {}).get("label", code)
     rule = RULES[code]
-    found = evidence(text, code)
+    found = evidence(text, code, jur)
     relations, unanchored, subjects = found["relations"], found["unanchored"], found["subjects"]
 
     if authored_value in (YES, NO):

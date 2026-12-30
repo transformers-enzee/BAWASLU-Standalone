@@ -92,6 +92,10 @@ def materialize(raw, lang, valid, checklist=False, unverified_authority=""):
 
 
 def requested(question):
+    if re.search(
+        r"(?:hingga|sampai|tahap)\s+tindak lanjut", question, re.I
+    ) and not re.search(r"rekomendasi|disarankan|langkah selanjutnya", question, re.I):
+        return False
     return bool(
         REQUEST.search(question)
         and not re.match(

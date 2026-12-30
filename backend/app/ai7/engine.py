@@ -305,7 +305,17 @@ async def compose(provider, packet):
                                 refs=[entry["ref"]],
                             )
                         )
-                    raw = dict(raw, blocks=sections + [raw["time_limits"]])
+                    limits = raw["time_limits"]
+                    if "text" in limits:
+                        timing_blocks = [
+                            limits
+                        ]  # Existing stored-format compatibility.
+                    else:
+                        timing_blocks = [
+                            limits.get(f"clause_{j}", {})
+                            for j in range(len(packet.get("timing_clauses", [])))
+                        ]
+                    raw = dict(raw, blocks=sections + timing_blocks)
                 if (
                     packet.get("comparison")
                     and isinstance(raw.get("synthesis"), dict)

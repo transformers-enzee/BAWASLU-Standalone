@@ -444,3 +444,82 @@ def test_aggregate_counts_do_not_support_an_often_due_to_explanation():
         + " The excluded cases did not meet formal requirements.",
     )
     assert not visual.inference_error(block, [explained])
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "Berdasarkan dapatan ini, apakah cadangan tindakan seterusnya bagi pegawai Bawaslu? Jelaskan bukti, peranan, prasyarat dan bukti penyelesaian. Sila jawab dalam Bahasa Melayu.",
+        "Sediakan draf senarai semak untuk semakan pegawai berdasarkan dapatan ini. Sertakan peranan, prasyarat, bukti penyelesaian serta kuasa atau tempoh yang perlu disahkan. Sila jawab dalam Bahasa Melayu.",
+    ],
+)
+def test_malay_guidance_drafts_preserve_the_requested_language(q):
+    from app.ai7.contract import language
+
+    assert language(q, "Malay") == "Malay"
+    assert support.requested(q)
+
+
+def test_procedure_description_does_not_request_an_officer_action_plan():
+    assert not support.requested(
+        "Jelaskan bagaimana Bawaslu menangani laporan dugaan pelanggaran Pemilu dari tahap penerimaan hingga tindak lanjut. Sertakan dasar hukum dan contoh kasus."
+    )
+    assert support.requested(
+        "Berdasarkan temuan ini, apa tindak lanjut yang disarankan bagi petugas Bawaslu?"
+    )
+
+
+def test_statutory_notice_and_completion_deadlines_have_separate_required_fields():
+    from app.ai7 import catalog, research
+
+    query = "Jelaskan bagaimana Bawaslu menangani laporan dugaan pelanggaran Pemilu dari tahap penerimaan hingga tindak lanjut. Sertakan dasar hukum dan contoh kasus."
+    sources = catalog.sources(query)
+    for i, s in enumerate(sources):
+        s["id"] = str(i)
+    clauses = catalog.timed_activities(sources)
+    article24 = [(i, t) for i, t in enumerate(clauses) if t["article"] == "24"]
+    assert len(article24) == 2
+    schema = research.cited_format(dict(evidence=sources, timing_clauses=clauses))[
+        "schema"
+    ]
+    limits = schema["properties"]["time_limits"]
+    for i, t in article24:
+        key = f"clause_{i}"
+        assert key in limits["required"]
+        part = limits["properties"][key]
+        description = part["properties"]["text"]["description"]
+        assert t["limit"] in description and t["trigger"] in description
+        assert part["properties"]["refs"]["items"]["enum"] == [t["ref"]]
+
+
+def test_all_structured_deadline_blocks_are_reviewed_instead_of_omitted():
+    class Provider:
+        deadline = time.monotonic() + 60
+        trace = {}
+
+        async def call(self, stage, prompt, data, **kwargs):
+            if stage == "author":
+                return dict(
+                    title="Timing",
+                    blocks=[
+                        dict(text="The report may require completion.", refs=["W"])
+                    ],
+                    time_limits=dict(
+                        clause_0=dict(
+                            text="Notify within 1 working day after the initial review is complete (Article 24).",
+                            refs=["W"],
+                        ),
+                        clause_1=dict(
+                            text="The reporter has 2 working days after notification to complete the report (Article 24).",
+                            refs=["W"],
+                        ),
+                    ),
+                )
+            assert len(data["blocks"]) == 3
+            assert "1 working day" in data["blocks"][1]["text"]
+            assert "2 working days" in data["blocks"][2]["text"]
+            return dict(accepted=[0, 1, 2], issues=[], complete=True, series=[])
+
+    p = dict(packet("Explain the timing."), timing_clauses=[{}, {}])
+    result = asyncio.run(engine.compose(Provider(), p))
+    assert result["coverage"] == "complete" and len(result["blocks"]) == 3

@@ -422,6 +422,32 @@ def cited_format(packet):
             paragraph,
             description="State only the timed activities and triggers from the timing clauses. Use the defined unit. Cite the exact article for each activity. When a condition changes a maximum, state both totals from the same starting event. Never assign a deadline to a related event. Use unambiguous wording such as a maximum of N days in total from the trigger (paling lama N hari kerja sejak peristiwa pemicu). Never use an ambiguous extension amount.",
         )
+    if packet.get("timing_clauses"):
+        # A paragraph can omit one of several deadlines. Require each cited
+        # activity separately, preserving the author/reviewer boundary.
+        fields["time_limits"] = obj(
+            {
+                f"clause_{i}": obj(
+                    dict(
+                        text=dict(
+                            type="string",
+                            description=(
+                                f"Article {clause['article']}. Describe only this timed activity: {clause['activity']}. "
+                                f"Limit: {clause['limit']}. Trigger: {clause['trigger']}. "
+                                "Use the requested language and statutory time unit. Preserve all conditions. A longer limit from the same trigger is a total, not an added duration."
+                            ),
+                        ),
+                        refs=dict(
+                            type="array",
+                            items=dict(type="string", enum=[clause["ref"]]),
+                            minItems=1,
+                            maxItems=1,
+                        ),
+                    )
+                )
+                for i, clause in enumerate(packet["timing_clauses"])
+            }
+        )
     if packet.get("comparison"):
         fields["synthesis"] = dict(paragraph, description=packet["comparison"])
     fields["suggestions"] = dict(type="array", items=dict(type="string"))

@@ -20,6 +20,10 @@ For a temuan/laporan comparison, literal observations in cited evidence and the 
 
 Indonesian thousands separators are recognised only in explicit count phrases with matching units. A decimal with a different unit cannot become an integer count. The chart source snapshot does not inherit a reporting cutoff from an unrelated paragraph. Expanded data uses stable label and numeric widths.
 
+## Legal timing completeness
+
+Each indexed statutory timed activity has its own required output field, citation and trigger. The application renders every field before the existing review boundary. This prevents a combined paragraph from silently omitting one of two related deadlines, such as the notice and report-completion periods in Article 24. Existing paragraph-style responses remain readable. A description of a procedure through its follow-up stage does not by itself request an officer action plan.
+
 ## QA
 
 The decision profile repeats the natural 5.2D question, the user's comparison follow-up, officer next steps and a draft checklist on fixed excerpts. It also tests an unseen ticket workload, a challenge to a persisted unsupported prior answer, and the natural conversation using live search and actual public pages. Repeated examples use fresh chats. The required comparison must contain both requested categories and values.

@@ -85,6 +85,11 @@ def select(text, question, limit=3800):
     return result[:limit]
 
 
+def read_limit(prefix):
+    # Binary reports share the isolated parser's existing input limit.
+    return 5 * 1024 * 1024 if prefix.startswith(b"%PDF-") else MAX_BYTES
+
+
 async def read(url, question="", attachment=False):
     async with (
         asyncio.timeout(14 if attachment else 8),
@@ -116,7 +121,7 @@ async def read(url, question="", attachment=False):
                 if response.headers.get("content-encoding", "identity") != "identity":
                     raise ValueError("Unsupported encoding")
                 async for data in response.aiter_raw(65536):
-                    if len(data) + len(raw) > MAX_BYTES:
+                    if len(data) + len(raw) > read_limit(raw or data):
                         raise ValueError("Page too large")
                     raw.extend(data)
                 raw = bytes(raw)

@@ -207,3 +207,48 @@ def supported_points(measures, calendar, sources, blocks, lang):
         if isinstance(p.get("source"), str) and p["source"] not in seen
     ]
     return result
+
+
+def with_changes(blocks, calendar, question, lang):
+    """Attach reproducible end-to-end arithmetic before review, never after it."""
+    if not re.search(
+        r"trend|month.by.month|monthly|change|perubahan|bulanan|tren\b", question, re.I
+    ) or re.search(
+        r"only|without (?:percent|change)|no percent|tanpa pers|hanya", question, re.I
+    ):
+        return blocks
+    result = list(blocks)
+    for group in calendar:
+        points = eligible_calendars([group], blocks)
+        if not points or group["percent"] is None:
+            continue
+        first, last = points[0], points[-1]
+        ref = first["source"]
+        cited = [i for i, b in enumerate(blocks) if ref in b["refs"]]
+        text = " ".join(blocks[i]["text"] for i in cited)
+        if re.search(
+            r"(?<![\d.])" + re.escape(f"{abs(group['percent']):g}") + r"\s*%", text
+        ):
+            continue
+        if re.search(
+            "discrepanc|conflict|disagree|contradict|bertentangan|bercanggah",
+            text,
+            re.I,
+        ):
+            continue
+        delta = f"{group['change']:+d}"
+        percent = f"{group['percent']:+g}%"
+        before, after = first["label"], last["label"]
+        note = message(
+            lang,
+            f"Change from {before} to {after}",
+            f"Perubahan dari {before} hingga {after}",
+            f"Perubahan dari {before} hingga {after}",
+        )
+        result.append(
+            dict(
+                text=f"{note}: {last['value']} − {first['value']} = {delta} ({percent}).",
+                refs=[ref],
+            )
+        )
+    return result

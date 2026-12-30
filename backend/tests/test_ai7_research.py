@@ -814,3 +814,75 @@ def test_initial_case_example_does_not_set_the_statutory_time_limit():
     assert clauses and all(t["ref"] not in {"0", "extra"} for t in clauses)
     fmt = research.cited_format(dict(evidence=s, timing_clauses=clauses))
     assert "time_limits" in fmt["schema"]["required"]
+
+
+def test_gap_round_shares_four_slots_between_missing_dimensions(monkeypatch):
+    from app.ai7.reader import MAX_BYTES
+
+    assert reader.read_limit(b"%PDF-1.7") == 5242880
+    assert reader.read_limit(b"<html>") == MAX_BYTES
+
+    async def ranked(provider, q, i, focus=""):
+        return [f"https://example.org/{q}/{n}" for n in range(8)]
+
+    async def read(url, q):
+        return dict(excerpt=url, url=url)
+
+    async def backend(stage, system, packet, **kw):
+        if stage == "scope":
+            return dict(scope="Neighboring districts", queries=["coast", "inland"])
+        assert stage == "coverage"
+        return dict(query="repairs", second="hospitals")
+
+    monkeypatch.setattr(research, "ranked_urls", ranked)
+    monkeypatch.setattr(reader, "read", read)
+    trail = []
+    provider = SimpleNamespace(call=backend, trace={"timings": {}})
+    data = asyncio.run(research.research(provider, "Compare effects", True, trail, 5))
+    assert len(data) == 12
+    assert len(trail) == 2 and trail[1]["subqueries"] == ["repairs", "hospitals"]
+    assert [p["url"].split("/")[-2] for p in trail[1]["pages"]] == [
+        "repairs",
+        "hospitals",
+    ] * 2
+
+
+def test_decision_comparison_has_no_duplicate_timing_or_transition_slots():
+    packet = dict(
+        evidence=[dict(id="A"), dict(id="B")],
+        decision_articles=["9", "11"],
+        transition=dict(article="10", ref="A"),
+    )
+    required = research.cited_format(packet)["schema"]["properties"]
+    assert required["blocks"]["minItems"] == required["blocks"]["maxItems"] == 2
+    assert "transition" in required and "time_limits" in required
+
+
+def test_pre_review_change_comes_from_cited_endpoints_once():
+    from app.ai7 import observations
+
+    r = PACK["fixtures"]["REG"]["read"]["R1"].replace("March 60", "March 150")
+    calendar = observations.calendars(
+        [dict(id="A", excerpt=r, title="Register")], "English"
+    )
+    blocks = [dict(text="January 120, February 90 and March 150.", refs=["A"])]
+    result = observations.with_changes(blocks, calendar, "Monthly change?", "English")
+    assert (
+        len(result) == 2
+        and "+30 (+25%)" in result[-1]["text"]
+        and result[-1]["refs"] == ["A"]
+    )
+    assert (
+        observations.with_changes(result, calendar, "Monthly change?", "English")
+        == result
+    )
+    for q in ("List monthly counts only", "Why?"):
+        assert observations.with_changes(blocks, calendar, q, "English") == blocks
+    assert (
+        len(
+            observations.with_changes(
+                [dict(blocks[0], refs=["B"])], calendar, "Monthly change", "English"
+            )
+        )
+        == 1
+    )

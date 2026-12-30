@@ -129,6 +129,26 @@ PLAN = """Identify the public request's specific subjects and scope before retri
 
 
 async def discover(provider, query, round_index):
+    if (
+        round_index
+        and getattr(provider, "gap_queries", None)
+        and not getattr(provider, "restricted", False)
+    ):
+        searches = provider.gap_queries
+        pages = await asyncio.gather(
+            *(
+                ranked_urls(provider, q, round_index, "gap" + str(i))
+                for i, q in enumerate(searches)
+            ),
+            return_exceptions=True,
+        )
+        valid = [r for r in pages if isinstance(r, list)]
+        if not valid:
+            raise ProviderError("DISCOVERY_FAILED")
+        for q, links in zip(searches, pages):
+            if isinstance(links, list):
+                provider.origin_queries.update({url: q for url in links})
+        return list(dict.fromkeys(u for row in zip_longest(*valid) for u in row if u))
     if not round_index and getattr(provider, "parallel_search", False):
         try:
             async with asyncio.timeout(5):
@@ -238,6 +258,8 @@ async def research(provider, query, broad, trail, seconds):
             record = dict(query=query, pages=[])
             trail.append(record)
             found = await discover(provider, query, i)
+            if i and getattr(provider, "gap_queries", None):
+                record["subqueries"] = provider.gap_queries
             if i and reserve:
                 found = list(dict.fromkeys(reserve + found))
             if not i and getattr(provider, "subqueries", None):
@@ -291,7 +313,12 @@ async def research(provider, query, broad, trail, seconds):
             if pages:
                 gap = await provider.call(
                     "coverage",
-                    GAPS,
+                    GAPS
+                    + (
+                        " For a multi-subject comparison, check each requested dimension against each subject. When two subjects have distinct gaps, supply a second targeted query in the 'second' field. Prefer field assessments or authoritative reports, requesting a different publisher for each. Do not use one search for both subjects."
+                        if getattr(provider, "subqueries", None)
+                        else ""
+                    ),
                     dict(
                         question=initial,
                         scope=getattr(provider, "scope", ""),
@@ -301,6 +328,18 @@ async def research(provider, query, broad, trail, seconds):
                     limit=260,
                 )
                 query = str(gap.get("query") or "")[:400]
+                other = gap.get("second")
+                if (
+                    getattr(provider, "subqueries", None)
+                    and isinstance(other, str)
+                    and other.strip()
+                    and len(other) <= 340
+                    and query.strip()
+                    and other.casefold().strip() != query.casefold().strip()
+                    and reader.public_allowed(query)
+                    and reader.public_allowed(other)
+                ):
+                    provider.gap_queries = [query, other]
                 if not reader.public_allowed(query):
                     if not lacking:
                         return
@@ -337,10 +376,14 @@ def cited_format(packet):
     )
     fields = dict(title=dict(type="string"), blocks=dict(type="array", items=paragraph))
     if packet.get("timing_clauses") or packet.get("decision_articles"):
-        fields["blocks"]["description"] = (
-            "Functions, sequence and outcomes, one paragraph per decision. Omit all durations here."
-        )
-        if not packet.get("decision_articles"):
+        if packet.get("decision_articles"):
+            count = len(packet["decision_articles"])
+            fields["blocks"].update(
+                minItems=count,
+                maxItems=count,
+                description="Exactly one paragraph per decision, in the order of decision_articles. State its article, sequence, function, form and outcome. Durations and transitions go only in their separate fields.",
+            )
+        else:
             fields["blocks"]["description"] = (
                 "Answer the requested procedure, including who acts and the conditions at each step. Clearly distinguish each kind of disposition. Give any requested case and actual outcomes in a separate paragraph with its own references. Put all statutory durations exclusively in time_limits."
             )

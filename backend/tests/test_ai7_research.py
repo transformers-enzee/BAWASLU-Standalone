@@ -667,3 +667,96 @@ def test_related_hearings_resolved_against_the_requested_procedure():
         assert "Pasal 57 (1)" not in text and "Hari adalah hari kerja" in text
     assert not catalog.procedural_scope(s, [first, "Compare correction requests"])
     assert not catalog.procedural_scope(s, [first])
+
+
+def test_unread_branch_gets_another_page_within_gap_budget(monkeypatch):
+    calls = []
+
+    async def discover(provider, query, i):
+        if not i:
+            provider.scope = "Two coastal regions"
+            provider.subqueries = ["Western port", "Eastern port"]
+            provider.origin_queries = {
+                f"https://example.org/{n}": (
+                    "Eastern port" if n in [1, 8] else "Western port"
+                )
+                for n in range(10)
+            }
+            return list(provider.origin_queries)
+        return [f"https://example.org/other{n}" for n in range(6)]
+
+    async def page(url, q):
+        if url.endswith("/1"):
+            raise ValueError()
+        return dict(url=url, excerpt=url)
+
+    async def coverage(stage, system, packet, **kwargs):
+        calls.append(packet)
+        return {"query": "Eastern port bulletin"}
+
+    monkeypatch.setattr(research, "discover", discover)
+    monkeypatch.setattr(reader, "read", page)
+    p = SimpleNamespace(trace={"timings": {}}, call=coverage)
+    trail = []
+    rows = asyncio.run(research.research(p, "Compare the two ports", True, trail, 5))
+    assert calls[0]["unread_subjects"] == ["Eastern port"]
+    assert any(r["url"].endswith("/8") for r in rows)
+    assert [len(t["pages"]) for t in trail] == [8, 4]
+
+
+def test_deadline_extract_names_only_the_activity_actually_timed():
+    from app.ai7 import catalog, grounding
+
+    first, second, _ = CASES["LEGAL-01"]["turns"]
+    s = [dict(id=str(i), **x) for i, x in enumerate(catalog.sources(second))]
+    selected, _ = catalog.procedural_scope(s, [first, second])
+    clauses = catalog.timed_activities(selected)
+    timed = [r for r in clauses if r["article"] == "26"]
+    assert len(timed) == 2
+    assert (
+        "tambahan" in timed[-1]["activity"] and "diregistrasi" in timed[-1]["trigger"]
+    )
+    assert not any("pleno" in r["activity"] for r in clauses)
+    for text in [
+        "The plenary must be completed within 2 working days.",
+        "The period can be extended by 14 working days.",
+    ]:
+        assert grounding.contradiction(
+            dict(text=text, refs=[timed[-1]["ref"]]), selected, "English"
+        )
+
+
+def test_statutory_binding_precedes_independent_review():
+    calls = []
+
+    async def call(stage, system, packet, **opts):
+        calls.append(stage)
+        if stage.startswith("review"):
+            assert (
+                packet["blocks"][1]["text"]
+                == "The application is entered in the register. (Article 91)"
+            )
+            assert packet["blocks"][1]["refs"] == ["U"]
+            return dict(accepted=[0, 1, 2], complete=True, issues=[])
+        return dict(
+            blocks=[dict(text="A hearing is held under Article 90.", refs=["V"])],
+            transition="The application is entered in the register.",
+            time_limits=dict(text="Timing depends on the filing date.", refs=["V"]),
+        )
+
+    p = SimpleNamespace(call=call, deadline=time.monotonic() + 45)
+    packet = dict(
+        question="Compare procedures.",
+        language="English",
+        requires_evidence=True,
+        decision_articles=["90"],
+        transition=dict(article="91", ref="U"),
+        evidence=[
+            dict(id="U", excerpt="Article 91 Register"),
+            dict(id="V", excerpt="Article 90 Hearing"),
+        ],
+    )
+    schema = research.cited_format(packet)["schema"]
+    assert "transition" in schema["required"] and "time_limits" in schema["required"]
+    assert asyncio.run(engine.compose(p, packet))["coverage"] == "complete"
+    assert calls == ["author", "review0"]

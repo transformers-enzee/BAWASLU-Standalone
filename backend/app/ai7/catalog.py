@@ -218,3 +218,25 @@ def procedural_scope(sources, questions):
     if len(chapters) < 2 or not selected:
         return None
     return selected, decisions
+
+
+def timed_activities(sources):
+    """Preserve the grammatical subject and trigger in operative time clauses."""
+    clauses = []
+    for row in sources:
+        for n, body in re.findall(r"(?m)^Pasal (\d+) (.+)", row["excerpt"]):
+            for sentence in re.split(r"(?<=\.) (?=\(\d+\))", body):
+                match = re.search(
+                    r"paling (?:lama|lambat) \d+ \([^)]+\) Hari", sentence
+                )
+                if match:
+                    clauses.append(
+                        dict(
+                            article=n,
+                            ref=row["id"],
+                            activity=sentence[: match.start()].strip(),
+                            limit=match[0],
+                            trigger=sentence[match.end() :].split(".")[0].strip(),
+                        )
+                    )
+    return clauses

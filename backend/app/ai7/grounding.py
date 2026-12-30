@@ -12,7 +12,7 @@ CHANGE = re.compile(
 
 MEETING_TIME = re.compile(
     r"\b(?:rapat(?: pleno)?|pleno|sidang|meeting|hearing|plenary)"
-    r"(?: (?:ini|itu|tersebut|awal|pertama|kedua|itself|must|shall|is|be|held|convened|takes|place|wajib|harus|dilaksanakan|dilakukan|diselenggarakan|diadakan)){0,7}"
+    r"(?: (?:ini|itu|tersebut|awal|pertama|kedua|itself|must|shall|is|be|completed|held|convened|takes|place|wajib|harus|dilaksanakan|dilakukan|diselenggarakan|diadakan)){0,7}"
     r" (?:within|no later than|paling (?:lama|lambat)|maksimal|dalam(?: waktu)?) (?:\d+|one|two|three|four|five|six|seven|fourteen)\b",
     re.I,
 )
@@ -48,6 +48,18 @@ def contradiction(block, sources, lang):
         for s in sources
         if s["id"] in block["refs"] and s.get("primary") and not s.get("decision")
     ]
+    if laws and re.search(
+        r"\b(?:extend(?:able|ed) by|an additional) (\d+) (?:working |business )?days|\b\d+ hari(?: kerja)? tambahan\b|\b(?:diperpanjang|ditambah) (?:selama )?\d+ hari",
+        text,
+        re.I,
+    ):
+        if any(
+            re.search(r"paling lama \d+ \([^)]+\) Hari setelah", line, re.I)
+            and len(re.findall(r"paling lama \d+", line)) > 1
+            for law in laws
+            for line in law.splitlines()
+        ):
+            return "Verify the time anchor. A longer maximum measured from the same event is a total limit, not an additional period."
     if laws and MEETING_TIME.search(text):
         provisions = re.split(
             r"(?=Pasal \d+ \(1\))|(?<=\.) (?=\(\d+\))", " ".join(laws)

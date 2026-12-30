@@ -296,3 +296,30 @@ def test_provider_schema_allows_and_requires_the_proposed_action_fields(monkeypa
     result = asyncio.run(run())
     rendered, errors = support.materialize(result, "English", {"W"})
     assert not errors and len(rendered["blocks"]) == 1
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "The difference implies Bawaslu relies heavily on public reports.",
+        "Public reports dominate the intake, suggesting reliance on external inputs.",
+        "Most reports indicate strong public participation.",
+    ],
+)
+def test_count_composition_cannot_prove_organisational_reliance(claim):
+    assert visual.inference_error(dict(text=claim, refs=["W"]), [SOURCE])
+
+
+def test_proposed_authority_requires_verification_without_operative_source():
+    block = dict(
+        text="**Authority and deadlines**\nBawaslu Internal Governance Regulations",
+        refs=["W"],
+    )
+    assert support.authority_error(block, [SOURCE])
+    assert not support.authority_error(
+        dict(
+            block,
+            text="**Authority and deadlines**\nApplicable authority and deadlines need verification.",
+        ),
+        [SOURCE],
+    )

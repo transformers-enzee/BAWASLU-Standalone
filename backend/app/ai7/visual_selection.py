@@ -86,7 +86,7 @@ def inference_error(block, sources):
         ):
             continue
         if re.search(
-            r"robust|effective filtering|robust but selective|pengawasan efektif|pengawasan.*kuat",
+            r"robust|effective filtering|robust but selective|relies? (?:heavily )?on|reliance on|dependence on|strong public participation|pengawasan efektif|pengawasan.*kuat",
             sentence,
             re.I,
         ):
@@ -95,7 +95,7 @@ def inference_error(block, sources):
                 " ".join(s["excerpt"] for s in cited),
                 re.I,
             ):
-                return "Counts alone do not establish robust or effective supervision. State the evidence limit."
+                return "Counts alone do not establish effective supervision, institutional reliance or strong public participation. Report only the composition. Verify causes and operational need before recommending deployment or reporting-channel changes."
         if re.search(
             r"(?:many|most|banyak|sebagian besar)\s+(?:of the\s+)?(?:laporan|public reports|reports)\b.{0,80}(?:filtered out|unregistered|not registered|lack|tidak diregistrasi)",
             sentence,

@@ -238,3 +238,74 @@ async def verify_exports(client, headers, turn):
                     p["value"] for p in g["points"]
                 ]
     return result
+
+
+def populate(session, uid, cid, count):
+    """Seed unrelated prior work outside measured intervals, without model calls."""
+    from app.access import profile
+    from app.ai7 import storage
+    from app.models import User
+    import json
+
+    grant = profile(session, session.get(User, uid))
+    for i in range(count):
+        key = str(uuid4())
+        data = dict(
+            id=key,
+            chat_id=cid,
+            mode="research",
+            language="English",
+            attachments=[],
+            versions=[],
+            source="web",
+            question="Translate 'good morning'.",
+            blocks=[dict(text="Selamat pagi.", refs=[])],
+            sources=[],
+            trail=[],
+            series=[],
+            reference=None,
+        )
+        session.add(
+            storage.Entry(
+                owner=uid,
+                chat=cid,
+                id=key,
+                scope=storage.scope(grant),
+                kind="turn",
+                title="Translation",
+                created=f"2025-01-01T00:00:{i:02d}Z",
+                data=json.dumps(data),
+            )
+        )
+    session.commit()
+
+
+async def history_samples(book, ask, report, save, session, owners):
+    """Interleave equal samples at turns 1, 10 and 50. No cached generation."""
+    q = next(c for c in book["cases"] if c["id"] == "OPS-02")["turns"][0]
+    sets = {i: [] for i in (1, 10, 50)}
+    with archive(cases(book)["OPS-02"], False):
+        for n in range(10):
+            order = [1, 10, 50]
+            for depth in order[n % 3 :] + order[: n % 3]:
+                cid = str(uuid4())
+                with session() as db:
+                    populate(db, owners[n % 4], cid, depth - 1)
+                await ask("OPS-02", q, cid, n, group=f"history-{depth}")
+                latest = report["results"][-1]
+                text = " ".join(b["text"] for b in latest.get("answer", [])).lower()
+                if (
+                    not latest["eligible"]
+                    or latest["trace"]["context_turns"]
+                    or "mobile" not in text
+                    or "sync" not in text
+                ):
+                    latest["eligible"] = False
+                    save()
+                    raise SystemExit("Matched history trial failed")
+                sets[depth].append(latest["seconds"])
+    report["history_p95"] = {k: sorted(v)[-1] for k, v in sets.items()}
+    report["history_growth_flag"] = (
+        max(report["history_p95"].values()) > report["history_p95"][1] * 1.20
+    )
+    save()

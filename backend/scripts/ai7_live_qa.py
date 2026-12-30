@@ -38,6 +38,7 @@ async def main():
             "direct",
             "research",
             "broad",
+            "history",
         ),
         default="smoke",
     )
@@ -82,6 +83,7 @@ async def main():
         )
         storage.Base.metadata.create_all(engine)
         tokens = [identifier() for _ in range(4)]
+        owners = []
         with SessionLocal() as db:
             for i, token in enumerate(tokens):
                 u = User(
@@ -91,6 +93,7 @@ async def main():
                 )
                 db.add(u)
                 db.flush()
+                owners.append(u.id)
                 db.add(
                     AccessGrant(
                         user_id=u.id,
@@ -213,6 +216,10 @@ async def main():
             raise SystemExit("Live preflight failed. Remaining requests withheld.")
         if args.profile in {"comparison", "charts", "edges"}:
             await run_frozen(casebook, ask, report, save, args.repeat, args.profile)
+        elif args.profile == "history":
+            from scripts.ai7_trial_cases import history_samples
+
+            await history_samples(casebook, ask, report, save, SessionLocal, owners)
         elif args.profile == "public":
             for case in ("RESEARCH-01", "RESEARCH-02", "LEGAL-01", "LANG-02"):
                 cid = identifier()
@@ -231,7 +238,9 @@ async def main():
                 if args.profile not in ("load", group):
                     continue
                 samples = []
+                by_load = {}
                 for concurrency in [1, 3]:
+                    start_index = len(samples)
                     for batch in range(15 // concurrency):
                         results = await asyncio.gather(
                             *(
@@ -245,6 +254,11 @@ async def main():
                                 for i in range(concurrency)
                             )
                         )
+                        for row in report["results"][-concurrency:]:
+                            row["batch"] = batch
+                            row["first_batch"] = batch == 0
+                            row["concurrency"] = concurrency
+                        save()
                         if not all(results):
                             raise SystemExit(
                                 "Live response incomplete. Inspect first attempt."
@@ -252,7 +266,15 @@ async def main():
                         samples.extend(
                             x["seconds"] for x in report["results"][-concurrency:]
                         )
+                    local = samples[start_index:]
+                    by_load[str(concurrency)] = dict(
+                        n=len(local),
+                        first_batch=local[:concurrency],
+                        warm_p95=percentile(local[concurrency:], 0.95),
+                        p95=percentile(local, 0.95),
+                    )
                 report["latency"][group] = {
+                    "by_concurrency": by_load,
                     "p50": statistics.median(samples),
                     "p95": percentile(samples, 0.95),
                     "target": threshold,

@@ -5,6 +5,8 @@ import json
 import os
 import time
 from datetime import date
+from urllib.parse import urlsplit
+from itertools import zip_longest
 import httpx
 from app.unified_ai.web import safe_url
 from . import reader
@@ -46,6 +48,7 @@ class Provider:
             max_output_tokens=limit,
         )
         if search:
+            self.trace["discovery_calls"] = self.trace.get("discovery_calls", 0) + 1
             payload.update(
                 tools=[{"type": "web_search"}],
                 tool_choice="required",
@@ -53,6 +56,8 @@ class Provider:
                 max_tool_calls=3,
             )
         else:
+            if self.model.startswith(("gpt-4.1", "gpt-4o")):
+                payload["temperature"] = 0
             payload["text"] = {"format": {"type": "json_object"}}
             payload["input"] = "Return JSON.\n" + payload["input"]
         self.trace["calls"] += 1
@@ -68,6 +73,9 @@ class Provider:
             if result.get("status") != "completed":
                 raise ProviderError("INCOMPLETE")
             if search:
+                self.trace["tool_calls"] = self.trace.get("tool_calls", 0) + sum(
+                    x.get("type") == "web_search_call" for x in result["output"]
+                )
                 return result["output"]
             value = json.loads(
                 "".join(
@@ -92,14 +100,30 @@ GAPS = """Review the actual excerpts for the supplied public question. Return JS
 
 
 async def discover(provider, query, round_index):
+    if not round_index and getattr(provider, "parallel_search", False):
+        focus = " Use a different search for the underrepresented side. For comparison, pick specific neighboring jurisdictions and look for documented local incidents and the response. For legal procedures, seek a named case with a documented disposition in the jurisdiction. Return original reports with URLs."
+        lists = await asyncio.gather(
+            ranked_urls(provider, query, round_index),
+            ranked_urls(provider, query, round_index, focus),
+            return_exceptions=True,
+        )
+        valid = [l for l in lists if isinstance(l, list)]
+        if not valid:
+            raise ProviderError("DISCOVERY_FAILED")
+        return list(dict.fromkeys(u for row in zip_longest(*valid) for u in row if u))
+    return await ranked_urls(provider, query, round_index)
+
+
+async def ranked_urls(provider, query, round_index, focus=""):
     rows = await provider.call(
-        "discovery" + str(round_index),
-        DISCOVER,
+        ("parallel" if focus else "discovery") + str(round_index),
+        DISCOVER + focus,
         dict(question=query, today=str(date.today())),
         search=True,
         limit=1100,
     )
     urls = []
+    cited = []
     for item in rows:
         if item.get("type") == "web_search_call" and item.get("status") == "completed":
             urls.extend(
@@ -108,20 +132,30 @@ async def discover(provider, query, round_index):
                 if isinstance(r, dict)
             )
         elif item.get("type") == "message":
-            urls.extend(
+            cited.extend(
                 a.get("url")
                 for part in item.get("content", [])
                 for a in part.get("annotations", [])
                 if a.get("type") == "url_citation"
             )
-    return list(dict.fromkeys(u for u in urls if safe_url(u)))
+    distinct = list(dict.fromkeys(u for u in cited + urls if safe_url(u)))
+    seen = set()
+    primary = []
+    other = []
+    for u in distinct:
+        host = urlsplit(u).hostname
+        (other if host in seen else primary).append(u)
+        seen.add(host)
+    return primary + other
 
 
 async def research(provider, query, broad, trail, seconds):
     pages = []
     seen = set()
     initial = query
-    pool = asyncio.Semaphore(5)
+    pool = asyncio.Semaphore(8)
+    if provider is not None:
+        provider.parallel_search = broad
 
     async def one(url):
         try:
@@ -136,7 +170,8 @@ async def research(provider, query, broad, trail, seconds):
         for i in range(2):
             record = dict(query=query, pages=[])
             trail.append(record)
-            urls = [u for u in await discover(provider, query, i) if u not in seen][
+            found = await discover(provider, query, i)
+            urls = [u for u in found if u not in seen][
                 : (8 if broad else 5) if not i else 4
             ]
             seen.update(urls)

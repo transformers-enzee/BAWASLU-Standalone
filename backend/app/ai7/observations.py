@@ -1,0 +1,126 @@
+"""Recognize explicit consecutive calendar observations, never arbitrary digits."""
+
+import re
+from .contract import message
+
+MONTHS = {
+    "English": "January February March April May June July August September October November December".split(),
+    "Indonesian": "Januari Februari Maret April Mei Juni Juli Agustus September Oktober November Desember".split(),
+    "Malay": "Januari Februari Mac April Mei Jun Julai Ogos September Oktober November Disember".split(),
+}
+MONTH_NUMBER = {m.lower(): i for names in MONTHS.values() for i, m in enumerate(names)}
+POINT = re.compile(
+    r"\b("
+    + "|".join(MONTH_NUMBER)
+    + r")\s*[:=]?\s+(\d{1,9}|not recorded|unavailable|missing|n/a|tidak tercatat|tiada data)(?!\w|[.,]\d|\s*%)",
+    re.I,
+)
+JOIN = re.compile(r"\s*[,;|]\s*(?:(?:and|dan)\s+)?", re.I)
+
+
+def calendars(sources, lang):
+    """Accept one unambiguous inline series with a year and explicit count context."""
+    results = []
+    for s in sources:
+        excerpt = s["excerpt"]
+        rows = list(POINT.finditer(excerpt))
+        if not 2 <= len(rows) <= 12:
+            continue
+        if any(
+            not JOIN.fullmatch(excerpt[left.end() : right.start()])
+            for left, right in zip(rows, rows[1:])
+        ):
+            continue
+        order = [MONTH_NUMBER[row[1].lower()] for row in rows]
+        if order != sorted(set(order)):
+            continue
+        before = excerpt[max(0, rows[0].start() - 220) : rows[0].start()]
+        years = set(re.findall(r"\b(?:19|20)\d\d\b", before))
+        if len(years) != 1:
+            continue
+        match = re.search(
+            r"\b([\w-]+)\s+(?:received|counted|recorded|reported|processed|filed|diterima|dicatat|diproses)\s+(?:in|pada|dalam)?\s*[:=]?\s*$",
+            before,
+            re.I,
+        )
+        if not match:
+            continue
+        numeric = [(i, row) for i, row in zip(order, rows) if row[2].isdigit()]
+        if len(numeric) < 2:
+            continue
+        unit = match[1]
+        title = message(lang, "Monthly count", "Jumlah bulanan", "Bilangan bulanan")
+        if lang != "English":
+            unit = message(lang, "count", "jumlah", "bilangan")
+        group = dict(
+            source=s["id"],
+            metric=title,
+            unit=unit,
+            population=s["title"][:140],
+            period=next(iter(years)),
+            kind="time" if len(numeric) == order[-1] - order[0] + 1 else "category",
+        )
+        points = [
+            dict(group, label=MONTHS[lang][i], value=int(row[2]), quote=row[0])
+            for i, row in numeric
+        ]
+        first, last = points[0]["value"], points[-1]["value"]
+        results.append(
+            dict(
+                points=points,
+                change=last - first,
+                percent=round((last - first) * 100 / first, 2) if first else None,
+                missing=[
+                    MONTHS[lang][j]
+                    for j in range(order[0], order[-1] + 1)
+                    if j not in {k for k, _ in numeric}
+                ],
+            )
+        )
+    return results
+
+
+def eligible_calendars(calendar, blocks):
+    points = []
+    for group in calendar:
+        rows = group["points"]
+        text = " ".join(b["text"] for b in blocks if rows[0]["source"] in b["refs"])
+        if all(
+            re.search(r"(?<![\d.,])" + str(p["value"]) + r"(?!\d|[.,]\d)", text)
+            for p in rows
+        ):
+            points.extend(rows)
+    return points
+
+
+def reviewed_points(result, good, blocks):
+    """A single set of units, period and population applies to an entire series."""
+    series = result.get("series")
+    if isinstance(series, list):
+        for group in series[:12]:
+            if not isinstance(group, dict) or not isinstance(group.get("points"), list):
+                continue
+            common = {
+                k: group.get(k)
+                for k in ("metric", "unit", "period", "population", "kind")
+            }
+            for item in group["points"][:36]:
+                if not isinstance(item, list) or len(item) != 5:
+                    continue
+                j, source, label, value, quote = item
+                if type(j) == int and j in good and source in blocks[j]["refs"]:
+                    yield dict(
+                        common, source=source, label=label, value=value, quote=quote
+                    )
+    measures = result.get("measures")
+    if isinstance(measures, list):
+        for point in measures[:60]:
+            if not isinstance(point, dict):
+                continue
+            j = point.get("block")
+            if (
+                type(j) == int
+                and j in good
+                and point.get("source") in blocks[j]["refs"]
+            ):
+                yield point

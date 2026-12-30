@@ -330,3 +330,89 @@ def test_reuse_and_language_change_with_no_new_topic():
         )
         == "research"
     )
+
+
+def test_explicit_calendar_and_changed_evidence():
+    from app.ai7.observations import calendars, eligible_calendars
+
+    for end, pct in [(60, -50), (150, 25)]:
+        source = dict(
+            id="N",
+            title="Office",
+            excerpt=PACK["fixtures"]["REG"]["read"]["R1"].replace(
+                "March 60", f"March {end}"
+            ),
+        )
+        rows = calendars([source], "English")
+        assert rows[0]["percent"] == pct
+        blocks = [dict(text=f"120, 90 and {end}.", refs=["N"])]
+        points = eligible_calendars(rows, blocks)
+        assert contract.charts(points, [source])[0]["kind"] == "line"
+        assert not eligible_calendars(
+            rows, [dict(text="Reports declined.", refs=["N"])]
+        )
+        assert not eligible_calendars(rows, [dict(blocks[0], refs=["U"])])
+    s = dict(
+        id="W",
+        title="District",
+        excerpt="2025 supply. Parcels received in January 11, February missing, March 21.",
+    )
+    row = calendars([s], "Malay")[0]
+    assert row["missing"] == ["Februari"] and row["points"][1]["label"] == "Mac"
+    assert contract.charts(row["points"], [s])[0]["kind"] == "bar"
+    assert not calendars(
+        [
+            dict(
+                s,
+                excerpt="The record dates were January 11, February 12, March 21, 2025.",
+            )
+        ],
+        "English",
+    )
+
+
+def test_legislation_is_versioned_and_requires_public_source():
+    from app.ai7 import catalog
+
+    turns = CASES["LEGAL-01"]["turns"]
+    for question in turns[:2]:
+        records = catalog.sources(question)
+        assert records and all(
+            r["primary"] and r["url"].startswith("https://") for r in records
+        )
+        text = " ".join(row["excerpt"] for row in records)
+        assert all(f"Pasal {k} " in text for k in range(1, 65))
+        assert "Hari adalah hari kerja" in text
+        assert "Formulir Model B.7" in text and "Formulir Model B.13" in text
+    assert not catalog.sources("Perbawaslu nomor 22 tahun 2022")
+    assert not catalog.sources("Perbawaslu nomor 7 tahun 2018")
+    assert not catalog.sources(CASES["RESEARCH-01"]["turns"][0])
+    assert engine.public_query(req(turns[1], source="radar"), [], []) == ""
+
+
+def test_grouped_points_cannot_quote_rejected_blocks():
+    from app.ai7.observations import reviewed_points
+
+    series = dict(
+        metric="Count",
+        unit="items",
+        population="office",
+        period="2025",
+        kind="time",
+        points=[
+            [0, "a", "May", 7, "May 7"],
+            [1, "b", "June", 6, "June 6"],
+            [0, "b", "June", 6, "June 6"],
+        ],
+    )
+    points = list(
+        reviewed_points({"series": [series]}, {0}, [dict(refs=["a"]), dict(refs=["b"])])
+    )
+    assert len(points) == 1 and points[0]["value"] == 7
+
+
+def test_recommendation_reuses_prior_evidence():
+    assert (
+        engine.intent(req(CASES["RESEARCH-04"]["turns"][1]), [dict(mode="research")])
+        == "follow"
+    )

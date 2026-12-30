@@ -26,8 +26,22 @@ async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
-        "--profile", choices=("smoke", "repeat", "load"), default="smoke"
+        "--profile",
+        choices=(
+            "smoke",
+            "repeat",
+            "load",
+            "comparison",
+            "charts",
+            "edges",
+            "public",
+            "direct",
+            "research",
+            "broad",
+        ),
+        default="smoke",
     )
+    parser.add_argument("--repeat", action="store_true")
     args = parser.parse_args()
     if not os.getenv("OPENAI_API_KEY", "").strip():
         raise SystemExit(
@@ -46,11 +60,12 @@ async def main():
             BAWASLU_DUAL_LAYER="0",
         )
         import httpx
-        from app.db import Base, engine, SessionLocal
-        from app.main import app
-        from app.models import User, SessionToken, AccessGrant
         from app.ai5.persistence import AI5SavedChat
         from app.ai7 import storage
+        from app.db import Base, SessionLocal, engine
+        from app.main import app
+        from app.models import AccessGrant, SessionToken, User
+        from scripts.ai7_trial_cases import run_frozen, verify_exports
 
         casebook = json.loads(
             (
@@ -98,14 +113,21 @@ async def main():
         def save():
             args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False))
 
-        async def ask(case, q, chat_id, i, legacy=False, group=None):
+        async def ask(case, q, chat_id, i, legacy=False, group=None, export=False):
             req = (
                 dict(conversationId=chat_id, question=q, sourceMode="WEB_ONLY")
                 if legacy
                 else dict(chat_id=chat_id, id=identifier(), question=q)
             )
             name = "ai-5" if legacy else "ai-7"
-            rec = dict(case=case, assistant=name, sequence=i, group=group)
+            rec = dict(
+                case=case,
+                question=q,
+                assistant=name,
+                sequence=i,
+                group=group,
+                eligible=False,
+            )
             start = time.monotonic()
             try:
                 async with httpx.AsyncClient(
@@ -120,6 +142,8 @@ async def main():
                         status=res.status_code,
                         seconds=round(time.monotonic() - start, 3),
                     )
+                    if res.status_code != 200:
+                        rec["detail"] = str(res.json().get("detail", ""))[:250]
                     if res.status_code == 200:
                         body = res.json()
                         if legacy:
@@ -137,6 +161,8 @@ async def main():
                                 verification=t["verification"],
                                 trace=t["trace"],
                                 series=t["series"],
+                                show_visual=t["show_visual"],
+                                trail=t["trail"],
                                 sources=[
                                     {
                                         k: s.get(k)
@@ -158,8 +184,26 @@ async def main():
                                     or t["verification"] == "reviewed"
                                 ),
                             )
+                            if export:
+                                rec["exports"] = await verify_exports(
+                                    client,
+                                    {"Authorization": "Bearer " + tokens[i % 4]},
+                                    t,
+                                )
+                            if group == "archive" and case in {"VIS-09", "RESEARCH-03"}:
+                                rec["expected_gap"] = True
             except Exception as err:
+                rec["eligible"] = False
                 rec["error"] = type(err).__name__
+            print(
+                case,
+                group,
+                rec.get("status"),
+                rec.get("seconds"),
+                rec.get("coverage"),
+                rec.get("error"),
+                flush=True,
+            )
             report["results"].append(rec)
             save()
             return rec.get("eligible", False)
@@ -167,7 +211,14 @@ async def main():
         preflight = await ask("LANG-01", questions["LANG-01"][0], identifier(), 0)
         if not preflight:
             raise SystemExit("Live preflight failed. Remaining requests withheld.")
-        if args.profile == "load":
+        if args.profile in {"comparison", "charts", "edges"}:
+            await run_frozen(casebook, ask, report, save, args.repeat, args.profile)
+        elif args.profile == "public":
+            for case in ("RESEARCH-01", "RESEARCH-02", "LEGAL-01", "LANG-02"):
+                cid = identifier()
+                for q in questions[case]:
+                    await ask(case, q, cid, 0, group="public", export=True)
+        elif args.profile in {"load", "direct", "research", "broad"}:
             for group, q, threshold in [
                 ("direct", "Translate 'Selamat pagi' into English.", 8),
                 (
@@ -177,6 +228,8 @@ async def main():
                 ),
                 ("broad", questions["RESEARCH-01"][0], 50),
             ]:
+                if args.profile not in ("load", group):
+                    continue
                 samples = []
                 for concurrency in [1, 3]:
                     for batch in range(15 // concurrency):

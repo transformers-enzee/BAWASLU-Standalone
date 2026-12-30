@@ -165,6 +165,22 @@ def uncertainty_check(rec, case, index):
     blocks = rec["answer"]
     body = " ".join(b["text"] for b in blocks).casefold()
     ids = {k for b in blocks for k in b["refs"]}
+    if case == "VIS-03":
+        series = rec.get("series", [])
+        return bool(
+            ids
+            and re.search("february|feb\\.", body)
+            and re.search(
+                "miss|unavailable|not recorded|not provided|no (?:data|record)|unknown|lack|gap",
+                body,
+            )
+            and "50%" in body.replace(" ", "")
+            and re.search(r"\b60\b", body)
+            and len(series) == 1
+            and series[0]["kind"] != "line"
+            and [(p["label"], p["value"]) for p in series[0]["points"]]
+            == [("January", 120), ("March", 60)]
+        )
     if case == "VIS-09":
         return (
             len(ids) == 2

@@ -624,3 +624,31 @@ def test_comparison_has_separate_synthesis_and_current_focus():
         "A",
         "B",
     ]
+
+
+def test_one_sided_plot_cannot_survive_disagreement_in_another_paragraph():
+    from app.ai7.observations import supported_points
+
+    a = dict(id="A", title="Ledger A", excerpt="Q2 2025 register. 60 reports.")
+    b = dict(id="B", title="Ledger B", excerpt="Q2 2025 register. 64 reports.")
+    first = dict(text="First ledger showed 60 reports.", refs=["A"])
+    second = dict(
+        text="Another records 64 reports. The conflict remains unresolved.", refs=["B"]
+    )
+    measures = [dict(source="A", value=60), dict(source="B", value=64)]
+    assert not supported_points(measures, [], [a, b], [first, second], "English")
+    assert not supported_points(measures, [], [a, b], [second, first], "English")
+
+
+def test_missing_period_requires_visible_gap_and_valid_change():
+    from scripts.ai7_trial_cases import uncertainty_check
+
+    points = [dict(label="January", value=120), dict(label="March", value=60)]
+    rec = dict(
+        group="archive",
+        answer=[dict(text="February missing. Decline of 60 or 50%.", refs=["A"])],
+        series=[dict(kind="bar", points=points)],
+    )
+    assert uncertainty_check(rec, "VIS-03", 0)
+    points.insert(1, dict(label="February", value=0))
+    assert not uncertainty_check(rec, "VIS-03", 0)

@@ -183,7 +183,22 @@ def supported_points(measures, calendar, sources, blocks, lang):
         r"\b(conflict(?:ing|s)?|discrepanc(?:y|ies)|unresolved (?:dispute|discrepancy|difference|conflict)|contradict(?:ory|ion|ing)?|inconsistent|disputed|disagree|bertentangan|tidak konsisten|berselisih|bercanggah|tidak selaras|berbeza-beza)\b",
         re.I,
     )
-    excluded = {key for b in blocks if conflict.search(b["text"]) for key in b["refs"]}
+    # A dispute can be disclosed in the next paragraph, with a different
+    # citation. Dropping only the latter would silently endorse the former.
+    # Unless we can isolate independent groups, withhold the visual.
+    if any(conflict.search(b["text"]) for b in blocks):
+        return []
+    cited = {ref for b in blocks for ref in b["refs"]}
+    if any(
+        s["id"] in cited
+        and re.search(
+            r"\b(?:conflict|discrepancy|dispute) (?:is |remains )?unresolved\b",
+            s["excerpt"],
+            re.I,
+        )
+        for s in sources
+    ):
+        return []
     computed = eligible_calendars(calendar, blocks) or singles(sources, blocks, lang)
     seen = {p["source"] for p in computed}
     result = computed + [
@@ -191,4 +206,4 @@ def supported_points(measures, calendar, sources, blocks, lang):
         for p in measures
         if isinstance(p.get("source"), str) and p["source"] not in seen
     ]
-    return [p for p in result if p["source"] not in excluded]
+    return result

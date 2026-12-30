@@ -27,6 +27,8 @@ import {
   LineChart,
   Line,
   BarChart,
+  ScatterChart,
+  Scatter,
   PieChart,
   Pie,
   Legend,
@@ -108,7 +110,144 @@ function displayValue(point) {
   });
   return [point.bound, number].filter(Boolean).join(" ");
 }
-function Visual({ series: g, sources }) {
+// Join only exact observations with matching labels from the same source.
+// Unmatched groups keep their own axes and their original export datasets.
+function alignSeries(turn) {
+  const [left, right] = turn.series;
+  if (
+    !right ||
+    turn.series.length !== 2 ||
+    left.period !== right.period ||
+    left.kind !== right.kind ||
+    left.points.length < 2 ||
+    left.points.length !== right.points.length ||
+    [...left.points, ...right.points].some(
+      (p) => p.bound || p.source !== left.points[0].source,
+    )
+  )
+    return null;
+  const pairs = left.points.map((p) => ({
+    label: p.label,
+    x: p.value,
+    y: right.points.find((r) => r.label === p.label)?.value,
+  }));
+  if (pairs.some((p) => !Number.isFinite(p.y))) return null;
+  if (
+    left.metric === right.metric &&
+    left.unit === right.unit &&
+    left.population !== right.population &&
+    /compare|grouped|side.by.side|banding/i.test(turn.question)
+  ) {
+    return {
+      pairs,
+      names: [left.population, right.population],
+      title: [left.metric, left.unit, left.period].join(" · "),
+    };
+  }
+  if (
+    left.metric !== right.metric &&
+    left.population === right.population &&
+    pairs.length >= 3 &&
+    /scatter|relationship|correlat|korelasi|hubungan|sebar/i.test(turn.question)
+  ) {
+    return {
+      pairs,
+      names: turn.series.map((s) => s.metric + " (" + s.unit + ")"),
+      title: [left.population, left.period].join(" · "),
+      scatter: true,
+    };
+  }
+  return null;
+}
+
+function Visuals({ turn, sources }) {
+  const aligned = alignSeries(turn);
+  if (!aligned)
+    return turn.series.map((g, i) => (
+      <Visual
+        key={i}
+        series={g}
+        sources={sources}
+        stacked={
+          g.partition && /stacked|bertumpuk|bertindan/i.test(turn.question)
+        }
+      />
+    ));
+  const { pairs, names, title, scatter } = aligned;
+  return (
+    <figure>
+      <figcaption>{title}</figcaption>
+      <PlotGuard>
+        <ResponsiveContainer width="100%" height={260}>
+          {scatter ? (
+            <ScatterChart margin={{ bottom: 24, left: 12, right: 24, top: 12 }}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis
+                type="number"
+                dataKey="x"
+                name={names[0]}
+                label={{ value: names[0], position: "bottom" }}
+              />
+              <YAxis
+                type="number"
+                dataKey="y"
+                name={names[1]}
+                label={{ value: names[1], angle: -90, position: "insideLeft" }}
+              />
+              <Tooltip />
+              <Scatter data={pairs} fill="#14766f" isAnimationActive={false} />
+            </ScatterChart>
+          ) : (
+            <BarChart data={pairs}>
+              <CartesianGrid vertical={false} stroke="#dfe8e7" />
+              <XAxis dataKey="label" />
+              <YAxis />
+              <Legend />
+              <Tooltip />
+              <Bar
+                name={names[0]}
+                dataKey="x"
+                fill="#14766f"
+                isAnimationActive={false}
+              />
+              <Bar
+                name={names[1]}
+                dataKey="y"
+                fill="#b65d36"
+                isAnimationActive={false}
+              />
+            </BarChart>
+          )}
+        </ResponsiveContainer>
+      </PlotGuard>
+      <details>
+        <summary>Data &amp; sources</summary>
+        <div className="a7table">
+          <table>
+            <thead>
+              <tr>
+                <th>Label</th>
+                <th>{names[0]}</th>
+                <th>{names[1]}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pairs.map((row) => (
+                <tr key={row.label}>
+                  <th>{row.label}</th>
+                  <td>{row.x}</td>
+                  <td>{row.y}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Cite source={sources[turn.series[0].points[0].source]} />
+      </details>
+    </figure>
+  );
+}
+function Visual({ series: g, sources, stacked }) {
   const line = g.kind === "line",
     Chart = line ? LineChart : BarChart;
   const label = [g.metric, g.unit, g.population, g.period].join(" · ");
@@ -128,7 +267,36 @@ function Visual({ series: g, sources }) {
               .join(", ")}
           >
             <ResponsiveContainer width="100%" height={226}>
-              {g.kind === "donut" ? (
+              {stacked ? (
+                <BarChart
+                  data={[
+                    {
+                      label: g.population,
+                      first: g.points[0].value,
+                      second: g.points[1].value,
+                    },
+                  ]}
+                >
+                  <XAxis dataKey="label" />
+                  <YAxis />
+                  <Tooltip />
+                  <Legend />
+                  <Bar
+                    dataKey="first"
+                    name={g.points[0].label}
+                    stackId="total"
+                    fill="#14766f"
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="second"
+                    name={g.points[1].label}
+                    stackId="total"
+                    fill="#b65d36"
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              ) : g.kind === "donut" ? (
                 <PieChart>
                   <Pie
                     data={g.points.map((p, i) => ({
@@ -369,8 +537,11 @@ function Answer({
           The chart could not be displayed. The answer is still available.
         </small>
       )}
-      {visible &&
-        t.series.map((g, i) => <Visual key={i} series={g} sources={sources} />)}
+      {visible && (
+        <PlotGuard>
+          <Visuals turn={t} sources={sources} />
+        </PlotGuard>
+      )}
       {t.trace?.public_skipped && (
         <small>
           No public query was sent. Use the separate public search field to add

@@ -77,7 +77,9 @@ PAIR = re.compile(
     r"(?<![\d.,-])(\d{1,9})\s+([a-z][\w-]*(?: [a-z][\w-]*){0,2}?)\s*,?\s*(?:(?:and|dan|serta|&)\s+)?(\d{1,9})\s+([a-z][\w-]*(?: [a-z][\w-]*){0,2}?)(?=[,.;:?!]|$|\s+(?:with|and|at|overall|dan|dengan|in|of|were|are|have|had)\b)",
     re.I,
 )
-RATE = re.compile(r"(?<![\d.,-])(\d{1,3})\s*%")
+RATE = re.compile(
+    r"(?<![\d.,-])(\d{1,3})\s*(?:%|percent\b|per cent\b|persen\b|peratus\b)", re.I
+)
 UNCERTAIN = re.compile(
     r"\b(?:about|around|approximately|roughly|at least|nearly|up to|sekitar|kira-kira|overlap\w*|masing.masing|respectively|each|per category|more than|less than|rounded|per group)\b|[<>≈]",
     re.I,
@@ -294,7 +296,7 @@ def reconciliation(sources):
     for s in sources:
         excerpt = s["excerpt"]
         for pair in INTAKE.finditer(excerpt):
-            nearby = excerpt[pair.end() : pair.end() + 350]
+            nearby = excerpt[pair.end() : pair.end() + 350].split("…")[0]
             # Stop before another comparison, without joining across records.
             nearby = re.split(
                 r"\b(?:compared|comparison|whereas|dibandingkan|sedangkan pada)\b",
@@ -324,7 +326,7 @@ def reconciliation(sources):
                 total = sum(map(count, pair.groups()))
                 context = excerpt[max(0, pair.start() - 240) : pair.start()]
                 labels = re.findall(
-                    r"\b(pemilu|pilkada|pemilihan serentak|regional election|general election)\s*((?:19|20)\d\d)?",
+                    r"\b(pemilu|pilkada|pemilihan serentak|regional election|general election)(?: tahun)?\s*((?:19|20)\d\d)?",
                     context,
                     re.I,
                 )
@@ -414,21 +416,41 @@ def with_subtotals(blocks, checks, lang):
 
 
 def scope_error(block, checks):
-    """A pair of incompatible election records cannot form one time series."""
+    """Do not let a joint citation turn separate event totals into a trend."""
     selected = [c for c in checks if c["source"] in block["refs"] and c["event"]]
     if len({c["event"] for c in selected}) < 2:
         return ""
-    values = totals_in(block["text"])
-    if not all(c["intake"] in values for c in selected):
-        return ""
-    if re.search(
-        r"\b(increased|grew|rose|declined|decreased|fell|meningkat|berkurang|menurun|updates over time|ongoing registration)\b",
-        block["text"],
-        re.I,
-    ) and not re.search(
-        r"\b(not|cannot|can't|no|tidak|bukan|cannot be)\b", block["text"], re.I
+    text = block["text"]
+    values = totals_in(text)
+    represented = {
+        c["event"]
+        for c in selected
+        if c["intake"] in values or set(c["pair"]) <= values
+    }
+    # The same numeric table can legitimately display two named events side by side.
+    general = bool(re.search(r"\b(?:pemilu|general election)\b", text, re.I))
+    regional = bool(
+        re.search(r"\b(?:pilkada|pemilihan serentak|regional election)\b", text, re.I)
+    )
+    if len(represented) > 1 and (
+        general != regional or ("|" in text and not (general and regional))
     ):
-        return "These counts belong to different elections. Do not infer a time trend."
+        return "Separate the figures by named election and reporting scope. Never present different events as updates of one dataset."
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        if re.search(
+            r"\b(?:not|cannot|can't|no|tidak|bukan|invalid|misleading|incorrect|wrong|mistake|unjustified)\b",
+            sentence,
+            re.I,
+        ):
+            continue
+        if re.search(
+            r"\b(?:increase[ds]?|grew|rose|declined|decreased|fell|meningkat|berkurang|menurun|updates? over time|ongoing (?:case )?registration|reporting updates?)\b",
+            sentence,
+            re.I,
+        ):
+            return (
+                "These counts belong to different elections. Do not infer a time trend."
+            )
     return ""
 
 

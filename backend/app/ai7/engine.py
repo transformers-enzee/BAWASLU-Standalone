@@ -741,9 +741,22 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
             discovered=sum(len(x["pages"]) for x in trail),
             premises_only=local,
         )
-        if requires and not sources and not provider.key:
+        # Keep a verified, self-contained calculation available when the
+        # independent research part of a combined question cannot be supported.
+        independent = (
+            quant.allocation(req.question)
+            if (
+                requires
+                and req.source == "web"
+                and not private
+                and quant.HYPOTHESIS.search(req.question)
+                and quant.CALC.search(req.question)
+            )
+            else None
+        )
+        if requires and not sources and not provider.key and not independent:
             raise ProviderError("NO_CREDENTIALS")
-        if requires and not sources:
+        if requires and not sources and not independent:
             raise ProviderError("NO_EVIDENCE")
         progress("writing")
 
@@ -884,13 +897,28 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
             and ((pages and ceiling == 75) or any(s.get("primary") for s in sources))
         )
         try:
+            if independent and not sources:
+                raise ProviderError("NO_EVIDENCE")
             answer = await compose(provider, packet)
         except ProviderError as exc:
-            if not facts or str(exc) != "REVIEW_INCOMPLETE":
+            if not (facts or independent) or str(exc) not in (
+                "REVIEW_INCOMPLETE",
+                "NO_EVIDENCE",
+            ):
                 raise
+            facts = facts or independent
+            note = message(
+                lang,
+                "Only the supplied calculation could be validated. Other claims remain unverified.",
+                "Hanya perhitungan dari angka yang diberikan yang dapat divalidasi. Klaim lain belum terverifikasi.",
+                "Hanya pengiraan berdasarkan angka yang diberikan dapat disahkan. Maklumat lain belum disahkan.",
+            )
             answer = dict(
                 title=req.question[:110],
-                blocks=[dict(text=quant.outcome(facts, lang), refs=[])],
+                blocks=[
+                    dict(text=quant.outcome(facts, lang), refs=[]),
+                    dict(text=note, refs=[]),
+                ],
                 suggestions=[],
                 coverage="partial",
                 verification="not_required",
@@ -898,7 +926,7 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
             )
         if facts:
             calc, series = quant.visual(facts, lang)
-            sources.append(calc)
+            sources = [*sources, calc]
             answer["series"] = [series]
         # Only derived, mutually exclusive categories with a known denominator
         # qualify for part-to-whole plots. Never convert arbitrary bars to pies.
@@ -947,7 +975,7 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
             supplied=len(packet["evidence"]),
             discovered=sum(len(x["pages"]) for x in trail),
             read=sum(p["status"] == "READ" for x in trail for p in x["pages"]),
-            searches=len(trail) if task == "research" else 0,
+            searches=len(trail) if task == "research" and not originals else 0,
             visual="rejected"
             if answer.get("visual_error")
             else "suppressed"

@@ -240,3 +240,68 @@ test("a complete partition displays exact counts in a compact chart", async ({
     "Open · 54",
   );
 });
+
+for (const mode of ["grouped", "scatter", "stacked", "incompatible"]) {
+  test("chart data alignment " + mode, async ({ page }) => {
+    const series = ["East", "West"].map((place, i) => ({
+      metric: mode === "scatter" ? ["Visits", "Sales"][i] : "Count",
+      unit: "cases",
+      population: mode === "scatter" ? "Office" : place,
+      period: "2025",
+      kind: "bar",
+      points: ["A", "B", "C"].map((label, n) => ({
+        label,
+        value: 10 + n + i,
+        source: mode === "incompatible" && i ? "Y" : "X",
+      })),
+    }));
+    if (mode === "stacked") {
+      series.splice(1);
+      series[0].points.pop();
+      series[0].partition = true;
+    }
+    await page.route("**/api/ai-7/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith("/readiness"))
+        return route.fulfill({ json: { configured: true } });
+      if (!path.endsWith("/chat")) return route.fulfill({ json: [] });
+      return route.fulfill({
+        json: {
+          saved: true,
+          turn: {
+            ...route.request().postDataJSON(),
+            title: mode,
+            language: "English",
+            coverage: "complete",
+            blocks: [{ text: "Office results", refs: ["X"] }],
+            series,
+            sources: ["X", "Y"].map((id) => ({
+              id,
+              title: id,
+              excerpt: "Source totals",
+              group: "web",
+            })),
+            trail: [],
+            show_visual: true,
+            suggestions: [],
+          },
+        },
+      });
+    });
+    await page.goto("/e2e/ai7-fixture.html");
+    const q = page.getByLabel("Message AI-7");
+    await q.fill("Compare results using " + mode + " graphics");
+    await q.press("Enter");
+    await expect(page.locator("figure")).toHaveCount(
+      mode === "incompatible" ? 2 : 1,
+    );
+    await expect(
+      page.locator(
+        mode === "scatter"
+          ? ".recharts-scatter-symbol"
+          : ".recharts-bar-rectangle",
+      ),
+    ).toHaveCount(mode === "scatter" ? 3 : mode === "stacked" ? 2 : 6);
+    await expect(page.getByText("Office results")).toBeVisible();
+  });
+}

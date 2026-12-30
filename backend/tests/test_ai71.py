@@ -324,3 +324,63 @@ def test_pie_chart_uses_only_known_totals(monkeypatch):
     )
     assert out["series"][0]["kind"] == "donut"
     assert sum(p["value"] for p in out["series"][0]["points"]) == 180
+
+
+def test_incompatible_snapshots_cannot_explain_change():
+    checks = quant.reconciliation(
+        [
+            dict(
+                id="A",
+                excerpt="Pemilu 2024. 11 temuan dan 22 laporan. 10 diregister, 21 tidak diregister.",
+            ),
+            dict(
+                id="B",
+                excerpt="Pemilihan Serentak Tahun 2024. 13 temuan dan 17 laporan. 10 diregister, 18 tidak diregister.",
+            ),
+        ]
+    )
+    assert [c["event"] for c in checks] == ["Pemilu 2024", "Pilkada 2024"]
+    for text in (
+        "Pemilu 2024 totals were 33 in December and 30 in January.",
+        "The difference likely reflects ongoing case registration and reporting updates.",
+        "Figures fell over time. The other election is not included.",
+        "| Date | Intake |\n|---|---|\n| December | 33 |\n| January | 30 |",
+    ):
+        assert quant.scope_error(dict(text=text, refs=["A", "B"]), checks)
+    assert not quant.scope_error(
+        dict(
+            text="Pemilu 33 and Pilkada 30 cannot be read as an increase.",
+            refs=["A", "B"],
+        ),
+        checks,
+    )
+
+
+def test_aggregate_rate_is_not_used_for_independent_category_rates():
+    assert not quant.premises(
+        "Suppose 100 cases and 80 reports, with completion rates of 50% and 25% respectively.",
+        [],
+    )
+    assert not quant.reconciliation(
+        [
+            dict(
+                id="A",
+                excerpt="12 temuan dan 14 laporan.\n…\n12 registered, 9 unregistered.",
+            )
+        ]
+    )
+
+
+def test_independent_math_survives_missing_external_record(monkeypatch):
+    async def empty(*args):
+        return []
+
+    monkeypatch.setattr(engine, "research", empty)
+    q = "Suppose 100 reports and 80 findings with 70 percent completion. Calculate totals and research the official resolution record."
+    assert engine.intent(req(q), []) == "research"
+    out = asyncio.run(engine.run(req(q), [], [], {}, time.monotonic(), lambda x: None))
+    assert out["coverage"] == "partial"
+    assert (
+        "126" in out["blocks"][0]["text"] and "unverified" in out["blocks"][1]["text"]
+    )
+    assert [s["group"] for s in out["sources"]] == ["calculation"]

@@ -1,18 +1,7 @@
 name: AI7 isolated validation
+# TEMPORARY COST-CONTAINMENT PAUSE (2026-12-30): AI7 validation is disabled.
+# Re-enable only after reviewing OpenAI usage and approving live model QA.
 on:
-  push:
-    branches: [feat/dev3-ai-knowledge]
-    paths:
-      - 'backend/app/ai7/**'
-      - 'backend/app/assessment_lifecycle_v13.py'
-      - 'backend/tests/test_ai7*.py'
-      - 'backend/scripts/ai7_*.py'
-      - 'frontend/src/pages/AI7Assistant.jsx'
-      - 'frontend/src/pages/ai7.css'
-      - 'frontend/e2e/ai7*'
-      - 'database/ai7_private.sql'
-      - 'docs/ai7/Decision-Support.md'
-      - '.github/workflows/ai7-validation.yml'
   workflow_dispatch:
     inputs:
       profile:
@@ -24,7 +13,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    if: github.ref == 'refs/heads/feat/dev3-ai-knowledge'
+    if: false # Temporary pause: no offline or billable AI7 validation jobs
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     services:
@@ -85,10 +74,7 @@ jobs:
           retention-days: 7
 
   trials:
-    if: >-
-      github.ref == 'refs/heads/feat/dev3-ai-knowledge' && github.event_name == 'push' &&
-      (contains(github.event.head_commit.message, '[ai7-decision]') || contains(github.event.head_commit.message, '[ai7-probe]') ||
-       contains(github.event.head_commit.message, '[ai7-acceptance]'))
+    if: false # Temporary pause: no authenticated model trial matrix
     strategy:
       fail-fast: false
       matrix:

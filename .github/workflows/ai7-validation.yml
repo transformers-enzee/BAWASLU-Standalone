@@ -108,7 +108,6 @@ jobs:
         env:
           OPENAI_API_KEY: ${{ secrets.AI7_QA_OPENAI_API_KEY }}
           OPENAI_AI5_MODEL: gpt-4.1
-          OPENAI_AI7_RESEARCH_MODEL: ${{ contains(github.event.head_commit.message, '[model-trial]') && 'gpt-5.4-mini' || '' }}
           BAWASLU_BUILD_COMMIT: ${{ github.sha }}
           PROFILE: ${{ matrix.profile }}
           REPEATS: ${{ contains(github.event.head_commit.message, '[ai7-acceptance]') && '--repeat' || '' }}

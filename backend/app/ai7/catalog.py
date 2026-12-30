@@ -76,6 +76,14 @@ def sources(query):
                     excerpt=group["excerpt"],
                     published_at=doc["issued"],
                     basis=doc["scope"],
+                    chapter_index={
+                        str(n): dict(name=name, terms=terms)
+                        for start, end, name, terms in doc.get("chapters", [])
+                        for n in range(
+                            max(start, int(group["first"])),
+                            min(end, int(group["last"])) + 1,
+                        )
+                    },
                     subjects={
                         k: v
                         for k, v in doc.get("subjects", {}).items()
@@ -100,6 +108,7 @@ def guide(sources):
             index.append(
                 dict(
                     article=number,
+                    chapter=s.get("chapter_index", {}).get(number, {}).get("name", ""),
                     ref=s["id"],
                     subjects=terms,
                     periods=re.findall(
@@ -112,7 +121,13 @@ def guide(sources):
             )
         definition = re.search(r"\bHari adalah [^.]+\.", s["excerpt"])
         if definition:
-            index.append(dict(ref=s["id"], definition=definition[0]))
+            index.append(
+                dict(
+                    ref=s["id"],
+                    locator=s["locator"].split("–")[0],
+                    definition=definition[0],
+                )
+            )
     return index
 
 
@@ -153,3 +168,53 @@ def constraints(index, blocks):
                 f"Check all {e['periods']} time limits and triggers in article {e['article']}, including conditional provisions."
             )
     return issues
+
+
+def procedural_scope(sources, questions):
+    """Resolve shared decision terminology in the procedure the user named.
+
+    A regulation may use the same term in unrelated chapters. Only narrow
+    explicit stage comparisons within one instrument. Leave other queries
+    and requests for additional evidence unchanged.
+    """
+    if not questions or any(s.get("group") != "web" for s in sources):
+        return None
+    q = " ".join(questions[-3:]).casefold()
+    if not re.search(r"perbedaan|banding|distinction|difference|compar", q):
+        return None
+    if re.search(r"amend|terbaru|latest|current|perubahan|koreksi|correction", q):
+        return None
+    selected = []
+    chapters = set()
+    decisions = []
+    for s in sources:
+        if not s.get("primary") or s.get("decision"):
+            continue
+        passages = []
+        for line in s["excerpt"].splitlines():
+            if re.search(r"\bHari adalah [^.]+\.", line):
+                passages.append(line)
+                continue
+            heading = re.match(r"Pasal (\d+) ", line)
+            if not heading:
+                continue
+            n = heading[1]
+            row = s.get("chapter_index", {}).get(n)
+            if not row or not any(
+                re.search(r"\b" + re.escape(k) + r"\b", q) for k in row["terms"]
+            ):
+                continue
+            if n not in s["subjects"]:
+                continue
+            passages.append(line)
+            if any(
+                phrase in q for phrase in s["subjects"][n] if len(phrase.split()) > 1
+            ):
+                if re.search(r"\b(?:rapat pleno|hearing|plenary)\b", line, re.I):
+                    chapters.add(row["name"])
+                    decisions.append(n)
+        if passages:
+            selected.append(dict(s, excerpt="\n".join(passages)))
+    if len(chapters) < 2 or not selected:
+        return None
+    return selected, decisions

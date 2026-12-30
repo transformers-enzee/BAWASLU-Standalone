@@ -652,3 +652,18 @@ def test_missing_period_requires_visible_gap_and_valid_change():
     assert uncertainty_check(rec, "VIS-03", 0)
     points.insert(1, dict(label="February", value=0))
     assert not uncertainty_check(rec, "VIS-03", 0)
+
+
+def test_related_hearings_resolved_against_the_requested_procedure():
+    from app.ai7 import catalog
+
+    first, second, last = CASES["LEGAL-01"]["turns"]
+    s = [dict(id=str(i), **x) for i, x in enumerate(catalog.sources(second))]
+    for questions in ([first, second], [first, second, last]):
+        subset, decisions = catalog.procedural_scope(s, questions)
+        text = " ".join(x["excerpt"] for x in subset)
+        assert decisions == ["16", "36"]
+        assert "Pasal 17 (1)" in text and "Pasal 26 (1)" in text
+        assert "Pasal 57 (1)" not in text and "Hari adalah hari kerja" in text
+    assert not catalog.procedural_scope(s, [first, "Compare correction requests"])
+    assert not catalog.procedural_scope(s, [first])

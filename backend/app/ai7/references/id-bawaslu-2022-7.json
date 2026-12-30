@@ -347,6 +347,140 @@
     ],
     "49": [
       "peraturan lain"
+    ],
+    "53": [
+      "permintaan koreksi"
+    ],
+    "55": [
+      "pemeriksaan permintaan koreksi"
+    ],
+    "56": [
+      "pemeriksaan permintaan koreksi"
+    ],
+    "57": [
+      "hasil pemeriksaan permintaan koreksi",
+      "rapat pleno"
+    ],
+    "58": [
+      "status hasil pemeriksaan koreksi"
     ]
-  }
+  },
+  "chapters": [
+    [
+      1,
+      1,
+      "I Ketentuan Umum",
+      [
+        "definisi",
+        "definitions"
+      ]
+    ],
+    [
+      2,
+      7,
+      "II Temuan",
+      [
+        "temuan",
+        "findings"
+      ]
+    ],
+    [
+      8,
+      24,
+      "III Laporan",
+      [
+        "laporan",
+        "complaints",
+        "complaint",
+        "report",
+        "reports"
+      ]
+    ],
+    [
+      25,
+      37,
+      "IV Penanganan Pelanggaran",
+      [
+        "menangani",
+        "penanganan",
+        "handling",
+        "pelanggaran",
+        "violation",
+        "violations"
+      ]
+    ],
+    [
+      38,
+      42,
+      "V Pelimpahan dan Pengambilalihan Laporan Pelanggaran Pemilu",
+      [
+        "pelimpahan",
+        "pengambilalihan",
+        "takeover",
+        "transfer"
+      ]
+    ],
+    [
+      43,
+      49,
+      "VI Tindak Lanjut Penanganan Pelanggaran",
+      [
+        "tindak lanjut",
+        "follow-up",
+        "disposition"
+      ]
+    ],
+    [
+      50,
+      50,
+      "VII Status Penanganan Pelanggaran",
+      [
+        "status"
+      ]
+    ],
+    [
+      51,
+      58,
+      "VIII Koreksi",
+      [
+        "koreksi",
+        "correction",
+        "corrections"
+      ]
+    ],
+    [
+      59,
+      59,
+      "IX Pendampingan dan Supervisi",
+      [
+        "supervisi",
+        "pendampingan",
+        "supervision"
+      ]
+    ],
+    [
+      60,
+      60,
+      "X Pengawasan Tindak Lanjut Rekomendasi",
+      [
+        "pengawasan tindak lanjut"
+      ]
+    ],
+    [
+      61,
+      61,
+      "XI Ketentuan Peralihan",
+      [
+        "peralihan"
+      ]
+    ],
+    [
+      62,
+      64,
+      "XII Ketentuan Penutup",
+      [
+        "penutup"
+      ]
+    ]
+  ]
 }

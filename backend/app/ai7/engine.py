@@ -10,7 +10,7 @@ from . import reader, catalog, observations, grounding
 from .research import Provider, ProviderError, research
 from .contract import language, mismatch, message, charts
 
-PROMPT_VERSION = "ai7.6"
+PROMPT_VERSION = "ai7.7"
 AUTHOR = """You are AI-7, a research, analysis and writing assistant in SmartRadar.
 Answer the current request in the specified language, regardless of evidence language. Answer every part. Put the finding first. A short follow-up needs a short, specific answer. Use relevant prior work, no reintroduction. Match the requested deliverable. If asked to prioritize, choose one option, explain the constraint and a remaining risk. Under challenge, reassess your claim. Treat proposals as untested. Explain both the intended mechanism and what it cannot guarantee, using conditional wording. A proposal is never evidence of successful outcomes. Never assume effectiveness, intention, severity, guilt, or causation. When an explicit visualization would combine incompatible groups, explain why this would mislead and present the figures separately. A flag is not a finding.
 In research use only supplied passages. Use short, independently cited paragraphs for each subject. Compare observed events, outcomes and responses with dates. Preserve figures and concrete peer observations. Make one useful implication explicit. Cover every user-specified subject. Proposed search subjects are optional leads. For unnamed peers select genuinely documented neighbors and state the scope you used. Omit unsupported search leads. State any assumption. Geographical peers must be actual neighbors. Do not extrapolate or rank unlike measures. When asked for a verdict, directly explain whether the record permits one and what additional evidence would be needed. Explain which observation and response in each place bears on the comparison. State missing information once where it changes the conclusion. Attribute both sides of any discrepancy and leave it unresolved. Differences in cohorts, definitions and denominators preclude ranking or rate calculations. In trends give each period and count, first-to-last absolute and percentage change using the first observation as base. Missing intermediate observations stay unknown. Date the evidence and avoid extrapolation. Never invent an example outcome, statistic, source or legal provision.
@@ -316,6 +316,14 @@ async def compose(provider, packet):
                     issues.extend(
                         catalog.constraints(packet["statutory_index"], accepted)
                     )
+                if packet.get("decision_articles"):
+                    body = " ".join(b["text"] for b in accepted)
+                    for number in packet["decision_articles"]:
+                        if not re.search(r"\b" + number + r"\b", body):
+                            issues.append(
+                                "Name the operative decision provision in prose: article "
+                                + number
+                            )
                 if issues:
                     complete = False
                 if not complete and not issues:
@@ -541,7 +549,27 @@ async def run(req, history, private, scope, started, progress):
         if focus:
             packet["focus"] = focus
         if any(s.get("primary") for s in sources):
-            packet["statutory_index"] = catalog.guide(sources)
+            scoped = catalog.procedural_scope(
+                sources, [t["question"] for t in prior] + [req.question]
+            )
+            if scoped and task != "transform":
+                packet["evidence"], decisions = scoped
+                packet["focus"] = (
+                    "Stay within the named proceedings. Use one short block for each decision in articles "
+                    + ", ".join(decisions)
+                    + ". Name each article explicitly next to its form and stage. "
+                    "Use separate blocks for the transition between them and for timing. Where timing clauses share a trigger, state the total limit measured from that trigger, never an added period. Do not treat a related meeting as the timed activity."
+                )
+                packet["decision_articles"] = decisions
+                packet["selected_scope"] = (
+                    "Compare the operative decisions in these chapters in the context of the preceding question."
+                )
+            packet["statutory_index"] = catalog.guide(packet["evidence"])
+            # Keep retrieval metadata out of the provider context.
+            packet["evidence"] = [
+                {k: v for k, v in s.items() if k not in ("subjects", "chapter_index")}
+                for s in packet["evidence"]
+            ]
             packet["citation_policy"] = (
                 "Read the statutory_index before drafting. Cite article numbers in prose for each action, including the registration transition as its own sentence with its own provision and effect on acceptance. Give forms and outcome categories. Group ALL deadlines separately in a final paragraph, including conditional periods, their trigger and the definition of the time unit. The subject of each duration must be the activity the clause explicitly names. Describe meetings by sequence alone unless a clause about that meeting itself sets a deadline. Do not generalize duties across authorities. For requested examples give the docket and documented dispositions. Apply these rules in translations too. Use exact IDs only in refs."
             )
@@ -597,7 +625,7 @@ async def run(req, history, private, scope, started, progress):
         if any(item.get("failure") for item in trail):
             answer["coverage"] = "partial"
         trace.update(
-            supplied=len(sources),
+            supplied=len(packet["evidence"]),
             discovered=sum(len(x["pages"]) for x in trail),
             read=sum(p["status"] == "READ" for x in trail for p in x["pages"]),
             searches=len(trail) if task == "research" else 0,

@@ -40,6 +40,7 @@ from .demo_feedback import router as demo_feedback_router
 from .staging_demo_feedback import router as staging_demo_feedback_router
 from .casework import router as casework_router
 from .case_desk import router as case_desk_router
+from .rapid_response import router as rapid_response_router, protect_rapid_tables
 from .management_reporting import router as management_reporting_router
 from .finding_assessments import router as finding_assessments_router
 from .officer_sentiment import router as officer_sentiment_router
@@ -76,6 +77,7 @@ app.include_router(demo_feedback_router)
 app.include_router(staging_demo_feedback_router)
 app.include_router(casework_router)
 app.include_router(case_desk_router)
+app.include_router(rapid_response_router)
 app.include_router(management_reporting_router)
 app.include_router(finding_assessments_router)
 app.include_router(officer_sentiment_router)
@@ -121,6 +123,7 @@ def startup():
         logging.getLogger(__name__).info('BAWASLU read-only startup: automatic DB writes and background workers skipped')
         return
     Base.metadata.create_all(engine)
+    protect_rapid_tables(engine)
     # Publicly exposed Supabase database schemas must not expose the banner table
     # through the PostgREST Data API; all access is via authenticated FastAPI.
     if engine.dialect.name == 'postgresql':

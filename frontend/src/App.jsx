@@ -34,7 +34,7 @@ import AI5Assistant from '@/pages/AI5Assistant';
 import DANIAWorkspace from '@/pages/DANIAWorkspace';
 import WorkspaceSectionStatus from '@/pages/WorkspaceSectionStatus';
 import WorkspaceSamplePages from '@/pages/WorkspaceSamplePages';
-import CaseManagement from '@/pages/CaseManagement';
+import CaseManagement from '@/pages/CaseManagementWorkspace';
 import MonitoringOverview from '@/components/intel/MonitoringOverview';
 import CandidateIntelligence from '@/pages/CandidateIntelligence';
 import DANIAReviewer from '@/pages/DANIAReviewer';

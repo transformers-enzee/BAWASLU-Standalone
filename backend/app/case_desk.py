@@ -424,6 +424,12 @@ def available_priorities(domain: Literal["electoral","reputation","candidate"],u
     """Read-only priority catalog. Review status is informational; no case or
     Human Review decision is created by listing current priorities."""
     p=profile(db,user);cw._require(p);_need(is_coordinator(p),"Only a Case Coordinator can prepare assignments")
+    return priority_catalog(db,p,domain)
+
+
+def priority_catalog(db,p,domain):
+    """Shared scoped read for existing assignment catalog and Rapid Response."""
+    cw._require(p)
     result=[];seen=set(); saved_count=0;current_count=0
     def finish():
         status="READY" if result else "NO_PRIORITIES" if current_count else "REFRESH_REQUIRED" if saved_count else "NO_SAVED"

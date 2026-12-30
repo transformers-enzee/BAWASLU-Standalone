@@ -39,9 +39,16 @@ agreement with a proposal, not accuracy.
 | R03 presentation catalog | `20261207-draft.2` | `assessment_reference_seed_20261207_draft2.json` |
 | Registry cache identity | `20261207-draft.3` | `assessment_registry_snapshot_20261207.SNAPSHOT_VERSION` |
 | Registry identity reconciliation | `REGISTRY_IDENTITY_20261230_1` | `assessment_registry_identity_20261230` |
-| V6 criteria proposal | `BAWASLU_V6_CRITERIA_PROPOSAL_20261230_2` | `v6_criteria_20261230.CRITERIA_VERSION` |
+| V6 criteria proposal | `BAWASLU_V6_CRITERIA_PROPOSAL_20261230_3` | `v6_criteria_20261230.CRITERIA_VERSION` |
 | V6 calibration package | `BAWASLU_V6_CALIBRATION_20261230_2` | `benchmark_v6_calibration_20261230` |
-| V6 review bundle | `BAWASLU_V6_REVIEW_20261230_3` revision 7 | `v6_review_20261230` |
+| V6 review bundle | `BAWASLU_V6_REVIEW_20261230_3` revision 8 | `v6_review_20261230` |
+
+Revision 8 of the review bundle carries two reference corrections made before any paid call:
+ER06 is `NO` for the Constitutional Court hearing post (a hearing date is not the election
+schedule, result or a voter-education announcement), and ER03 is `YES` for the DPRD-based Pilkada
+proposal (a proposal about who selects the regional head is electoral governance). The criteria
+proposal moved from `_2` to `_3` for those two rule corrections; the previous review revision is
+recorded as superseded.
 
 No prompt, contract or registry may change between the first and last call. A change invalidates
 the run and it restarts as a new run identity.

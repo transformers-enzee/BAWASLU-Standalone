@@ -40,14 +40,14 @@ jurisdiction.
 Nothing here is a legal conclusion, nothing is ``HUMAN_CONFIRMED``, and every proposal is
 ``PROPOSED_AI_ASSISTED``.
 
-``BAWASLU_V6_CRITERIA_PROPOSAL_20261230_2``.
+``BAWASLU_V6_CRITERIA_PROPOSAL_20261230_3``.
 """
 import re
 
 from . import assessment_relevance_20261230 as overall
 from . import electoral_jurisdiction_20261230 as jurisdiction
 
-CRITERIA_VERSION = "BAWASLU_V6_CRITERIA_PROPOSAL_20261230_2"
+CRITERIA_VERSION = "BAWASLU_V6_CRITERIA_PROPOSAL_20261230_3"
 
 YES, NO, UNDETERMINED = "YES", "NO", "UNDETERMINED"
 STATES = (YES, NO, UNDETERMINED)
@@ -113,7 +113,12 @@ RULES = {
                      r"(revisi|perubahan|amandemen)\s+(undang-undang|\buu\b)\s+"
                      r"(pemilu|pilkada|pemilihan|kepala daerah)",
                      r"(usulan|wacana|dorongan)\s+(perubahan|merevisi|mengubah)\s+"
-                     r"(mekanisme|sistem|undang-undang|\buu\b)"],
+                     r"(mekanisme|sistem|undang-undang|\buu\b)",
+                     # "Pilkada dilakukan melalui DPRD" names the selector itself, so the
+                     # governance relation is stated even though the sentence is not phrased as
+                     # "dipilih oleh DPRD".
+                     r"(pilkada|pemilihan kepala daerah)[^.]{0,60}"
+                     r"(dilakukan|dipilih|diselenggarakan)\s+(melalui|oleh)\s+dprd\b"],
         "self_anchor": [r"sengketa\s+(pencalonan|pemilu|pilkada|pemilihan|hasil|tahapan|proses)",
                         r"perselisihan\s+(hasil|pemilu|pilkada|pemilihan|sengketa)",
                         r"gugatan\s+(pencalonan|hasil|pemilu|pilkada|pemilihan)",
@@ -127,7 +132,9 @@ RULES = {
                         r"(revisi|perubahan|amandemen)\s+(undang-undang|\buu\b)\s+"
                         r"(pemilu|pilkada|pemilihan|kepala daerah)",
                         r"(usulan|wacana|dorongan)\s+(perubahan|merevisi|mengubah)\s+"
-                        r"(mekanisme|sistem)\s+(pemilihan|pemilu|pilkada)"],
+                        r"(mekanisme|sistem)\s+(pemilihan|pemilu|pilkada)",
+                        r"(pilkada|pemilihan kepala daerah)[^.]{0,60}"
+                        r"(dilakukan|dipilih|diselenggarakan)\s+(melalui|oleh)\s+dprd\b"],
         # A post the jurisdiction classifier already places inside an electoral process gives
         # that context to a governance/dispute sentence of its own: a report of the court's
         # ruling, the ethics council or the electoral regulation belongs to the election even
@@ -155,7 +162,9 @@ RULES = {
         "anchor": True},
     "ER06": {
         "subject": [r"pemilih", r"\bkpu\b"],
-        "relation": [r"jadwal", r"pengumuman", r"hasil (pemilu|rekapitulasi|pemilihan)",
+        # "jadwal" is the election schedule itself: the bare substring also matched
+        # "dijadwalkan" (a court hearing being scheduled), which is not electoral information.
+        "relation": [r"\bjadwal\b", r"pengumuman", r"hasil (pemilu|rekapitulasi|pemilihan)",
                      r"penetapan hasil", r"sosialisasi", r"edukasi|pendidikan pemilih", r"imbauan"],
         "anchor": True},
     "BR01": {

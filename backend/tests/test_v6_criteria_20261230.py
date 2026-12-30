@@ -123,6 +123,22 @@ def test_counts_separate_affirmative_support_from_other_subject_negatives():
     assert tally["from_out_of_scope"] == 0
 
 
+def test_a_scheduled_court_hearing_is_not_electoral_information():
+    """ER06 is the election schedule, result or voter education, not "dijadwalkan" in a hearing."""
+    text = ("Mahkamah Konstitusi menggelar sidang pemeriksaan pendahuluan atas perkara pemilu. "
+            "Sidang selanjutnya dijadwalkan pada Rabu dengan agenda mendengarkan jawaban KPU.")
+    proposals, _ = _derive(text)
+    assert proposals["ER06"]["state"] == criteria.NO
+
+
+def test_a_proposal_to_select_the_regional_head_through_dprd_is_governance():
+    """ER03 covers who selects the head of a region, however the sentence phrases it."""
+    text = ("Ketua Umum Partai Contoh mengusulkan agar pemilihan kepala daerah (Pilkada) "
+            "dilakukan melalui DPRD karena mahalnya ongkos politik dalam pemilihan langsung.")
+    proposals, _ = _derive(text)
+    assert proposals["ER03"]["state"] == criteria.YES
+
+
 @pytest.mark.parametrize("code", list(criteria.RULES))
 def test_every_criterion_can_be_decided_and_names_its_basis(code):
     proposals, _ = _derive(PEMILU)

@@ -71,6 +71,13 @@ class Provider:
             if payload["model"].startswith(("gpt-4.1", "gpt-4o")):
                 payload["temperature"] = 0
             payload["text"] = {"format": {"type": "json_object"}}
+            if (
+                stage in ("author", "correction")
+                and not self.restricted
+                and packet.get("evidence")
+                and payload["model"].startswith(("gpt-4.1", "gpt-4o"))
+            ):
+                payload["text"]["format"] = cited_format(packet)
             payload["input"] = "Return JSON.\n" + payload["input"]
         self.trace["calls"] += 1
         try:
@@ -280,3 +287,27 @@ async def research(provider, query, broad, trail, seconds):
             "TIME_LIMIT" if isinstance(exc, TimeoutError) else str(exc)
         )
     return pages
+
+
+def cited_format(packet):
+    """Constrain public research to references from this request."""
+
+    def obj(fields):
+        return dict(
+            type="object",
+            properties=fields,
+            required=list(fields),
+            additionalProperties=False,
+        )
+
+    citation = dict(type="string", enum=[s["id"] for s in packet["evidence"]])
+    paragraph = obj(
+        dict(text=dict(type="string"), refs=dict(type="array", items=citation))
+    )
+    fields = dict(title=dict(type="string"), blocks=dict(type="array", items=paragraph))
+    if packet.get("comparison"):
+        fields["synthesis"] = dict(paragraph, description=packet["comparison"])
+    fields["suggestions"] = dict(type="array", items=dict(type="string"))
+    return dict(
+        type="json_schema", name="cited_answer", strict=True, schema=obj(fields)
+    )

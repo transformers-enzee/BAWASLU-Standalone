@@ -555,3 +555,72 @@ def test_unresolved_reports_can_still_have_an_undisputed_count():
     )
     b = dict(text="There were 18 unresolved reports.", refs=["W"])
     assert supported_points([], [], [s], [b], "English")
+
+
+def test_no_directional_contradictions_in_public_estimates():
+    from app.ai7.grounding import contradiction
+
+    for bad, lang in [
+        ("Laporan meningkat dari 4.506 (2019) ke 3.411 (2024).", "Indonesian"),
+        ("Values fell from 4,506 to 5,412.", "English"),
+    ]:
+        assert contradiction(dict(text=bad, refs=[]), [], lang)
+    assert not contradiction(
+        dict(text="Cases fell from 4,506 to 3,411.", refs=[]), [], "English"
+    )
+
+
+def test_deadlines_must_be_for_the_named_activity():
+    from app.ai7 import catalog, grounding
+
+    data = [
+        dict(id=str(i), **s)
+        for i, s in enumerate(catalog.sources(CASES["LEGAL-01"]["turns"][1]))
+    ]
+    index = catalog.guide(data)
+    timed = next(row for row in index if row.get("article") == "26")
+    assert timed["periods"] == ["7", "14"]
+    b = dict(
+        text="The meeting must be held within 7 working days.", refs=[timed["ref"]]
+    )
+    assert grounding.contradiction(b, data, "English")
+    assert catalog.constraints(index, [b])
+    assert grounding.contradiction(
+        dict(b, text="Pleno ini wajib dilaksanakan paling lama 2 hari kerja."),
+        data,
+        "Indonesian",
+    )
+    good = dict(
+        b,
+        text="Handling takes up to 7 working days, or 14 when extra information is needed.",
+    )
+    assert not grounding.contradiction(good, data, "English")
+    assert not catalog.constraints(index, [good])
+    assert not grounding.contradiction(
+        b,
+        [
+            dict(
+                id=timed["ref"],
+                primary=True,
+                excerpt="Rapat pleno dilakukan paling lama 7 Hari.",
+            )
+        ],
+        "English",
+    )
+
+
+def test_comparison_has_separate_synthesis_and_current_focus():
+    from app.ai7 import grounding
+
+    q = CASES["RESEARCH-03"]["turns"][0]
+    assert grounding.request_focus(q)
+    assert engine.budget(req(q), "research") == 75
+    assert not grounding.request_focus("Compare historical bulletin archives")
+    shape = research.cited_format(
+        dict(evidence=[dict(id="A"), dict(id="B")], comparison="Summarize")
+    )["schema"]
+    assert "synthesis" in shape["required"]
+    assert shape["properties"]["synthesis"]["properties"]["refs"]["items"]["enum"] == [
+        "A",
+        "B",
+    ]

@@ -76,7 +76,80 @@ def sources(query):
                     excerpt=group["excerpt"],
                     published_at=doc["issued"],
                     basis=doc["scope"],
+                    subjects={
+                        k: v
+                        for k, v in doc.get("subjects", {}).items()
+                        if int(group["first"]) <= int(k) <= int(group["last"])
+                    },
                     primary=True,
                 )
             )
     return rows
+
+
+def guide(sources):
+    """Build a citation index from the actual clauses, including legal time units."""
+    index = []
+    for s in sources:
+        if not s.get("primary") or s.get("decision"):
+            continue
+        for number, body in re.findall(r"(?:^|\n)Pasal (\d+) (.*)", s["excerpt"]):
+            terms = s.get("subjects", {}).get(number, [])
+            if not terms:
+                continue
+            index.append(
+                dict(
+                    article=number,
+                    ref=s["id"],
+                    subjects=terms,
+                    periods=re.findall(
+                        r"paling (?:lama|lambat) (\d+) \([^)]+\) Hari", body
+                    ),
+                    forms=list(
+                        dict.fromkeys(re.findall(r"Formulir Model (\w+\.\d+)", body))
+                    ),
+                )
+            )
+        definition = re.search(r"\bHari adalah [^.]+\.", s["excerpt"])
+        if definition:
+            index.append(dict(ref=s["id"], definition=definition[0]))
+    return index
+
+
+def constraints(index, blocks):
+    """Check explicitly cited statutory time periods against the source, not a fixed answer."""
+    all_text = " ".join(b["text"] for b in blocks)
+    issues = []
+    if (
+        any("hari kerja" in e.get("definition", "") for e in index)
+        and re.search(r"\d+ (hari|days?)\b", all_text, re.I)
+        and not re.search(r"hari kerja|working days?|business days?", all_text, re.I)
+    ):
+        issues.append(
+            "Use the defined statutory time unit in the answer (including translations)."
+        )
+    for e in index:
+        if "registrasi" in e.get("subjects", []) and re.search(
+            r"registr|register", all_text, re.I
+        ):
+            if not re.search(r"\b" + e["article"] + r"\b", all_text):
+                issues.append(
+                    f"Cite the registration rule itself in prose (article {e['article']}) and include {e['ref']} in refs."
+                )
+        if len(e.get("periods", [])) < 2:
+            continue
+        if e["ref"] not in {v for b in blocks for v in b["refs"]}:
+            continue
+        values = set(
+            re.findall(
+                r"\b(\d+)\s+(?:working |business )?(?:hari|days?)\b", all_text, re.I
+            )
+        )
+        periods = set(e["periods"])
+        if periods & values and not all(
+            re.search(r"\b" + v + r"\b", all_text) for v in periods
+        ):
+            issues.append(
+                f"Check all {e['periods']} time limits and triggers in article {e['article']}, including conditional provisions."
+            )
+    return issues

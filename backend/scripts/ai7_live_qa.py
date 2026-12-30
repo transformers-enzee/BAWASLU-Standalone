@@ -279,7 +279,7 @@ async def main():
                 for concurrency in [1, 3]:
                     start_index = len(samples)
                     for batch in range(15 // concurrency):
-                        results = await asyncio.gather(
+                        await asyncio.gather(
                             *(
                                 ask(
                                     group,
@@ -295,11 +295,18 @@ async def main():
                             row["batch"] = batch
                             row["first_batch"] = batch == 0
                             row["concurrency"] = concurrency
+                            if row["status"] == 200 and group == "broad":
+                                from scripts.ai7_trial_cases import public_findings
+
+                                row["issues"] = public_findings(row, "RESEARCH-01", 0)
+                                if row["issues"]:
+                                    row["eligible"] = False
                         save()
-                        if not all(results):
-                            raise SystemExit(
-                                "Live response incomplete. Inspect first attempt."
-                            )
+                        if any(
+                            x.get("status") in (401, 403, 429)
+                            for x in report["results"][-concurrency:]
+                        ):
+                            raise SystemExit("Authentication or quota error")
                         samples.extend(
                             x["seconds"] for x in report["results"][-concurrency:]
                         )
@@ -312,6 +319,11 @@ async def main():
                     )
                 report["latency"][group] = {
                     "by_concurrency": by_load,
+                    "eligible": sum(
+                        bool(x.get("eligible"))
+                        for x in report["results"]
+                        if x["case"] == group
+                    ),
                     "p50": statistics.median(samples),
                     "p95": percentile(samples, 0.95),
                     "target": threshold,

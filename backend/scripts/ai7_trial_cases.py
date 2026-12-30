@@ -147,6 +147,8 @@ def validate(rec, case, index):
             "25%" if case == "VIS-04" else "50%"
         ) not in text.replace(" ", ""):
             issues.append("missing change")
+    if case == "VIS-05" and any(g["kind"] in ("pie", "share") for g in rec["series"]):
+        issues.append("incompatible cohorts displayed as shares")
     if case == "VIS-09" and rec["series"]:
         issues.append("unresolved conflict plotted")
     return issues
@@ -397,6 +399,10 @@ def public_findings(rec, case, index):
         ):
             issues.append("no identifiable regional peer")
     if case == "LEGAL-01":
+        if re.search(r"\b\d+ (?:hari|days?)\b", body) and not re.search(
+            r"hari kerja|working day|business day", body
+        ):
+            issues.append("missing legal definition of day")
         if not any(
             "perbawaslu_2022_7.pdf" in (s.get("url") or "")
             for s in rec["sources"]

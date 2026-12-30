@@ -28,9 +28,11 @@ What a caller gets, and what it may not do:
 * An unknown label, an empty label and a label from a different vocabulary are all
   **incompatible**. Nothing is coerced to the authoritative version and no caller may treat an
   unversioned record as validated.
-* :func:`verify_vocabulary` checks that the three seeds still describe the same code set. It is
-  called by the regression tests, not on import, so a divergent edit fails loudly instead of
-  silently widening the vocabulary.
+* :func:`verify_vocabulary` checks that the three seeds still describe the same code set and
+  the same label, definition and exclusion for every code: a label that still looks like a
+  version is not accepted when the vocabulary behind it changed. It is called by the regression
+  tests, not on import, so a divergent edit fails loudly instead of silently re-pointing a
+  category.
 
 Draft status is preserved: every label in this module is ``DRAFT_NOT_APPROVED``, and nothing here
 approves, activates or freezes a category.
@@ -127,27 +129,39 @@ def identity():
             "catalog": CATALOG, "snapshot": SNAPSHOT, "status": STATUS}
 
 
-def _codes(path):
+def _records(path):
     bundle = json.loads(path.read_text(encoding="utf-8"))
     if bundle.get("active") is not False:
         raise ValueError("a registry seed is not inactive: %s" % path.name)
-    return bundle.get("version"), [row["id"] for row in bundle["registries"]["R03"]["records"]]
+    return bundle.get("version"), bundle["registries"]["R03"]["records"]
 
 
 def verify_vocabulary():
-    """Both seeds must declare their own version and carry the same R03 code set, in order."""
+    """Both seeds must declare their own version and describe the same R03 vocabulary.
+
+    The code set alone is not enough: a rewritten label or definition would silently re-point an
+    existing category, so the text that decides a category is compared across the two seeds.
+    """
     from .assessment_methodology_20261207 import VIOLATIONS
 
-    authoritative_version, authoritative_codes = _codes(AUTHORITATIVE_SEED)
-    catalog_version, catalog_codes = _codes(CATALOG_SEED)
+    authoritative_version, authoritative = _records(AUTHORITATIVE_SEED)
+    catalog_version, catalog = _records(CATALOG_SEED)
     if authoritative_version != AUTHORITATIVE:
         raise ValueError("the executable seed declares %r, not %r"
                          % (authoritative_version, AUTHORITATIVE))
     if catalog_version != CATALOG:
         raise ValueError("the review catalog declares %r, not %r"
                          % (catalog_version, CATALOG))
-    if tuple(authoritative_codes) != VIOLATIONS or tuple(catalog_codes) != VIOLATIONS:
+    authoritative_ids = [row["id"] for row in authoritative]
+    catalog_ids = [row["id"] for row in catalog]
+    if tuple(authoritative_ids) != VIOLATIONS or tuple(catalog_ids) != VIOLATIONS:
         raise ValueError("the two registry seeds no longer carry the same R03 vocabulary")
+    catalog_by_id = {row["id"]: row for row in catalog}
+    for row in authoritative:
+        for field in ("label", "definition", "exclusion"):
+            if row.get(field) != catalog_by_id[row["id"]].get(field):
+                raise ValueError("R03 %s carries a different %s in the review catalog"
+                                 % (row["id"], field))
     return {"authoritative": authoritative_version, "catalog": catalog_version,
             "codes": list(VIOLATIONS), "status": STATUS}
 

@@ -72,6 +72,19 @@ def test_the_two_seeds_describe_the_same_r03_vocabulary():
     assert len(checked["codes"]) == 25
 
 
+def test_a_rewritten_definition_is_not_a_compatible_vocabulary(tmp_path, monkeypatch):
+    """A code set alone would accept a category whose meaning silently changed."""
+    seed = json.loads(identity.AUTHORITATIVE_SEED.read_text(encoding="utf-8"))
+    for row in seed["registries"]["R03"]["records"]:
+        if row["id"] == "V01":
+            row["definition"] = "A different meaning for the same code"
+    tampered = tmp_path / "tampered-seed.json"
+    tampered.write_text(json.dumps(seed), encoding="utf-8")
+    monkeypatch.setattr(identity, "AUTHORITATIVE_SEED", tampered)
+    with pytest.raises(ValueError, match="V01"):
+        identity.verify_vocabulary()
+
+
 def test_the_snapshot_constant_is_the_third_label_not_a_fourth_vocabulary():
     assert SNAPSHOT_VERSION == identity.SNAPSHOT == "20261207-draft.3"
     assert identity.resolve(SNAPSHOT_VERSION)["version"] == identity.AUTHORITATIVE

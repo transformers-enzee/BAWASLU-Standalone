@@ -113,11 +113,20 @@ def mismatch(body, lang):
 # The number remains numeric for plots and spreadsheets. Only the cited
 # phrase can set a comparison operator, never an arbitrary model field.
 _BOUNDS = [
-    ("≤", r"no more than|at most|up to|a maximum of|paling banyak|paling lama|maksimal|maksimum|hingga"),
-    ("≥", r"no less than|at least|a minimum of|sekurang-kurangnya|sedikitnya|minimal|minimum"),
+    (
+        "≤",
+        r"no more than|at most|up to|a maximum of|paling banyak|paling lama|maksimal|maksimum|hingga",
+    ),
+    (
+        "≥",
+        r"no less than|at least|a minimum of|sekurang-kurangnya|sedikitnya|minimal|minimum",
+    ),
     (">", r"more than|over|lebih dari(?:pada)?|melebihi"),
     ("<", r"less than|fewer than|under|kurang dari(?:pada)?"),
-    ("≈", r"nearly|about|around|almost|approximately|roughly|estimated at|hampir|sekitar|kira-kira|cerca de"),
+    (
+        "≈",
+        r"nearly|about|around|almost|approximately|roughly|estimated at|hampir|sekitar|kira-kira|cerca de",
+    ),
 ]
 
 
@@ -143,6 +152,12 @@ def _verified_number(point, excerpt):
         tok = match[0].replace("−", "-")
         if re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?", tok):
             tok = tok.replace(",", "")
+        elif (
+            type(value) is int
+            and re.fullmatch(r"\d{1,3}(?:\.\d{3})+", tok)
+            and re.match(r"\s+(?:temuan|laporan|kasus)\b", quote[match.end() :], re.I)
+        ):
+            tok = tok.replace(".", "")
         elif "," in tok and "." not in tok:
             tok = tok.replace(",", ".")
         try:
@@ -151,12 +166,12 @@ def _verified_number(point, excerpt):
         except ValueError:
             continue
         start = offset + match.start()
-        prefix = excerpt[max(0, start - 60):start]
+        prefix = excerpt[max(0, start - 60) : start]
         if re.search(r"(?i)\b(pasal|article|section|no\.?)\s+$", prefix):
             continue
         if prefix and (prefix[-1].isdigit() or re.search(r"\d[.,]$", prefix)):
             continue
-        if re.match(r"(?:[.,]?\d)", excerpt[offset + match.end():]):
+        if re.match(r"(?:[.,]?\d)", excerpt[offset + match.end() :]):
             continue
         bounds.add(_bound(prefix))
     return bounds.pop() if len(bounds) == 1 else None

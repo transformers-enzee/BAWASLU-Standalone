@@ -360,7 +360,7 @@ function Visual({ series: g, sources, stacked }) {
       )}
       <details>
         <summary>Data & sources</summary>
-        <table>
+        <table className="a7data">
           <tbody>
             {g.points.map((p) => (
               <tr key={p.label}>
@@ -407,6 +407,7 @@ function Answer({
   retry,
   appendix,
   setAppendix,
+  guide,
 }) {
   const [copied, setCopied] = useState(false);
   const [visible, setVisible] = useState(t.show_visual);
@@ -597,6 +598,8 @@ function Answer({
               <CornerDownRight />
               Reply
             </button>
+            <button disabled={busy} onClick={() => guide(t, false)}>Next steps</button>
+            <button disabled={busy} onClick={() => guide(t, true)}>Draft checklist</button>
             <select
               aria-label="Revise answer"
               value=""
@@ -1068,6 +1071,14 @@ export default function AI7Assistant() {
                 turn={t}
                 action={submit}
                 select={select}
+                guide={(turn, checklist) => {
+                  const questions = {
+                    English: checklist ? "Draft a practical checklist for officer review based on these findings. Include suggested roles, prerequisites and completion evidence. Identify any legal authority or deadlines that need verification." : "Based on these findings, what should Bawaslu officers do next? Explain the evidence for each proposed action, who could handle it, what must be verified first and how to check completion.",
+                    Indonesian: checklist ? "Buat draf daftar periksa untuk ditinjau petugas berdasarkan temuan ini. Sertakan peran yang disarankan, prasyarat, bukti penyelesaian, dan dasar hukum atau tenggat yang perlu diverifikasi." : "Berdasarkan temuan ini, apa tindak lanjut yang disarankan bagi petugas Bawaslu? Jelaskan bukti pendukung, peran petugas, verifikasi awal, dan bukti penyelesaian.",
+                    Malay: checklist ? "Sediakan draf senarai semak untuk semakan pegawai berdasarkan dapatan ini. Sertakan peranan, prasyarat, bukti penyelesaian serta kuasa atau tempoh yang perlu disahkan." : "Berdasarkan dapatan ini, apakah cadangan tindakan seterusnya bagi pegawai Bawaslu? Jelaskan bukti, peranan, prasyarat dan bukti penyelesaian."
+                  };
+                  if (draft(questions[turn.language] || questions.English) !== false) select(turn);
+                }}
                 busy={busy}
                 notify={notify}
                 retry={retry}

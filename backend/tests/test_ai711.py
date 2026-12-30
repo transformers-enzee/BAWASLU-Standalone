@@ -1,0 +1,236 @@
+import asyncio
+import time
+
+import pytest
+from app.ai7 import engine, decision_support as support, visual_selection as visual
+from app.ai7.contract import charts
+
+SOURCE = dict(
+    id="W",
+    title="Regional election bulletin",
+    group="web",
+    excerpt="Pilkada 2024, as of 31 January 2025. 1.254 temuan dan 5.727 laporan. 3.727 kasus diregistrasi, 3.187 tidak diregistrasi, 22 kasus masih dalam proses registrasi.",
+)
+QUESTION = "How many alleged violations did Bawaslu record for the 2024 simultaneous regional elections, and how were they divided between temuan and laporan? Show the figures in a table and chart, explain their registration status, and discuss what the data tells us about the effectiveness of Bawaslu’s supervision. Please use official sources and state the reporting cutoff."
+BLOCK = dict(
+    text="There were 1,254 temuan and 5,727 laporan. The listed statuses leave an unexplained difference of 45. These counts cannot establish effective supervision.",
+    refs=["W"],
+)
+PENDING = dict(
+    metric="Registration",
+    unit="cases",
+    population="Pilkada",
+    period="January 2025",
+    kind="figure",
+    points=[
+        dict(
+            label="Pending",
+            value=22,
+            source="W",
+            quote="22 kasus masih dalam proses registrasi",
+        )
+    ],
+)
+
+
+def packet(question=QUESTION):
+    return dict(
+        question=question,
+        language="English",
+        evidence=[SOURCE],
+        requires_evidence=True,
+        context=[],
+    )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        QUESTION,
+        "Can you show a chart comparing temuan and laporan, and explain what we can reasonably conclude from the difference between them?",
+    ],
+)
+def test_requested_categories_override_an_irrelevant_pending_card(question):
+    out, reason = visual.select(question, [PENDING], [SOURCE], [BLOCK], "English")
+    assert reason == "requested_comparison"
+    assert out[0]["kind"] == "bar"
+    assert [(p["label"], p["value"]) for p in out[0]["points"]] == [
+        ("Temuan", 1254),
+        ("Laporan", 5727),
+    ]
+    assert all(p["quote"] in SOURCE["excerpt"] for p in out[0]["points"])
+
+
+def test_incomplete_or_conflicting_comparison_never_uses_pending():
+    assert visual.select(
+        QUESTION, [PENDING], [SOURCE], [dict(text="22 pending", refs=["W"])], "English"
+    ) == ([], "requested_comparison_unavailable")
+    other = dict(SOURCE, id="X", excerpt=SOURCE["excerpt"].replace("1.254", "1.255"))
+    assert (
+        visual.select(
+            QUESTION,
+            [PENDING],
+            [SOURCE, other],
+            [
+                BLOCK,
+                dict(BLOCK, refs=["X"], text=BLOCK["text"].replace("1,254", "1,255")),
+            ],
+            "English",
+        )[0]
+        == []
+    )
+    assert visual.select(
+        "Show the pending registrations", [PENDING], [SOURCE], [BLOCK], "English"
+    )[0] == [PENDING]
+
+
+def test_qualified_numbers_still_checked_and_decimal_not_integer():
+    p = dict(
+        source="W",
+        quote="1.254 temuan dan 5.727 laporan",
+        label="Temuan",
+        value=1254,
+        metric="intake",
+        unit="cases",
+        period="snapshot",
+        population="same",
+        kind="category",
+    )
+    assert charts([p], [SOURCE])[0]["points"][0]["value"] == 1254
+    assert charts([dict(p, value=1255)], [SOURCE]) == []
+    assert (
+        charts(
+            [dict(p, value=1254, quote="1.254 meters")],
+            [dict(id="W", excerpt="1.254 meters")],
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bawaslu’s supervision appears robust in intake and transparency.",
+        "Many laporan are filtered out, showing a robust but selective supervision process.",
+        "Many reports may lack sufficient evidence or formal requirements.",
+    ],
+)
+def test_bad_inferences_are_rejected_even_with_hedges(text):
+    assert visual.inference_error(dict(text=text, refs=["W"]), [SOURCE])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "There is no evidence that supervision is robust.",
+        "We cannot determine how many laporan were filtered out.",
+        "The combined count does not establish the reasons for non-registration.",
+    ],
+)
+def test_supported_limits_are_preserved(text):
+    assert not visual.inference_error(dict(text=text, refs=["W"]), [SOURCE])
+
+
+def action():
+    return dict(
+        finding="The source leaves a 45-record difference.",
+        action="Prepare a reconciliation worksheet for review.",
+        rationale="Check whether the counts share the same scope.",
+        owner="Suggested reporting officer.",
+        prerequisite="Verify the cutoff, scope and counting rules.",
+        completion="Each difference is linked to records or explicitly unresolved.",
+        authority="Verify applicable procedures and deadlines before any official step.",
+        refs=["W"],
+    )
+
+
+def test_structured_actions_cannot_escape_review_or_cite_unknown_records():
+    raw = dict(blocks=[BLOCK], actions=[action()])
+    result, errors = support.materialize(raw, "English", {"W"})
+    assert not errors and len(result["blocks"]) == 2
+    text = result["blocks"][1]["text"]
+    assert all(
+        label in text
+        for label in [
+            "Finding",
+            "Verify first",
+            "Suggested role",
+            "Completion evidence",
+            "Authority and deadlines",
+        ]
+    )
+    assert raw["blocks"] == [BLOCK]
+    bad = dict(action(), refs=["PRIVATE-NOT-SELECTED"])
+    result, errors = support.materialize(dict(raw, actions=[bad]), "English", {"W"})
+    assert errors and result["blocks"] == [BLOCK]
+    bad.pop("completion")
+    assert support.materialize(dict(raw, actions=[bad]), "English", {"W"})[1]
+
+
+def test_compose_reviews_the_whole_proposal_and_corrects_bad_interpretations():
+    class Provider:
+        deadline = time.monotonic() + 60
+        trace = {}
+
+        async def call(self, stage, prompt, data, **kwargs):
+            if stage == "author":
+                return dict(
+                    title="Results",
+                    blocks=[
+                        BLOCK,
+                        dict(text="Many laporan are filtered out.", refs=["W"]),
+                    ],
+                )
+            if stage == "correction":
+                return dict(title="Results", blocks=[BLOCK], actions=[action()])
+            assert all("index" in b for b in data["blocks"])
+            return dict(
+                accepted=list(range(len(data["blocks"]))),
+                issues=[],
+                complete=True,
+                series=[],
+            )
+
+    p = packet("What should we do next? Recommend practical actions.")
+    p["decision_policy"] = support.POLICY
+    result = asyncio.run(engine.compose(Provider(), p))
+    assert result["coverage"] == "complete"
+    assert "Completion evidence" in result["blocks"][-1]["text"]
+    assert not any("filtered out" in b["text"] for b in result["blocks"])
+
+
+def test_compose_recovers_chart_when_reviewer_only_extracts_pending():
+    class Provider:
+        deadline = time.monotonic() + 60
+        trace = {}
+
+        async def call(self, stage, prompt, data, **kwargs):
+            if stage == "author":
+                return dict(title="Results", blocks=[BLOCK])
+            return dict(
+                accepted=[0],
+                issues=[],
+                complete=True,
+                series=[
+                    dict(
+                        metric="Registration",
+                        unit="cases",
+                        population="Pilkada",
+                        period="Jan 2025",
+                        kind="single",
+                        points=[
+                            [
+                                0,
+                                "W",
+                                "Pending",
+                                22,
+                                "22 kasus masih dalam proses registrasi",
+                            ]
+                        ],
+                    )
+                ],
+            )
+
+    out = asyncio.run(engine.compose(Provider(), packet()))
+    assert out["coverage"] == "complete"
+    assert [p["value"] for p in out["series"][0]["points"]] == [1254, 5727]

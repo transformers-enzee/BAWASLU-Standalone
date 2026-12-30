@@ -86,12 +86,12 @@ jobs:
   trials:
     if: >-
       github.ref == 'refs/heads/feat/dev3-ai-knowledge' && github.event_name == 'push' &&
-      (contains(github.event.head_commit.message, '[ai7-probe]') ||
+      (contains(github.event.head_commit.message, '[ai7-decision]') || contains(github.event.head_commit.message, '[ai7-probe]') ||
        contains(github.event.head_commit.message, '[ai7-acceptance]'))
     strategy:
       fail-fast: false
       matrix:
-        profile: ${{ fromJSON(contains(github.event.head_commit.message, '[ai7-acceptance]') && '["public","legal","comparison","charts","edges","direct","history","research","broad"]' || '["public","legal","comparison","charts","edges"]') }}
+        profile: ${{ fromJSON(contains(github.event.head_commit.message, '[ai7-acceptance]') && '["public","legal","comparison","charts","edges","direct","history","research","broad","decision"]' || contains(github.event.head_commit.message, '[ai7-decision]') && '["decision"]' || '["public","legal","comparison","charts","edges"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

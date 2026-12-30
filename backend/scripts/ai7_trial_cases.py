@@ -537,3 +537,73 @@ async def ai71_trials(ask, report, save):
                 r"cannot|unknown|not (?:known|possible|provided|specified|established|enough|determined)|insufficient|no (?:data|information)",
             ],
         )
+
+
+async def decision_trials(ask, report, save):
+    """Natural production questions, no hint about expected answers in the prompt."""
+    first = "How many alleged violations did Bawaslu record for the 2024 simultaneous regional elections, and how were they divided between temuan and laporan? Show the figures in a table and chart, explain their registration status, and discuss what the data tells us about the effectiveness of Bawaslu’s supervision. Please use official sources and state the reporting cutoff."
+    follow = "Can you show a chart comparing temuan and laporan, and explain what we can reasonably conclude from the difference between them?"
+    action = "Based on these findings, what should Bawaslu officers do next? Explain the evidence for each proposed action, who could handle it, what must be verified first and how to check completion."
+    checklist = "Draft a practical checklist for officer review based on these findings. Include suggested roles, prerequisites and completion evidence. Identify any legal authority or deadlines that need verification."
+
+    async def inspect(chat, case, question, chart=False, actions=False):
+        await ask(case, question, chat, 0, group="decision", export=True)
+        row = report["results"][-1]
+        text = " ".join(b["text"] for b in row.get("answer", []))
+        errors = []
+        if chart:
+            series = row.get("series", [])
+            if not row.get("show_visual") or not any(
+                g.get("kind") in ("bar", "donut")
+                and {p["value"] for p in g["points"]} == {1254, 5727}
+                and len(g["points"]) == 2
+                for g in series
+            ):
+                errors.append("requested origin chart absent")
+        if actions:
+            for key in [
+                "Suggested role",
+                "Verify first",
+                "Completion evidence",
+                "Authority and deadlines",
+            ]:
+                if key not in text:
+                    errors.append("missing action field " + key)
+        if (
+            not row.get("saved")
+            or row.get("status") != 200
+            or row.get("language") != "English"
+        ):
+            errors.append("request, language or persistence")
+        row["issues"] = errors
+        if errors:
+            row["eligible"] = False
+        save()
+
+    excerpt = "Pilkada (Pemilihan Serentak 2024), as of 31 January 2025. 1.254 temuan dan 5.727 laporan. Sebanyak 3.727 kasus diregistrasi, 3.187 tidak diregistrasi, dan 22 kasus masih dalam proses registrasi."
+    with archive({"regional": excerpt}, False):
+        for n in range(3):
+            cid = str(uuid4())
+            await inspect(cid, "72-natural", first, chart=True)
+            await inspect(cid, "72-follow", follow, chart=True)
+            await inspect(cid, "72-action", action, actions=True)
+            await inspect(cid, "72-checklist", checklist, actions=True)
+        # Unseen workload, with no election terms or hidden answer instructions.
+        cid = str(uuid4())
+    with archive(
+        {
+            "service": "Internal service bulletin, January 2025. 40 hardware tickets and 60 software tickets were received. 15 tickets remain unassigned. No resolution outcomes or category-specific assignment counts are recorded."
+        },
+        False,
+    ):
+        await inspect(
+            cid,
+            "72-transfer",
+            "The service bulletin shows unassigned tickets. What should the supervisor do next? Give a practical recommendation with responsibility and a completion check.",
+            actions=True,
+        )
+    # Real discovery and real page reads, including natural source selection.
+    cid = str(uuid4())
+    await inspect(cid, "72-web", first, chart=True)
+    await inspect(cid, "72-web-follow", follow, chart=True)
+    await inspect(cid, "72-web-action", action, actions=True)

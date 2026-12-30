@@ -16,7 +16,7 @@ EXTERNAL = re.compile(
     re.I,
 )
 STATISTICS = re.compile(
-    r"\b(?:statistics?|statistik|angka|breakdown|registrations?|registered|diregistrasi|cross.check|percentages?|case counts?|reporting date|reconcile|dataset[s]?|denominator[s]?|proportions?)\b",
+    r"\b(?:statistics?|statistik|angka|temuan|laporan|breakdown|registrations?|registered|diregistrasi|cross.check|percentages?|case counts?|reporting date|reconcile|dataset[s]?|denominator[s]?|proportions?)\b",
     re.I,
 )
 AUDIT = re.compile(

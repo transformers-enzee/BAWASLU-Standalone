@@ -32,6 +32,7 @@ async def main():
             "repeat",
             "load",
             "comparison",
+            "legal",
             "charts",
             "edges",
             "public",
@@ -183,6 +184,7 @@ async def main():
                         else:
                             t = body["turn"]
                             rec.update(
+                                saved=body["saved"],
                                 answer=t["blocks"],
                                 coverage=t["coverage"],
                                 language=t["language"],
@@ -242,7 +244,7 @@ async def main():
         preflight = await ask("LANG-01", questions["LANG-01"][0], identifier(), 0)
         if not preflight:
             raise SystemExit("Live preflight failed. Remaining requests withheld.")
-        if args.profile in {"comparison", "charts", "edges"}:
+        if args.profile in {"comparison", "charts", "edges", "legal"}:
             await run_frozen(casebook, ask, report, save, args.repeat, args.profile)
         elif args.profile == "history":
             from scripts.ai7_trial_cases import history_samples
@@ -329,9 +331,9 @@ async def main():
                         )
         report["needs_review"] = True
         save()
-        if not all(r.get("eligible") for r in report["results"]) or any(
-            r["p95"] > r["target"] for r in report["latency"].values()
-        ):
+        if not all(
+            r.get("eligible") or r.get("safe_partial") for r in report["results"]
+        ) or any(r["p95"] > r["target"] for r in report["latency"].values()):
             raise SystemExit(
                 "Review required. A response was incomplete or exceeded its target."
             )

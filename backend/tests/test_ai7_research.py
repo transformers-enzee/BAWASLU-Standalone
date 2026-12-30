@@ -506,3 +506,52 @@ def test_malformed_group_cannot_hide_a_literal_single_statistic():
 def test_adjacent_chunks_preserve_exact_quotes():
     passage = "a" * 895 + " interrupted service and completed repairs. " + "z" * 4000
     assert "interrupted service" in reader.select(passage, "interrupted service")
+
+
+def test_self_contained_comparison_after_greeting():
+    q = CASES["VIS-01"]["turns"][0]
+    assert engine.intent(req(q), [dict(question="Hello")]) == "research"
+
+
+def test_recover_only_current_bracketed_citations():
+    keys = ["S012345670", "S012345671"]
+    data = dict(blocks=[dict(text="Evidence [S012345670, S012345671].")])
+    assert engine.normalize(data, keys)[0]["refs"] == keys
+    assert not engine.normalize(data, keys[:1])
+
+
+def test_example_requires_an_applicable_record():
+    from app.ai7 import catalog
+
+    first, second, _ = CASES["LEGAL-01"]["turns"]
+    (decision,) = [r for r in catalog.sources(first) if r.get("decision")]
+    assert "Menolak pengaduan" in decision["excerpt"][:4200]
+    assert not any(r.get("decision") for r in catalog.sources(second))
+
+
+def test_uncertainty_is_not_a_global_exemption():
+    from scripts.ai7_trial_cases import uncertainty_check
+
+    b = dict(
+        text="The totals conflict, one source says 60 and another 64.", refs=["A", "B"]
+    )
+    rec = dict(group="archive", answer=[b])
+    assert uncertainty_check(rec, "VIS-09", 0)
+    assert not uncertainty_check(dict(rec, series=[{}]), "VIS-09", 0)
+    assert not uncertainty_check(dict(rec, group="public"), "VIS-09", 0)
+    b["text"] += " Average of 62."
+    assert not uncertainty_check(rec, "VIS-09", 0)
+    b["text"] = "There is no evidence. This was caused by a shutdown."
+    assert not uncertainty_check(rec, "LANG-03", 1)
+
+
+def test_unresolved_reports_can_still_have_an_undisputed_count():
+    from app.ai7.observations import supported_points
+
+    s = dict(
+        id="W",
+        title="Registry",
+        excerpt="City Q2 2024 register. 18 unresolved reports.",
+    )
+    b = dict(text="There were 18 unresolved reports.", refs=["W"])
+    assert supported_points([], [], [s], [b], "English")

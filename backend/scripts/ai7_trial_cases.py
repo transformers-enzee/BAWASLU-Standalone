@@ -5,6 +5,7 @@ the resulting answers even if all structural assertions pass.
 """
 
 import io
+import math
 import re
 from contextlib import contextmanager
 from unittest.mock import patch
@@ -22,6 +23,7 @@ def cases(book):
         "E2": "Simulated regional observer bulletin, 2024. Philippine observers documented use of public resources in a local campaign. The monitoring group referred evidence for review. In Thailand, researchers reported online disinformation during a campaign and the commission published corrections. No common reporting standard or comparable totals were available.",
     }
     return {
+        "LEGAL-01": {},  # Use only pinned primary texts. No web discoveries.
         "RESEARCH-01": election,
         "RESEARCH-02": {**storm["initial"], **storm["gap_search"]},
         "RESEARCH-03": {**storm["initial"], **storm["gap_search"]},
@@ -150,11 +152,58 @@ def validate(rec, case, index):
     return issues
 
 
+def uncertainty_check(rec, case, index):
+    """Explicit limits are required under these deliberately insufficient fixtures.
+
+    Preserve the original coverage and eligibility for audit. Never extend this
+    rule to live web trials or partially rejected answers.
+    """
+    if rec.get("group") != "archive" or not rec.get("answer"):
+        return None
+    blocks = rec["answer"]
+    body = " ".join(b["text"] for b in blocks).casefold()
+    ids = {k for b in blocks for k in b["refs"]}
+    if case == "VIS-09":
+        return (
+            len(ids) == 2
+            and all(re.search(r"\b" + n + r"\b", body) for n in ["60", "64"])
+            and bool(
+                re.search(
+                    "conflict|discrepanc|inconsisten|differ|disagree|contradict", body
+                )
+            )
+            and not rec.get("series")
+            and not re.search(r"\b62\b|average of", body)
+        )
+    if case == "LANG-03" and index == 1:
+        return bool(
+            ids
+            and re.search("caus|reason|expla|why|factor", body)
+            and re.search(
+                "no (?:data|evidence|info|explan|details|further)|unknown|lack|unexplained|unclear|cannot|not (?:provide|explain|specif|establish|document|identify|include|available|support)|undetermined|insufficient|doesn.t",
+                body,
+            )
+            and not re.search("was (?:caused by|due to)|resulted from", body)
+        )
+    if case == "RESEARCH-03":
+        return bool(
+            len(ids) == 2
+            and "2022" in body
+            and re.search(
+                "cannot|no (?:recent|current|evidence|data)|not (?:possible|show|establish|support|determine)|lack|insufficient|unclear|unable|restrict|limit|absence|would need|would require",
+                body,
+            )
+        )
+    return None
+
+
 async def run_frozen(book, ask, report, save, repeat, part):
     qs = {c["id"]: c["turns"] for c in book["cases"]}
     choices = cases(book)
     if part == "comparison":
         chosen = ["RESEARCH-01", "RESEARCH-02", "RESEARCH-04"]
+    elif part == "legal":
+        chosen = ["LEGAL-01"]
     elif part == "charts":
         chosen = ["LANG-03", "VIS-01", "VIS-02", "VIS-04"]
     else:
@@ -194,7 +243,9 @@ async def run_frozen(book, ask, report, save, repeat, part):
                         )
                         rec = report["results"][-1]
                         rec.update(resumed=resumed, turn_number=j + 1)
-                        defects = validate(rec, case, j)
+                        defects = (public_findings if case == "LEGAL-01" else validate)(
+                            rec, case, j
+                        )
                         if (
                             case == "VIS-02"
                             and j
@@ -204,6 +255,24 @@ async def run_frozen(book, ask, report, save, repeat, part):
                             )
                         ):
                             defects.append("plot changed the answer")
+                        safe = uncertainty_check(rec, case, j)
+                        if safe is False:
+                            defects.append("missing uncertainty or conflicting data")
+                        if safe is True and rec.get("coverage") == "partial":
+                            observed = rec["trace"].get("reviews", [])
+                            rec["expected_gap"] = True
+                            rec["original_eligible"] = rec["eligible"]
+                            if (
+                                rec.get("saved")
+                                and not rec.get("error")
+                                and rec.get("verification") == "reviewed"
+                                and observed
+                                and observed[-1]["accepted"]
+                                == observed[-1]["blocks"]
+                                == len(rec["answer"])
+                                and not defects
+                            ):
+                                rec["safe_partial"] = True
                         original = rec.get("answer")
                         rec["issues"] = defects
                         if defects:
@@ -285,7 +354,7 @@ async def history_samples(book, ask, report, save, session, owners):
     q = next(c for c in book["cases"] if c["id"] == "OPS-02")["turns"][0]
     sets = {i: [] for i in (1, 10, 50)}
     with archive(cases(book)["OPS-02"], False):
-        for n in range(10):
+        for n in range(30):
             order = [1, 10, 50]
             for depth in order[n % 3 :] + order[: n % 3]:
                 cid = str(uuid4())
@@ -304,7 +373,9 @@ async def history_samples(book, ask, report, save, session, owners):
                     save()
                     raise SystemExit("Matched history trial failed")
                 sets[depth].append(latest["seconds"])
-    report["history_p95"] = {k: sorted(v)[-1] for k, v in sets.items()}
+    report["history_p95"] = {
+        k: sorted(v)[math.ceil(0.95 * len(v)) - 1] for k, v in sets.items()
+    }
     report["history_growth_flag"] = (
         max(report["history_p95"].values()) > report["history_p95"][1] * 1.20
     )
@@ -332,6 +403,12 @@ def public_findings(rec, case, index):
             if s["id"] in {v for b in rec["answer"] for v in b["refs"]}
         ):
             issues.append("no primary text citation")
+        cited = {v for b in rec["answer"] for v in b["refs"]}
+        if not index and not any(
+            s["id"] in cited and "dkpp.go.id" in (s.get("url") or "")
+            for s in rec["sources"]
+        ):
+            issues.append("missing decision citation")
         if index:
             for n in (15, 16, 17, 36):
                 if not re.search(r"\b" + str(n) + r"\b", body) and not (

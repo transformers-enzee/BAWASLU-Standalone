@@ -180,7 +180,7 @@ def singles(sources, blocks, lang):
 
 def supported_points(measures, calendar, sources, blocks, lang):
     conflict = re.compile(
-        r"\b(conflict(?:ing|s)?|discrepanc(?:y|ies)|unresolved|contradict(?:ory|ion|ing)?|inconsistent|disputed|disagree|bertentangan|tidak konsisten|berselisih|bercanggah|tidak selaras|berbeza-beza)\b",
+        r"\b(conflict(?:ing|s)?|discrepanc(?:y|ies)|unresolved (?:dispute|discrepancy|difference|conflict)|contradict(?:ory|ion|ing)?|inconsistent|disputed|disagree|bertentangan|tidak konsisten|berselisih|bercanggah|tidak selaras|berbeza-beza)\b",
         re.I,
     )
     excluded = {key for b in blocks if conflict.search(b["text"]) for key in b["refs"]}

@@ -90,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ${{ fromJSON(contains(github.event.head_commit.message, '[ai7-acceptance]') && '["public","comparison","charts","edges","direct","history","research","broad"]' || '["public","comparison","charts","edges"]') }}
+        profile: ${{ fromJSON(contains(github.event.head_commit.message, '[ai7-acceptance]') && '["public","legal","comparison","charts","edges","direct","history","research","broad"]' || '["public","legal","comparison","charts","edges"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -107,6 +107,8 @@ jobs:
         working-directory: backend
         env:
           OPENAI_API_KEY: ${{ secrets.AI7_QA_OPENAI_API_KEY }}
+          OPENAI_AI5_MODEL: gpt-4.1
+          BAWASLU_BUILD_COMMIT: ${{ github.sha }}
           PROFILE: ${{ matrix.profile }}
           REPEATS: ${{ contains(github.event.head_commit.message, '[ai7-acceptance]') && '--repeat' || '' }}
         run: python -m scripts.ai7_live_qa --profile "$PROFILE" $REPEATS --output "$RUNNER_TEMP/$PROFILE.json"

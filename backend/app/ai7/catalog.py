@@ -32,6 +32,25 @@ def applicable(query):
 def sources(query):
     rows = []
     for doc in applicable(query):
+        if re.search(
+            r"\b(case example|example|precedent|judgment|decision|kasus|contoh|putusan)\b",
+            query,
+            re.I,
+        ):
+            for case in doc.get("decisions", []):
+                rows.append(
+                    dict(
+                        group="web",
+                        title=case["title"],
+                        url=case["source"] + "#page=" + str(case["page"]),
+                        locator=case["locator"],
+                        excerpt=case["excerpt"],
+                        published_at=case["issued"],
+                        basis="Case record and order. Distinguish different proceedings and their outcomes.",
+                        primary=True,
+                        decision=True,
+                    )
+                )
         groups = []
         for number, item in doc["articles"].items():
             text = item["text"].strip()

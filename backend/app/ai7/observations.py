@@ -80,6 +80,30 @@ def calendars(sources, lang):
     return results
 
 
+def review_changes(calendar):
+    """Show the verifier the exact operands for changes, including intermediate months."""
+    for group in calendar:
+        rows = group["points"]
+        pairs = [(rows[0], rows[-1])]
+        # Without every month, only an endpoint comparison is safe.
+        if len(rows) > 2 and not group["missing"]:
+            pairs.extend(zip(rows, rows[1:]))
+        changes = []
+        for left, right in pairs:
+            start, end = left["value"], right["value"]
+            changes.append(
+                dict(
+                    start=left["label"],
+                    end=right["label"],
+                    baseline=start,
+                    final=end,
+                    difference=end - start,
+                    percent=round(100 * (end - start) / start, 2) if start else None,
+                )
+            )
+        yield dict(group, calculations=changes)
+
+
 def eligible_calendars(calendar, blocks):
     points = []
     for group in calendar:

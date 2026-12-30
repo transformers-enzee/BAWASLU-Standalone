@@ -941,3 +941,29 @@ def test_fast_partial_answer_has_budget_for_one_correction():
     )
     assert asyncio.run(engine.compose(p, packet))["coverage"] == "complete"
     assert calls == ["author", "review0", "correction", "review1"]
+
+
+def test_review_has_adjacent_and_total_changes_without_filling_gaps():
+    from app.ai7 import observations
+
+    def changes(feb, first=120):
+        source = dict(
+            id="N", title="Branch",
+            excerpt=f"2025. Reports received in January {first}, February {feb}, March 150.",
+        )
+        calendar = observations.calendars([source], "English")
+        result = list(observations.review_changes(calendar))[0]
+        assert "calculations" not in calendar[0]
+        return [
+            (p["start"], p["end"], p["difference"], p["percent"])
+            for p in result["calculations"]
+        ]
+
+    assert changes(90) == [
+        ("January", "March", 30, 25),
+        ("January", "February", -30, -25),
+        ("February", "March", 60, 66.67),
+    ]
+    assert changes("missing") == [("January", "March", 30, 25)]
+    assert changes(0)[-1] == ("February", "March", 150, None)
+    assert changes(90, 0)[0] == ("January", "March", 150, None)

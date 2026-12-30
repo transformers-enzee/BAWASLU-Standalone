@@ -517,9 +517,12 @@ def test_the_page_exposes_the_dom_contract_its_script_drives():
     package = _package()
     built = review.build(package, _digest(package))
     html = built["html"]
-    for element_id in ('id="reviewer"', 'id="bar"', 'id="count"', 'id="cases-done"',
+    for element_id in ('id="bar"', 'id="count"', 'id="cases-done"',
                        'id="export"', 'id="gate"', 'id="expected"'):
         assert element_id in html
+    # the page never asks for the reviewer's name: the export carries a neutral provenance label
+    assert 'id="reviewer"' not in html and "Your name" not in html
+    assert "UNNAMED_REVIEWER" in html
     # one bulk control set per case, and every field addressable by case and path
     assert html.count('class="case-actions bulk"') == 5
     for hook in ('class="bulk-open"', 'class="bulk-body"', 'class="bulk-list"',

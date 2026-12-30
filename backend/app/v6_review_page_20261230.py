@@ -129,10 +129,8 @@ letter-spacing:.03em;text-transform:uppercase;vertical-align:1px}
 .tag.state-undetermined{background:#fdf3e0;color:var(--amber)}
 .toolbar{position:sticky;top:0;z-index:20;background:#fff;border:1px solid var(--line);
 border-radius:10px;padding:12px 14px;margin-bottom:16px;display:grid;gap:10px;
-grid-template-columns:minmax(180px,220px) 1fr auto;align-items:center;
+grid-template-columns:1fr auto;align-items:center;
 box-shadow:0 2px 8px rgba(16,24,40,.07)}
-.toolbar .who input{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;
-font:13px/1 inherit}
 .progress .pbar{height:9px;background:#e9edf3;border-radius:999px;overflow:hidden}
 .progress .pbar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#1d4ed8,#0b6b4f);
 transition:width .18s ease}
@@ -258,6 +256,7 @@ SCRIPT = r"""
 (function(){
  var body=document.body;
  var KEY='v6-review:'+body.dataset.bundle;
+ var UNNAMED_REVIEWER='UNNAMED_REVIEWER';
  var EXPECTED=JSON.parse(document.getElementById('expected').textContent);
  var mem={};
  try{var saved=JSON.parse(localStorage.getItem(KEY)||'{}');for(var k in saved)mem[k]=saved[k];}catch(e){}
@@ -443,7 +442,7 @@ SCRIPT = r"""
     review_bundle_sha256:body.dataset.bundle},
    reference_versions:{registry_version:body.dataset.registry,
     criteria_version:body.dataset.criteria,calibration_version:body.dataset.calibration},
-   provenance:{reviewer:document.getElementById('reviewer').value||'',
+   provenance:{reviewer:UNNAMED_REVIEWER,
     exported_at:new Date().toISOString().replace(/\.\d+Z$/,'Z'),
     exported_from:'PRIVATE_REVIEW_PAGE',package_status:body.dataset.status,
     reference_status:body.dataset.reference},
@@ -704,9 +703,7 @@ def render_html(bundle, bundle_sha256):
                            " revision %s" % previous["revision"]
                            if previous.get("revision") else "")),
                        html.escape(str(digest)[:24])))
-    out.append('<div class="toolbar"><div class="who">'
-               '<input id="reviewer" placeholder="Your name (required to export)" '
-               'aria-label="Reviewer name"></div>'
+    out.append('<div class="toolbar">'
                '<div class="progress"><div class="pbar"><span id="bar"></span></div>'
                '<div class="ptext"><span id="count">0 of 0 fields decided</span> · '
                '<span id="cases-done">0 of 5 cases complete</span></div></div>'

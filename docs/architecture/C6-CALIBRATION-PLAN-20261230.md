@@ -41,7 +41,7 @@ agreement with a proposal, not accuracy.
 | Registry identity reconciliation | `REGISTRY_IDENTITY_20261230_1` | `assessment_registry_identity_20261230` |
 | V6 criteria proposal | `BAWASLU_V6_CRITERIA_PROPOSAL_20261230_3` | `v6_criteria_20261230.CRITERIA_VERSION` |
 | V6 calibration package | `BAWASLU_V6_CALIBRATION_20261230_2` | `benchmark_v6_calibration_20261230` |
-| V6 review bundle | `BAWASLU_V6_REVIEW_20261230_5` revision 10 | `v6_review_20261230` |
+| V6 review bundle | `BAWASLU_V6_REVIEW_20261230_6` revision 11 | `v6_review_20261230` |
 | V6 review page | `v6_review_page_20261230` (presentation only) | `v6_review_page_20261230` |
 
 Revision 8 of the review bundle carries two reference corrections made before any paid call:

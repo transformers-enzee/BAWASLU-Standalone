@@ -150,9 +150,10 @@ rebuild:
 
 ## 4. V6 review readiness
 
-Authoritative bundle: `BAWASLU_V6_REVIEW_20261230_5`, **revision 10**, `authoritative: true`,
-superseding revision 9 (a semantic-safety pass: same package digest, category basis printed,
-three self-contradiction guards added; 107 of 120 fields bulk-eligible).
+Authoritative bundle: `BAWASLU_V6_REVIEW_20261230_6`, **revision 11**, `authoritative: true`,
+superseding revision 10 (the page no longer asks for the reviewer's name and exports the neutral
+provenance label `UNNAMED_REVIEWER`; same package digest, same proposed values, same 107 of 120
+bulk-eligible fields).
 
 | Item | Value |
 |---|---|

@@ -56,7 +56,8 @@ contradicts itself must not be confirmed on the reviewer's behalf:
   outside the electoral mandate and its only active place is the election's own location, the
   province attribution is left to the reviewer instead of the bulk action.
 
-``BAWASLU_V6_REVIEW_20261230_5``.
+``BAWASLU_V6_REVIEW_20261230_6``. The page no longer asks for the reviewer's name; the exported
+provenance carries ``UNNAMED_REVIEWER`` instead, and the decisions file is validated the same way.
 """
 import hashlib
 import json
@@ -72,7 +73,7 @@ from . import benchmark_v6_calibration_20261230 as calibration
 from . import v6_criteria_20261230 as criteria
 from . import v6_review_page_20261230 as page
 
-REVIEW_VERSION = "BAWASLU_V6_REVIEW_20261230_5"
+REVIEW_VERSION = "BAWASLU_V6_REVIEW_20261230_6"
 STORE_DIR = "review/v6-review"
 PAGE_NAME = "v6-calibration-review.html"
 COMPANION_NAME = "v6-calibration-review.json"

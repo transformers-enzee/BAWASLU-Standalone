@@ -108,7 +108,7 @@ against every other selected case.
 | Package sha256 | `078528eeebbcb0872fe157a81176d7a8c938a0f5e226fbfc8dbda56b16c98e8e` |
 | Negative controls | `review/v6_negative_controls_20261230.json`, 3 cases |
 | Authored overlays | `review/v6_reference_overlays_20261230.json` |
-| Review bundle | `BAWASLU_V6_REVIEW_20261230_5`, revision recorded in `history.jsonl` |
+| Review bundle | `BAWASLU_V6_REVIEW_20261230_6`, revision recorded in `history.jsonl` |
 | Criteria engine | `BAWASLU_V6_CRITERIA_PROPOSAL_20261230_2` |
 
 Every generation appends to `review/v6-review/history.jsonl`; the newest entry is authoritative

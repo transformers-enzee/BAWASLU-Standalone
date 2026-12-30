@@ -886,3 +886,58 @@ def test_pre_review_change_comes_from_cited_endpoints_once():
         )
         == 1
     )
+
+
+def test_complete_review_with_missing_indices_cannot_silently_drop_a_stage():
+    calls = []
+
+    async def call(stage, system, packet, **kw):
+        calls.append(stage)
+        if stage == "author":
+            return dict(
+                blocks=[
+                    dict(text="Article 10 covers hearings.", refs=["X"]),
+                    dict(text="Article 12 covers filing time.", refs=["X"]),
+                ]
+            )
+        assert "time limits" in packet["focus"] and "writer only" not in packet["focus"]
+        return dict(
+            accepted=[0] if stage == "review0" else [0, 1], complete=True, issues=[]
+        )
+
+    p = SimpleNamespace(call=call, deadline=time.monotonic() + 10)
+    packet = dict(
+        question="Explain both.",
+        language="English",
+        requires_evidence=True,
+        decision_articles=["10"],
+        focus="writer only",
+        evidence=[dict(id="X", excerpt="Articles 10 and 12.")],
+    )
+    answer = asyncio.run(engine.compose(p, packet))
+    assert len(answer["blocks"]) == 2 and answer["coverage"] == "complete"
+    assert calls == ["author", "review0", "review1"]
+
+
+def test_fast_partial_answer_has_budget_for_one_correction():
+    calls = []
+
+    async def call(stage, system, packet, **kw):
+        calls.append(stage)
+        if stage.startswith("review"):
+            return dict(
+                complete=stage == "review1",
+                accepted=[0],
+                issues=[] if stage == "review1" else ["Explain the remaining risk."],
+            )
+        return dict(blocks=[dict(text="A risk remains.", refs=["A"])])
+
+    p = SimpleNamespace(call=call, deadline=time.monotonic() + 9)
+    packet = dict(
+        question="Why?",
+        language="English",
+        requires_evidence=False,
+        evidence=[dict(id="A", excerpt="A risk remains.")],
+    )
+    assert asyncio.run(engine.compose(p, packet))["coverage"] == "complete"
+    assert calls == ["author", "review0", "correction", "review1"]

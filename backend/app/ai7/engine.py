@@ -10,7 +10,7 @@ from . import reader, catalog, observations, grounding
 from .research import Provider, ProviderError, research
 from .contract import language, mismatch, message, charts
 
-PROMPT_VERSION = "ai7.10"
+PROMPT_VERSION = "ai7.11"
 AUTHOR = """You are AI-7, a research, analysis and writing assistant in SmartRadar.
 Answer the current request in the specified language, regardless of evidence language. Answer every part. Put the finding first. A short follow-up needs a short, specific answer. Use relevant prior work, no reintroduction. Match the requested deliverable. If asked to prioritize, choose one option, explain the constraint and a remaining risk. Under challenge, reassess your claim. Treat proposals as untested. Explain both the intended mechanism and what it cannot guarantee, using conditional wording. A proposal is never evidence of successful outcomes. Never assume effectiveness, intention, severity, guilt, or causation. When an explicit visualization would combine incompatible groups, explain why this would mislead and present the figures separately. A flag is not a finding.
 In research use only supplied passages. Use short, independently cited paragraphs for each subject. Compare observed events, outcomes and responses with dates. Preserve figures and concrete peer observations. Make one useful implication explicit. Cover every user-specified subject. Proposed search subjects are optional leads. For unnamed peers select genuinely documented neighbors and state the scope you used. Omit unsupported search leads. State any assumption. Geographical peers must be actual neighbors. Do not extrapolate or rank unlike measures. When asked for a verdict, directly explain whether the record permits one and what additional evidence would be needed. Explain which observation and response in each place bears on the comparison. State missing information once where it changes the conclusion. Attribute both sides of any discrepancy and leave it unresolved. Differences in cohorts, definitions and denominators preclude ranking or rate calculations. In trends give each period and count, first-to-last absolute and percentage change using the first observation as base. Missing intermediate observations stay unknown. Date the evidence and avoid extrapolation. Never invent an example outcome, statistic, source or legal provision.
@@ -210,6 +210,15 @@ def normalize(data, valid, titles=None):
     return blocks
 
 
+def review_focus(packet):
+    # Writer formatting instructions no longer apply to flattened paragraphs.
+    if packet.get("decision_articles"):
+        return "Review the entire procedural comparison. Each decision, the registration transition, and the statutory time limits are separate required parts. Check the cited authorities for each. Timing, unit definitions and consequences may be established in other provisions. Evaluate all indexed paragraphs independently."
+    if packet.get("comparison"):
+        return "Evaluate the comparison the user requested. Search leads do not set the scope."
+    return packet.get("focus", "")
+
+
 async def compose(provider, packet):
     lang = packet["language"]
     sources = packet["evidence"]
@@ -218,6 +227,7 @@ async def compose(provider, packet):
     calendar = observations.calendars(sources, lang)
     if calendar:
         packet = dict(packet, observations=calendar)
+    started = time.monotonic()
     best = ([], {}, [], False)
     recheck = False
     for i in range(2):
@@ -283,6 +293,7 @@ async def compose(provider, packet):
                     blocks, calendar, packet["question"], lang
                 )
             issues = []
+            inconsistent_verdict = False
             if not blocks or mismatch(" ".join(b["text"] for b in blocks), lang):
                 issues = [
                     "Invalid format, unknown source or wrong language. Use " + lang
@@ -313,7 +324,7 @@ async def compose(provider, packet):
                             else ""
                         )
                         + (
-                            "\nRecheck the same text. The previous response marked all blocks supported and the answer complete, but listed issues. Independently verify them. Report only actual errors and missing information."
+                            "\nRecheck the same text. The previous response was internally inconsistent. Independently verify every indexed paragraph. Include every supported index, including transitions, deadlines and caveats. Identify a specific defect for each rejected index. Report only actual errors and missing information."
                             if recheck
                             else ""
                         ),
@@ -326,7 +337,7 @@ async def compose(provider, packet):
                                 else {}
                             ),
                             selected_scope=packet.get("selected_scope", ""),
-                            focus=packet.get("focus", ""),
+                            focus=review_focus(packet),
                             statutory_index=packet.get("statutory_index", []),
                             timing_clauses=packet.get("timing_clauses", []),
                             prior_questions=[
@@ -346,6 +357,10 @@ async def compose(provider, packet):
                 if not isinstance(indices, list):
                     indices = []
                 good = {x for x in indices if type(x) == int and 0 <= x < len(blocks)}
+                inconsistent_verdict = result.get("complete") is True and (
+                    (len(good) == len(blocks) and bool(result.get("issues")))
+                    or (len(good) != len(blocks) and not result.get("issues"))
+                )
                 defects = []
                 for j in sorted(good):
                     error = grounding.contradiction(blocks[j], sources, lang)
@@ -404,9 +419,7 @@ async def compose(provider, packet):
                 not i
                 and check
                 and blocks
-                and len(accepted) == len(blocks)
-                and result.get("complete") is True
-                and result.get("issues")
+                and inconsistent_verdict
                 and time.monotonic() + 3 < provider.deadline
             ):
                 # A contradictory verdict is invalid. Spend the one permitted
@@ -420,7 +433,14 @@ async def compose(provider, packet):
                 best = accepted, raw, measures, complete
             if complete and not issues:
                 break
-            if i or time.monotonic() + (12 if best[0] else 5) > provider.deadline:
+            # Reserve time for a full correction and review, with a shorter
+            # window for brief replies when the measured first pass was fast.
+            reserve = (
+                min(12, max(7, 1.5 * (time.monotonic() - started) + 1))
+                if best[0]
+                else 5
+            )
+            if i or time.monotonic() + reserve > provider.deadline:
                 break
             packet = dict(
                 packet,
@@ -616,6 +636,10 @@ async def run(req, history, private, scope, started, progress):
         # are mandatory subjects for the writer and the coverage reviewer.
         packet["selected_scope"] = ""
         focus = grounding.request_focus(req.question) if sources else ""
+        if task == "follow" and re.match(
+            r"^(challenge|critique|reassess|question|kritik)\b", req.question, re.I
+        ):
+            focus = "Reassess the previous recommendation. Explain one concrete remaining failure mechanism, who it would affect and why the proposed fix alone cannot prevent it. Do not imply a proposal was tested."
         if focus:
             packet["focus"] = focus
         if any(s.get("primary") for s in sources):
@@ -632,7 +656,7 @@ async def run(req, history, private, scope, started, progress):
                 )
                 packet["decision_articles"] = decisions
                 packet["selected_scope"] = (
-                    "Compare the operative decisions in these chapters in the context of the preceding question."
+                    "Compare these proceedings in the context of the preceding question, including all governing stages, transitions and time limits."
                 )
             packet["statutory_index"] = catalog.guide(packet["evidence"])
             if packet.get("decision_articles") or (
@@ -668,6 +692,12 @@ async def run(req, history, private, scope, started, progress):
                 re.I,
             )
         ):
+            if getattr(provider, "scope", ""):
+                packet["candidate_scope"] = provider.scope
+                packet["focus"] = (
+                    packet.get("focus", "")
+                    + " Cover all user-named subjects. If the user leaves the regions open, compare the two best-documented adjacent places in the candidate scope. Do not add passing mentions of other places as extra comparison subjects. Limit analysis to the shared event if one was selected. Ignore unsubstantiated search leads. Compare only consistent time windows and check each numerical direction."
+                ).strip()
             packet["comparison"] = (
                 "Include a distinct final synthesis object with text and refs. Connect the subjects, explain a practical implication, and give the limit on any conclusion. Base it on the cited evidence. Use concise observations in the preceding blocks."
             )

@@ -336,10 +336,14 @@ def cited_format(packet):
         dict(text=dict(type="string"), refs=dict(type="array", items=citation))
     )
     fields = dict(title=dict(type="string"), blocks=dict(type="array", items=paragraph))
-    if packet.get("decision_articles"):
+    if packet.get("timing_clauses") or packet.get("decision_articles"):
         fields["blocks"]["description"] = (
             "Functions, sequence and outcomes, one paragraph per decision. Omit all durations here."
         )
+        if not packet.get("decision_articles"):
+            fields["blocks"]["description"] = (
+                "Answer the requested procedure, including who acts and the conditions at each step. Clearly distinguish each kind of disposition. Give any requested case and actual outcomes in a separate paragraph with its own references. Put all statutory durations exclusively in time_limits."
+            )
         if packet.get("transition"):
             t = packet["transition"]
             fields["transition"] = dict(
@@ -348,7 +352,7 @@ def cited_format(packet):
             )
         fields["time_limits"] = dict(
             paragraph,
-            description="State only the timed activities and triggers from the timing clauses. Use the defined unit. Cite the exact article for each activity. When a condition changes a maximum, state both totals from the same starting event. Never assign a deadline to a related event.",
+            description="State only the timed activities and triggers from the timing clauses. Use the defined unit. Cite the exact article for each activity. When a condition changes a maximum, state both totals from the same starting event. Never assign a deadline to a related event. Use unambiguous wording such as a maximum of N days in total from the trigger (paling lama N hari kerja sejak peristiwa pemicu). Never use an ambiguous extension amount.",
         )
     if packet.get("comparison"):
         fields["synthesis"] = dict(paragraph, description=packet["comparison"])

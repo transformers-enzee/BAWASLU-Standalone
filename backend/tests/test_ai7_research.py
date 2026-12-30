@@ -760,3 +760,57 @@ def test_statutory_binding_precedes_independent_review():
     assert "transition" in schema["required"] and "time_limits" in schema["required"]
     assert asyncio.run(engine.compose(p, packet))["coverage"] == "complete"
     assert calls == ["author", "review0"]
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_conflicting_verdict_rechecked_once_without_new_answer(verified):
+    calls = []
+
+    async def call(stage, system, packet, **kw):
+        calls.append(stage)
+        if stage == "author":
+            return dict(blocks=[dict(text="The pilot is incomplete.", refs=["R"])])
+        if stage == "review0":
+            return dict(
+                complete=True,
+                accepted=[0],
+                issues=["Block 0 correctly describes a pilot."],
+            )
+        assert packet["previous_findings"]
+        assert packet["blocks"][0]["text"] == "The pilot is incomplete."
+        return dict(
+            complete=verified,
+            accepted=[0] if verified else [],
+            issues=[] if verified else ["Unsupported"],
+        )
+
+    p = SimpleNamespace(call=call, deadline=time.monotonic() + 10)
+    packet = dict(
+        question="Is it complete?",
+        language="English",
+        requires_evidence=True,
+        evidence=[dict(id="R", excerpt="Pilot pending")],
+    )
+    if verified:
+        assert asyncio.run(engine.compose(p, packet))["coverage"] == "complete"
+    else:
+        with pytest.raises(research.ProviderError, match="REVIEW_INCOMPLETE"):
+            asyncio.run(engine.compose(p, packet))
+    assert calls == ["author", "review0", "review1"]
+
+
+def test_initial_case_example_does_not_set_the_statutory_time_limit():
+    from app.ai7 import catalog
+
+    first = CASES["LEGAL-01"]["turns"][0]
+    s = [dict(id=str(i), **x) for i, x in enumerate(catalog.sources(first))]
+    s.append(
+        dict(
+            id="extra",
+            excerpt="Pasal 7 (1) paling lama 100 (seratus) Hari setelah pengajuan.",
+        )
+    )
+    clauses = catalog.timed_activities(s)
+    assert clauses and all(t["ref"] not in {"0", "extra"} for t in clauses)
+    fmt = research.cited_format(dict(evidence=s, timing_clauses=clauses))
+    assert "time_limits" in fmt["schema"]["required"]

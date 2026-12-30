@@ -224,6 +224,8 @@ def timed_activities(sources):
     """Preserve the grammatical subject and trigger in operative time clauses."""
     clauses = []
     for row in sources:
+        if not row.get("primary") or row.get("decision"):
+            continue
         for n, body in re.findall(r"(?m)^Pasal (\d+) (.+)", row["excerpt"]):
             for sentence in re.split(r"(?<=\.) (?=\(\d+\))", body):
                 match = re.search(

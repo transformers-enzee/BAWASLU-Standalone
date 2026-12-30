@@ -44,7 +44,19 @@ Regenerating the page changes its digest, so every generation is recorded in an 
 version ledger: the previous digest is kept as superseded and only the newest bundle can accept
 decisions.
 
-``BAWASLU_V6_REVIEW_20261230_4``.
+Two semantic-safety checks sit between the proposals and the bulk action, because a field that
+contradicts itself must not be confirmed on the reviewer's behalf:
+
+* **a category is shown with the criterion that carries it** - the pipeline's two categories are
+  group labels (``ELECTORAL_OPERATIONS`` for the ER criteria, ``BAWASLU_REPUTATION`` for the BR
+  criteria), so their names can disagree with the criterion a reader would look for. The basis is
+  printed beside each category, and a category that no criterion supports - or a group that has a
+  ``YES`` criterion and no category - is flagged and cannot be bulk-confirmed;
+* **an election's location is not the place of the reported matter** - when the post's subject is
+  outside the electoral mandate and its only active place is the election's own location, the
+  province attribution is left to the reviewer instead of the bulk action.
+
+``BAWASLU_V6_REVIEW_20261230_5``.
 """
 import hashlib
 import json
@@ -60,7 +72,7 @@ from . import benchmark_v6_calibration_20261230 as calibration
 from . import v6_criteria_20261230 as criteria
 from . import v6_review_page_20261230 as page
 
-REVIEW_VERSION = "BAWASLU_V6_REVIEW_20261230_4"
+REVIEW_VERSION = "BAWASLU_V6_REVIEW_20261230_5"
 STORE_DIR = "review/v6-review"
 PAGE_NAME = "v6-calibration-review.html"
 COMPANION_NAME = "v6-calibration-review.json"
@@ -97,6 +109,16 @@ ASSESSMENT_FIELDS = ("jurisdiction", "geography", "province_regency", "candidate
 
 AMBIGUOUS_ATTRIBUTION = ("AMBIGUOUS", "INFERRED", "IMPLICIT", "MULTIPLE", "PARTIAL",
                          "MIXED", "UNKNOWN")
+
+# The pipeline carries two relevance categories and both are *group* labels: ELECTORAL_OPERATIONS
+# carries the ER criteria and BAWASLU_REPUTATION the BR criteria (see
+# ``assessment_methodology_20261207``). Their names are legacy, so a case whose only institutional
+# criterion is BR01 shows a category named after BR04 - which reads as a contradiction unless the
+# criterion that carries it is printed beside it. That basis is therefore part of the field, and a
+# category that no criterion supports (or a group that has no category) is a real contradiction:
+# it is flagged and cannot be bulk-confirmed.
+CATEGORY_GROUPS = {"ELECTORAL_OPERATIONS": overall.ER, "BAWASLU_REPUTATION": overall.BR}
+CATEGORY_NAMESAKE = {"ELECTORAL_OPERATIONS": "ER01", "BAWASLU_REPUTATION": "BR04"}
 
 BACKEND = Path(__file__).resolve().parent
 SEED = BACKEND / "assessment_reference_seed_20261207.json"
@@ -156,7 +178,11 @@ def _summary(path, block, registry):
         criteria_states = proposed.get("criteria") or {}
         named = ", ".join("%s=%s" % (k, v) for k, v in sorted(criteria_states.items())) \
             or "no criterion stated"
-        categories = ", ".join(proposed.get("categories") or []) or "none"
+        basis = proposed.get("category_basis") or {}
+        categories = ", ".join(
+            "%s ← %s" % (category, ", ".join(basis.get(category) or [])
+                         or "no supporting criterion")
+            for category in (proposed.get("categories") or [])) or "none"
         return "%s · categories: %s · criteria: %s · %s" % (
             proposed.get("label", "UNKNOWN"), categories, named, proposed.get("reason", ""))
     if path.startswith("relevance."):
@@ -218,7 +244,24 @@ def _summary(path, block, registry):
     return json.dumps(proposed, ensure_ascii=False)[:400]
 
 
-def _attention(path, block, case):
+def _category_note(note, categories, states):
+    """Why a category is shown under the criterion that carries it, when its name says another."""
+    lines = [note] if note else []
+    for category in categories:
+        supporting = [code for code in CATEGORY_GROUPS.get(category, ())
+                      if states.get(code) == criteria.YES]
+        namesake = CATEGORY_NAMESAKE.get(category)
+        if namesake and supporting and states.get(namesake) != criteria.YES:
+            lines.append(
+                "%s is the group label the pipeline uses for the %s criteria: %s %s it here "
+                "and %s itself is %s" % (category, category.split("_")[0],
+                                         ", ".join(supporting),
+                                         "carries" if len(supporting) == 1 else "carry",
+                                         namesake, states.get(namesake)))
+    return " · ".join(lines) or None
+
+
+def _attention(path, block, context):
     """Which fields a reviewer must look at first, and why. Never a verdict on the field."""
     level = None
     reasons = []
@@ -250,11 +293,26 @@ def _attention(path, block, case):
         if confidence == "LOW":
             add(ATTENTION_HIGH, "low-confidence candidate proposal")
     elif path == "province_regency":
-        attribution = (proposed or {}).get("attribution")
+        proposed = proposed or {}
+        attribution = proposed.get("attribution")
         if attribution and attribution.upper() in AMBIGUOUS_ATTRIBUTION:
             add(ATTENTION_HIGH, "geographic attribution is %s" % attribution)
         if confidence == "LOW":
             add(ATTENTION_HIGH, "low-confidence geographic attribution")
+        # An election's location is not the place of the reported matter. When the post's subject
+        # is outside the electoral mandate, a province read from the election alone cannot be
+        # confirmed on the reviewer's behalf.
+        places = (context or {}).get("places") or []
+        roles = {(row.get("mention") or "").upper(): (row.get("role") or "").upper()
+                 for row in places}
+        province = proposed.get("province")
+        outside = ((context or {}).get("jurisdiction") or {}).get("in_bawaslu_scope") is False
+        if (province and outside and roles.get(province.upper()) == "ELECTION_LOCATION"
+                and "INCIDENT_LOCATION" not in roles.values()):
+            add(ATTENTION_HIGH,
+                "the only place with an active role is the election's own location (%s), and the "
+                "post's subject is outside the electoral mandate: confirm this is the attribution "
+                "meant rather than the place of the reported matter" % province)
     elif path == "geography":
         rows = proposed or []
         if len(rows) > 1:
@@ -274,6 +332,19 @@ def _attention(path, block, case):
         elif (proposed or {}).get("possible_types"):
             add(ATTENTION_MEDIUM, "screening proposes a possible violation type")
     elif path == "relevance":
+        proposed = proposed or {}
+        states = proposed.get("criteria") or {}
+        shown = list(proposed.get("categories") or [])
+        for category in shown:
+            if not [code for code in CATEGORY_GROUPS.get(category, ())
+                    if states.get(code) == criteria.YES]:
+                add(ATTENTION_HIGH,
+                    "the category %s is shown but no criterion supports it" % category)
+        for category, codes in CATEGORY_GROUPS.items():
+            if category not in shown and any(states.get(code) == criteria.YES for code in codes):
+                add(ATTENTION_HIGH,
+                    "a %s criterion is YES but the %s category is not shown"
+                    % (codes[0][:2], category))
         if confidence == "LOW":
             add(ATTENTION_HIGH, "low-confidence relevance proposal")
         elif confidence == "MEDIUM":
@@ -331,9 +402,9 @@ def _criterion_field(code, record, proposal, stated_state=None):
     }
 
 
-def _field(path, label, block, registry, group, evidence_kind):
+def _field(path, label, block, registry, group, evidence_kind, context=None):
     block = block if isinstance(block, dict) else {"proposed": block}
-    level, reasons = _attention(path, block, None)
+    level, reasons = _attention(path, block, context)
     return {
         "path": path, "label": label, "group": group, "evidence_kind": evidence_kind,
         "status": block.get("status", criteria.PROPOSED),
@@ -363,6 +434,13 @@ def case_fields(case, registry):
     relevance_block["derived"] = derived
     relevance_block["consistency"] = overall.check(
         (relevance.get("proposed") or {}).get("label"), stated)
+    states = {code: proposal["state"] for code, proposal in proposals.items()}
+    shown = list(relevance_block["proposed"].get("categories") or [])
+    relevance_block["proposed"]["category_basis"] = {
+        category: [code for code in CATEGORY_GROUPS.get(category, ())
+                   if states.get(code) == criteria.YES]
+        for category in shown}
+    relevance_block["note"] = _category_note(relevance_block.get("note"), shown, states)
     fields = [_field("relevance", FIELD_LABELS["relevance"], relevance_block, registry,
                      "Relevance", "DERIVED_FROM_CRITERIA")]
     for code, record in registry["criteria"].items():
@@ -370,10 +448,12 @@ def case_fields(case, registry):
     jurisdiction_block = {"status": criteria.PROPOSED, "proposed": jurisdiction_result,
                           "confidence": "MEDIUM",
                           "note": "read from the post's own jurisdiction markers"}
+    places = (reference.get("geography") or {}).get("proposed") or []
     for key in ASSESSMENT_FIELDS:
         block = jurisdiction_block if key == "jurisdiction" else reference.get(key, {})
         fields.append(_field(key, FIELD_LABELS[key], block, registry, "Assessment",
-                             "DERIVED_BY_RULE" if key == "jurisdiction" else "PROPOSED_AI"))
+                             "DERIVED_BY_RULE" if key == "jurisdiction" else "PROPOSED_AI",
+                             context={"places": places, "jurisdiction": jurisdiction_result}))
     for field in fields:
         if field["path"] == "r03_categories":
             rows = ((reference.get("r03_categories") or {}).get("proposed") or {}).get("proposed") or []

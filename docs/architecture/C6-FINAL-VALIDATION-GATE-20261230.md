@@ -150,14 +150,15 @@ rebuild:
 
 ## 4. V6 review readiness
 
-Authoritative bundle: `BAWASLU_V6_REVIEW_20261230_4`, **revision 9**, `authoritative: true`,
-superseding revision 8.
+Authoritative bundle: `BAWASLU_V6_REVIEW_20261230_5`, **revision 10**, `authoritative: true`,
+superseding revision 9 (a semantic-safety pass: same package digest, category basis printed,
+three self-contradiction guards added; 107 of 120 fields bulk-eligible).
 
 | Item | Value |
 |---|---|
 | Package | `BAWASLU_AI_TEST_SET_V6`, `5dc1e55735db6570c22b59ae125434a93ac3aeba8808ece8b6b2f97d6698302d` |
-| Companion digest | `381415df45e415be5b0ecf32b04bb52f58d05167b1097d4217cff3bf6594f6df` (matches the ledger) |
-| Page digest | `821a72b5be2b5dc4febbcb143df716df936afdcdd4948d40d350be15159e0a62` |
+| Companion digest | `ac873db1b93771f1bfbd08be838818072f606009eb194b1fea22c7ed1fe34536` (matches the ledger) |
+| Page digest | `57d10515bc0dffd0b79179d61438adb6a857664e00d7b45d4740671186921860` |
 | Registry | `20261207-draft.1`, compatible with the authoritative vocabulary |
 | Package status | `PENDING_DEVELOPER_CONFIRMATION` |
 | Reference status | `PROPOSED_AI_ASSISTED` |
@@ -169,8 +170,8 @@ superseding revision 8.
 
 | Case | Class | Overall | Screening | Consistency |
 |---|---|---|---|---|
-| `04dc4d2ef44e2d8c` | `CANDIDATE_SUPPORTED` | `ELECTORAL` (ER03, ER06) | `NONE` | a Constitutional Court candidacy challenge is a proceeding, not an R03 violation — coherent |
-| `0583558a13d92fcf` | `CANDIDATE_NOT_INVOLVED` | `ELECTORAL` (ER05) | `NONE` | a party chair's policy proposal; the named person is `MENTIONED` only — coherent |
+| `04dc4d2ef44e2d8c` | `CANDIDATE_SUPPORTED` | `ELECTORAL` (ER03) | `NONE` | a Constitutional Court candidacy challenge is a proceeding, not an R03 violation — coherent |
+| `0583558a13d92fcf` | `CANDIDATE_NOT_INVOLVED` | `ELECTORAL` (ER03, ER05) | `NONE` | a party chair's policy proposal; the named person is `MENTIONED` only — coherent |
 | `f43cf6277ee021ba` | `R03_CATEGORY` | `BOTH` (ER01, ER03, ER04, BR01) | `POSSIBLE` → `V24` | an organiser's drafting process allegedly carried a clause absent from the submitted draft — `V24` with `HR02` is coherent |
 | `c7c4b0c83b5a3681` | `AMBIGUOUS_ALLEGATION` | `ELECTORAL` (ER03, ER04) | `NEEDS_CONTEXT` → `V24` hinted, not proposed | four uncharacterised ethics cases; proposing no category is the documented rule — coherent |
 | `be1f73d09f6b25c3` | `MULTI_GEOGRAPHY_OR_ALIAS` | `IRRELEVANT` (all twelve NO) | `NONE` | the alleged conduct is regional-bank corruption, out of scope; the electoral content is the contest he lost — coherent as the designed negative control |
@@ -183,6 +184,10 @@ Two items deserve the developer's attention rather than a code change:
 * **Case 1 class `CANDIDATE_SUPPORTED` while involvement is `SUBJECT_OF_DISCUSSION`.** The class
   describes the calibration design; the involvement describes the mention. Worth confirming the
   class label means what the reviewer will assume.
+* **Case 5 `province_regency` = `Jakarta` (`EXPLICIT_ROLE`).** The attribution rests on the Jakarta
+  election the post's subject lost, not on the place of the reported bank matter, which the post
+  does not name. Flagged and excluded from the case's bulk action in revision 10; the attribution
+  the reviewer intends must be chosen explicitly.
 
 ### Reviewer summary and decision workflow
 

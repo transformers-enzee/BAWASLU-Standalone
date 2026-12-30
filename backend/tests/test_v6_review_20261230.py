@@ -537,3 +537,52 @@ def test_the_page_exposes_the_dom_contract_its_script_drives():
     assert len(expected) == 120
     assert len(set(expected)) == 120
     assert "%s|relevance" % built["bundle"]["cases"][0]["public_id"] in expected
+
+
+def _relevance_field(package, index, categories):
+    package["cases"][index]["proposed_reference"]["relevance"]["proposed"]["categories"] = categories
+    bundle = review.build_bundle(package, "digest")
+    case = bundle["cases"][index]
+    return [item for item in case["fields"] if item["path"] == "relevance"][0], case
+
+
+def test_a_category_is_shown_with_the_criterion_that_carries_it():
+    field = [item for item in review.build_bundle(_package(1), "digest")["cases"][0]["fields"]
+             if item["path"] == "relevance"][0]
+    proposed = field["proposed"]
+    for category in proposed["categories"]:
+        assert proposed["category_basis"][category], category
+    assert "←" in field["summary"]
+    # the pipeline's category names are group labels, so the one whose namesake criterion is NO
+    # says which criterion carries it instead
+    assert "BAWASLU_REPUTATION" in proposed["categories"]
+    assert "BR04 itself is NO" in (field["note"] or "")
+
+
+def test_a_category_no_criterion_supports_is_flagged_and_never_bulk_confirmed():
+    field, case = _relevance_field(_package(1, texts=[PILKADES]), 0, ["BAWASLU_REPUTATION"])
+    assert field["attention"] == review.ATTENTION_HIGH
+    assert any("no criterion supports it" in reason for reason in field["attention_reasons"])
+    assert page.bulk_confirmable(field, case) == (False, field["attention_reasons"][0])
+
+
+def test_a_supported_group_without_its_category_is_flagged():
+    field, case = _relevance_field(_package(1, texts=[PEMILU]), 0, [])
+    assert field["attention"] == review.ATTENTION_HIGH
+    assert any("is not shown" in reason for reason in field["attention_reasons"])
+    assert page.bulk_confirmable(field, case)[0] is False
+
+
+def test_a_province_read_only_from_the_election_location_is_left_to_the_reviewer():
+    block = {"proposed": {"province": "Jakarta", "regency_city": None,
+                          "attribution": "EXPLICIT_ROLE", "note": ""},
+             "confidence": "MEDIUM"}
+    places = [{"mention": "Jakarta", "role": "ELECTION_LOCATION"}]
+    outside = {"places": places,
+               "jurisdiction": {"primary": "NON_ELECTORAL_CRIME", "in_bawaslu_scope": False}}
+    level, reasons = review._attention("province_regency", block, outside)
+    assert level == review.ATTENTION_HIGH
+    assert any("election's own location" in reason for reason in reasons)
+    inside = {"places": places,
+              "jurisdiction": {"primary": "PEMILU", "in_bawaslu_scope": True}}
+    assert review._attention("province_regency", block, inside)[0] is None

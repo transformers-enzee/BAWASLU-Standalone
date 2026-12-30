@@ -15,8 +15,10 @@ How the page is arranged, and why:
   flags; the page never invents a severity.
 * **One bulk action per case, with a hard limit on what it may touch.** "Confirm remaining
   reviewed fields" can never confirm a field flagged as needing the reviewer's judgment, an
-  unresolved criterion, overall relevance over unresolved criteria, a violation-category
-  proposal, or a proposal that cites textual evidence it does not carry. Each affected field
+  unresolved criterion, overall relevance over unresolved criteria or over a category no
+  criterion supports, a violation-category proposal, a province read only from an election's
+  location when the post's subject is outside the electoral mandate, or a proposal that cites
+  textual evidence it does not carry. Each affected field
   still receives its own decision row, marked ``BULK_CONFIRM`` so the audit log shows how it was
   decided. The reviewer must open the panel, see the exact list of fields and their flags, and
   tick an acknowledgement before anything is written.
@@ -69,7 +71,9 @@ def bulk_confirmable(field, case):
 
     * a field the bundle flagged as needing the reviewer's judgment (``HIGH``: unmatched
       identity, ambiguous geography, an allegation without its actor, a stated state that
-      contradicts the corrected rule, a violation-category proposal, low confidence);
+      contradicts the corrected rule, a violation-category proposal, a relevance category no
+      criterion supports, a province read only from an election's location for a post outside
+      the electoral mandate, low confidence);
     * an unresolved criterion (``UNDETERMINED``) and overall relevance over unresolved criteria;
     * a violation-category proposal, which always needs its own decision;
     * a proposal that cites textual evidence but carries none.

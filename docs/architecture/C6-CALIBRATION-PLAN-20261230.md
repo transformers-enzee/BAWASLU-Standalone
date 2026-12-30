@@ -41,7 +41,7 @@ agreement with a proposal, not accuracy.
 | Registry identity reconciliation | `REGISTRY_IDENTITY_20261230_1` | `assessment_registry_identity_20261230` |
 | V6 criteria proposal | `BAWASLU_V6_CRITERIA_PROPOSAL_20261230_3` | `v6_criteria_20261230.CRITERIA_VERSION` |
 | V6 calibration package | `BAWASLU_V6_CALIBRATION_20261230_2` | `benchmark_v6_calibration_20261230` |
-| V6 review bundle | `BAWASLU_V6_REVIEW_20261230_4` revision 9 | `v6_review_20261230` |
+| V6 review bundle | `BAWASLU_V6_REVIEW_20261230_5` revision 10 | `v6_review_20261230` |
 | V6 review page | `v6_review_page_20261230` (presentation only) | `v6_review_page_20261230` |
 
 Revision 8 of the review bundle carries two reference corrections made before any paid call:
@@ -59,6 +59,24 @@ violation-category proposal, or a proposal citing evidence it does not carry; ea
 confirms is still recorded as its own decision, marked `BULK_CONFIRM`. The package, the proposed
 references, the criteria rules, the decision schema, the digests and the import validation are
 unchanged, and no decision has been imported.
+
+Revision 10 is a semantic-safety pass over the same package: no criterion state, label, category,
+geography, screening, Phase 2 plan or review recommendation changed, and the package digest is
+unchanged. Two review-surface corrections were made so that a field cannot be confirmed in bulk
+while it reads as self-contradictory:
+
+* the two relevance categories are group labels (`ELECTORAL_OPERATIONS` for the ER criteria,
+  `BAWASLU_REPUTATION` for the BR criteria), so each category now prints the criterion that
+  carries it and, when the criterion its name suggests is `NO`, says so in the field's note - the
+  `BOTH` case whose only institutional criterion is `BR01` no longer shows `BAWASLU_REPUTATION`
+  against `BR04 = NO` without that basis;
+* a relevance category that no criterion supports, a group with a `YES` criterion but no category,
+  and a province read only from an election's location for a post whose subject is outside the
+  electoral mandate are flagged and excluded from the per-case bulk action.
+
+Bulk-eligible fields moved from 108 to 107 of 120; the single newly excluded field is case 5's
+`province_regency`, whose `Jakarta` attribution rests on the Jakarta election the post's subject
+lost rather than on the place of the reported matter.
 
 No prompt, contract or registry may change between the first and last call. A change invalidates
 the run and it restarts as a new run identity.

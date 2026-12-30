@@ -1,11 +1,7 @@
 name: DANIA Live Baseline Behaviour Comparison (Isolated, No Deploy)
 
+# TEMPORARY COST-CONTAINMENT PAUSE: no automatic model/API execution.
 on:
-  push:
-    branches:
-      - feat/dev3-ai-knowledge
-    paths:
-      - .github/dania-live-qa-trigger.txt
   workflow_dispatch:
 
 permissions:
@@ -17,6 +13,7 @@ concurrency:
 
 jobs:
   compare:
+    if: false # Paused pending OpenAI billing investigation
     runs-on: ubuntu-24.04
     environment: dania-live-qa
     timeout-minutes: 35

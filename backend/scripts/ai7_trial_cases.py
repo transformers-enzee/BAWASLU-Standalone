@@ -317,14 +317,13 @@ async def verify_exports(client, headers, turn):
             result[ext] = " ".join(x.extract_text() for x in PdfReader(f).pages)
         elif ext == "docx":
             doc = Document(f)
+            from docx.text.paragraph import Paragraph
+
             result[ext] = " ".join(
-                [p.text for p in doc.paragraphs]
-                + [
-                    c.text
-                    for table in doc.tables
-                    for row in table.rows
-                    for c in row.cells
-                ]
+                child.text
+                if isinstance(child, Paragraph)
+                else " ".join(c.text for row in child.rows for c in row.cells)
+                for child in doc.iter_inner_content()
             )
         else:
             wb = load_workbook(f)

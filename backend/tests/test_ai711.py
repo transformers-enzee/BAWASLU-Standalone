@@ -360,6 +360,7 @@ def test_challenge_routes_to_prior_error_review_without_trusting_old_claim(monke
     )
 
     async def compose(provider, data):
+        assert provider.advanced
         assert data["prior_errors"]
         assert "Correct the earlier unsupported assertion" in data["focus"]
         assert data["arithmetic_checks"][0]["difference"] == 45
@@ -390,3 +391,33 @@ def test_requested_checklist_has_checkable_markdown_in_reviewed_text():
         not errors
         and "- [ ] Prepare a reconciliation worksheet" in rendered["blocks"][0]["text"]
     )
+
+
+def test_request_for_better_evidence_is_not_an_efficacy_claim():
+    assert not visual.inference_error(
+        dict(
+            text="More detail on outcomes and reasons for exclusion is needed for a robust assessment.",
+            refs=["W"],
+        ),
+        [SOURCE],
+    )
+
+
+def test_unverified_authority_is_a_trusted_disclosure_not_a_model_invention():
+    from app.ai7.research import cited_format
+
+    note = "Applicable authority and deadlines are not established by the cited evidence. Verify them before any consequential step."
+    raw = dict(
+        blocks=[], actions=[dict(action(), authority="Invented Internal Regulation")]
+    )
+    rendered, errors = support.materialize(
+        raw, "English", {"W"}, unverified_authority=note
+    )
+    assert not errors and note in rendered["blocks"][0]["text"]
+    assert "Invented Internal Regulation" not in rendered["blocks"][0]["text"]
+    spec = cited_format(
+        dict(packet(), decision_policy=support.POLICY, unverified_authority=note)
+    )
+    assert spec["schema"]["properties"]["actions"]["items"]["properties"]["authority"][
+        "enum"
+    ] == [note]

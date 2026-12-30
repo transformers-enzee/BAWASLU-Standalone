@@ -323,6 +323,7 @@ async def compose(provider, packet):
                         re.I,
                     )
                 ),
+                packet.get("unverified_authority", ""),
             )
             blocks = normalize(
                 rendered, valid, {s["id"]: s.get("title", "") for s in sources}
@@ -399,7 +400,6 @@ async def compose(provider, packet):
                                 if packet.get("arithmetic_checks")
                                 else {}
                             ),
-                            record_limits=packet.get("record_limits", {}),
                             prior_errors=packet.get("prior_errors", []),
                             selected_scope=packet.get("selected_scope", ""),
                             focus=review_focus(packet),
@@ -836,6 +836,13 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
         )
         if sources and support.requested(req.question) and task != "transform":
             packet["decision_policy"] = support.POLICY
+            if not any(s.get("primary") for s in sources):
+                packet["unverified_authority"] = message(
+                    lang,
+                    "Applicable authority and deadlines are not established by the cited evidence. Verify them before any consequential step.",
+                    "Dasar kewenangan dan tenggat belum ditetapkan oleh bukti yang dikutip. Verifikasi sebelum tindakan yang berdampak.",
+                    "Kuasa dan tempoh belum ditetapkan oleh bukti yang dirujuk. Sahkan sebelum tindakan yang membawa kesan.",
+                )
             packet["length_guidance"] = (
                 "Use up to 350 words for 1-3 concise, complete actions and any requested draft."
             )
@@ -982,7 +989,21 @@ async def run(req, history, private, scope, started, progress, diagnostics=None)
         provider.advanced = bool(
             not private
             and req.source == "web"
-            and ((pages and ceiling == 75) or any(s.get("primary") for s in sources))
+            and (
+                (pages and ceiling == 75)
+                or any(s.get("primary") for s in sources)
+                or (
+                    sources
+                    and (
+                        packet.get("decision_policy")
+                        or packet.get("prior_errors")
+                        or (
+                            visuals.VISUAL.search(req.question)
+                            and visuals.WANT_ORIGINS.search(req.question)
+                        )
+                    )
+                )
+            )
         )
         try:
             if independent and not sources:

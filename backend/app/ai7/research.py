@@ -395,6 +395,8 @@ def cited_format(packet):
                 )
             }
         )
+        if packet.get("unverified_authority"):
+            action["properties"]["authority"]["enum"] = [packet["unverified_authority"]]
         action["properties"]["refs"] = dict(type="array", items=citation, minItems=1)
         action["required"].append("refs")
         fields["actions"] = dict(type="array", items=action, minItems=1, maxItems=3)

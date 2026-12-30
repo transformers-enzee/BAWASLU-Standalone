@@ -47,6 +47,10 @@ def tables(t):
         )
 
 
+def display_value(point):
+    return (point.get("bound", "") + " " + str(point["value"])).strip()
+
+
 def create(t, kind, trail):
     out = BytesIO()
     sources = {
@@ -98,6 +102,8 @@ def create(t, kind, trail):
             for point in points:
                 src = sources[point["source"]]
                 add(tab, [point["label"], point["value"], src["title"]])
+                if point.get("bound"):
+                    tab.cell(tab.max_row, 2).number_format = f'"{point["bound"]} "General'
                 if src.get("url"):
                     tab.cell(tab.max_row, 3).hyperlink = src["url"]
         refs = wb.create_sheet(heads[2])
@@ -135,7 +141,7 @@ def create(t, kind, trail):
             for point in points:
                 cells = table.add_row().cells
                 cells[0].text = point["label"]
-                cells[1].text = str(point["value"])
+                cells[1].text = display_value(point)
                 _docx_cited(
                     cells[2].paragraphs[0], "[[" + point["source"] + "]]", sources
                 )
@@ -175,7 +181,7 @@ def create(t, kind, trail):
         for label, points in tables(t):
             story.append(para(label, level=2))
             cells = [[para(h) for h in heads]] + [
-                [para(p["label"]), para(str(p["value"])), para("", [p["source"]])]
+                [para(p["label"]), para(display_value(p)), para("", [p["source"]])]
                 for p in points
             ]
             story.append(

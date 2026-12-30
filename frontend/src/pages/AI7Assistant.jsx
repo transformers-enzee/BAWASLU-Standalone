@@ -89,6 +89,10 @@ class PlotGuard extends Component {
     return this.state.failed ? null : this.props.children;
   }
 }
+function displayValue(point) {
+  const number = point.value.toLocaleString(undefined, { maximumSignificantDigits: 17 });
+  return [point.bound, number].filter(Boolean).join(" ");
+}
 function Visual({ series: g, sources }) {
   const line = g.kind === "line",
     Chart = line ? LineChart : BarChart;
@@ -98,14 +102,14 @@ function Visual({ series: g, sources }) {
       <figcaption>{label}</figcaption>
       {g.points.length === 1 ? (
         <p className="a7figure">
-          {g.points[0].value.toLocaleString()}{" "}
+          {displayValue(g.points[0])}{" "}
           <small>{g.points[0].label}</small>
         </p>
       ) : (
         <PlotGuard>
           <div
             role="img"
-            aria-label={g.points.map((p) => p.label + " " + p.value).join(", ")}
+            aria-label={g.points.map((p) => p.label + " " + displayValue(p)).join(", ")}
           >
             <ResponsiveContainer width="100%" height={226}>
               <Chart
@@ -119,7 +123,12 @@ function Visual({ series: g, sources }) {
                   minTickGap={16}
                 />
                 <YAxis width={46} tick={{ fontSize: 11 }} />
-                <Tooltip />
+                <Tooltip
+                  formatter={(value, name, item) => [
+                    displayValue(item.payload ?? { value }),
+                    name,
+                  ]}
+                />
                 {line ? (
                   <Line
                     dataKey="value"
@@ -150,7 +159,7 @@ function Visual({ series: g, sources }) {
             {g.points.map((p) => (
               <tr key={p.label}>
                 <th>{p.label}</th>
-                <td>{p.value}</td>
+                <td>{displayValue(p)}</td>
                 <td>
                   <Cite source={sources[p.source]} />
                 </td>

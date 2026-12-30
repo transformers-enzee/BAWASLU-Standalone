@@ -110,31 +110,60 @@ def mismatch(body, lang):
     )
 
 
-def grounded(point, excerpt):
+# The number remains numeric for plots and spreadsheets. Only the cited
+# phrase can set a comparison operator, never an arbitrary model field.
+_BOUNDS = [
+    ("≤", r"no more than|at most|up to|a maximum of|paling banyak|paling lama|maksimal|maksimum|hingga"),
+    ("≥", r"no less than|at least|a minimum of|sekurang-kurangnya|sedikitnya|minimal|minimum"),
+    (">", r"more than|over|lebih dari(?:pada)?|melebihi"),
+    ("<", r"less than|fewer than|under|kurang dari(?:pada)?"),
+    ("≈", r"nearly|about|around|almost|approximately|roughly|estimated at|hampir|sekitar|kira-kira|cerca de"),
+]
+
+
+def _bound(prefix):
+    prefix = " ".join(prefix[-60:].lower().split())
+    for sign, wording in _BOUNDS:
+        if re.search(r"\b(?:" + wording + r")$", prefix):
+            return sign
+    return ""
+
+
+def _verified_number(point, excerpt):
+    """Return a sourced qualifier, an empty string for exact, or None if unsafe."""
     value = point.get("value")
     quote = point.get("quote")
     if type(value) not in (int, float) or abs(value) > 1e15 or not math.isfinite(value):
-        return False
+        return None
     if not isinstance(quote, str) or not 1 <= len(quote) <= 450 or quote not in excerpt:
-        return False
-    # Confirm a complete numeric token. Never turn a substring or a year into a measure.
-    for tok in re.findall(r"(?<![\w.,])[-−]?\d+(?:[.,]\d+)*(?!\w)", quote):
-        tok = tok.replace("−", "-")
+        return None
+    offset = excerpt.index(quote)
+    bounds = set()
+    for match in re.finditer(r"(?<![\w.,])[-−]?\d+(?:[.,]\d+)*(?!\w)", quote):
+        tok = match[0].replace("−", "-")
         if re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?", tok):
             tok = tok.replace(",", "")
         elif "," in tok and "." not in tok:
             tok = tok.replace(",", ".")
         try:
-            if re.search(
-                r"(?i)\b(pasal|article|section|no\.?)\s+" + re.escape(tok) + r"\b",
-                quote,
-            ):
+            if float(tok) != value:
                 continue
-            if float(tok) == value:
-                return True
         except ValueError:
             continue
-    return False
+        start = offset + match.start()
+        prefix = excerpt[max(0, start - 60):start]
+        if re.search(r"(?i)\b(pasal|article|section|no\.?)\s+$", prefix):
+            continue
+        if prefix and (prefix[-1].isdigit() or re.search(r"\d[.,]$", prefix)):
+            continue
+        if re.match(r"(?:[.,]?\d)", excerpt[offset + match.end():]):
+            continue
+        bounds.add(_bound(prefix))
+    return bounds.pop() if len(bounds) == 1 else None
+
+
+def grounded(point, excerpt):
+    return _verified_number(point, excerpt) is not None
 
 
 def charts(points, sources):
@@ -156,9 +185,8 @@ def charts(points, sources):
             )
         ):
             continue
-        if p["kind"] not in ("time", "category", "single") or not grounded(
-            p, by_id.get(p["source"], "")
-        ):
+        bound = _verified_number(p, by_id.get(p["source"], ""))
+        if p["kind"] not in ("time", "category", "single") or bound is None:
             continue
         if p["unit"] == "%" and not 0 <= p["value"] <= 100:
             continue
@@ -166,9 +194,12 @@ def charts(points, sources):
             p[k].strip() for k in ("metric", "unit", "population", "period", "kind")
         )
         label = p["label"].strip().casefold()
-        if label in buckets[key] and p["value"] != buckets[key][label]["value"]:
+        prior = buckets[key].get(label)
+        if prior and (p["value"] != prior["value"] or bound != prior.get("bound", "")):
             rejected.add(key)
         buckets[key][label] = {k: p[k] for k in ("label", "value", "source", "quote")}
+        if bound:
+            buckets[key][label]["bound"] = bound
     groups = []
     for key, items in buckets.items():
         if key in rejected:
